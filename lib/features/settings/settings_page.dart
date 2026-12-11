@@ -22,7 +22,7 @@ class SettingsPage extends ConsumerWidget {
           SafeArea(
             bottom: false,
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 96),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 150),
               children: [
                 Text(AppStrings.settingsTitle, style: Theme.of(context).textTheme.headlineSmall),
                 const SizedBox(height: 4),

@@ -63,13 +63,15 @@ Gradle 仓库已按本机环境配置为「阿里云/腾讯镜像 → storage.go
 - 视觉真相源：`../design/prototypes/v1/index.html`（frozen-verified，14/14）
 - FSRS 实测与门禁：`../docs/spike/fsrs6-dart.md`、`../docs/spike/fixtures/`
 - 实现报告：`docs/M1a-实现报告.md`、`docs/M1b-实现报告.md`
+- 实机验收（AVD）：`docs/M1b-验收记录.md`（截图在 `.shots/`，已 gitignore）
 - 设计文档附录：附录 A（M1a 落地记录）、附录 B（M1b 落地记录）
 
 ## 已知未验证项（如实标注）
 
-1. **未在 AVD/真机实跑**：本轮验收口径为 `flutter analyze` + `flutter test`；截图对照、手势/安全区、
-   字体度量、predictive back 均未验证。
-2. **未执行 `flutter build apk`**：Kotlin/Gradle/资源打包链路未在本机实测。
+1. **AVD 已实跑（2026-12-11）**：复习闭环、卡库、编辑器、会话页、科目/参数、设置、数据页、回收站、
+   恢复（SAF 选文件 → 预览 → 执行 → 报告）、浅色/深色均通过；记录见 `docs/M1b-验收记录.md`。
+   仍未验证：平板断点（≥600/≥1024）、动态字体缩放、TalkBack、predictive back、手势条安全区。
+2. **已执行 `flutter build apk --debug`（android-x64）并安装运行**；release 包与签名未验证。
 3. **未测真机性能基线**：§7 要求的「DriftIsolate 单次评分事务 P95」「reviewCard 单次耗时」未产出；
    引擎侧只有 JIT 基准（均值 0.10–0.21µs、P95 148ns），事务侧需真机。
 4. **API 24–25 启动图标**：自适应图标（XML vector）已就位，低版本回退沿用模板默认 PNG，未栅格化。

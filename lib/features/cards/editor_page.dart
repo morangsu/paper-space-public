@@ -74,7 +74,12 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     if (!mounted) return;
     setState(() => _saving = false);
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(AppStrings.cardSaved)));
-    context.pop();
+    // /editor 是 shell 的一个 tab（没有可 pop 的栈），保存后统一回卡库，避免停在空表单上。
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/library');
+    }
   }
 
   @override

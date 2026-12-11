@@ -69,12 +69,15 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final t = PaperTheme.of(context);
     final deck = ref.watch(currentDeckProvider);
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => context.push('/editor'),
-        backgroundColor: t.colors.accent,
-        foregroundColor: t.colors.onAccent,
-        icon: const Icon(Icons.add, size: 18),
-        label: const Text(AppStrings.newCard),
+      floatingActionButton: Padding(
+        padding: const EdgeInsets.only(bottom: 84),
+        child: FloatingActionButton.extended(
+          onPressed: () => context.push('/editor'),
+          backgroundColor: t.colors.accent,
+          foregroundColor: t.colors.onAccent,
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text(AppStrings.newCard),
+        ),
       ),
       body: Stack(
         children: [

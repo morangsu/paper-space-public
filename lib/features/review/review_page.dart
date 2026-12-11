@@ -30,10 +30,12 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   DateTime _shownAt = DateTime.now().toUtc();
   Timer? _leaseTimer;
 
+  bool _autoKick = false;
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+    // 首次渲染时 decksProvider 可能仍在加载，等 build 拿到科目后再取卡（见 build 里的 _autoKick）。
   }
 
   @override
@@ -164,6 +166,15 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     final settings = ref.watch(settingsProvider).valueOrNull;
     final reduceMotion = settings?.reducedMotion ?? false;
 
+    final decksAsync = ref.watch(decksProvider);
+    if (!decksAsync.isLoading && !_autoKick) {
+      // 科目列表就绪即触发一次取卡；没有科目时也走一次，把 loading 收成空态。
+      _autoKick = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _start();
+      });
+    }
+
     return Scaffold(
       body: Stack(
         children: [
@@ -225,9 +236,20 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         icon: Icons.task_alt,
         title: AppStrings.sessionDone,
         hint: AppStrings.sessionDoneHint,
-        action: FilledButton(
-          onPressed: () => context.go('/library'),
-          child: const Text('去卡库看看'),
+        action: Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          alignment: WrapAlignment.center,
+          children: [
+            FilledButton(
+              onPressed: _start,
+              child: const Text('再开一批'),
+            ),
+            OutlinedButton(
+              onPressed: () => context.go('/library'),
+              child: const Text('去卡库看看'),
+            ),
+          ],
         ),
       );
     }
