@@ -1,5 +1,21 @@
 import 'dart:convert';
 
+/// leech 达到阈值后的动作（附录 G）。
+enum LeechAction {
+  suspend('suspend', '挂起卡片'),
+  markOnly('mark', '只打标记');
+
+  const LeechAction(this.wire, this.label);
+
+  final String wire;
+  final String label;
+
+  static LeechAction fromWire(String? wire) => switch (wire) {
+    'mark' => LeechAction.markOnly,
+    _ => LeechAction.suspend,
+  };
+}
+
 /// §5.7 typed DeckConfig：domain 只见强类型，非法配置在 data 层拒绝并回退默认值。
 class DeckConfig {
   const DeckConfig({
@@ -11,9 +27,12 @@ class DeckConfig {
     this.newPerDay = 20,
     this.reviewPerDay = 200,
     this.sessionCap = 20,
+    this.autoBurySiblings = true,
+    this.leechThreshold = 8,
+    this.leechAction = LeechAction.suspend,
   });
 
-  static const currentSchemaVersion = 1;
+  static const currentSchemaVersion = 2;
 
   static const defaults = DeckConfig();
 
@@ -26,6 +45,15 @@ class DeckConfig {
   final int reviewPerDay;
   final int sessionCap;
 
+  /// V1.1（附录 G）：评分后自动把同笔记的兄弟卡埋到次日。
+  final bool autoBurySiblings;
+
+  /// 累计遗忘（lapses）达到该值标记 leech；0 = 关闭标记。
+  final int leechThreshold;
+
+  /// 达到阈值后的动作。
+  final LeechAction leechAction;
+
   DeckConfig copyWith({
     String? fsrsVersion,
     double? desiredRetention,
@@ -34,6 +62,9 @@ class DeckConfig {
     int? newPerDay,
     int? reviewPerDay,
     int? sessionCap,
+    bool? autoBurySiblings,
+    int? leechThreshold,
+    LeechAction? leechAction,
   }) => DeckConfig(
     schemaVersion: schemaVersion,
     fsrsVersion: fsrsVersion ?? this.fsrsVersion,
@@ -43,6 +74,9 @@ class DeckConfig {
     newPerDay: newPerDay ?? this.newPerDay,
     reviewPerDay: reviewPerDay ?? this.reviewPerDay,
     sessionCap: sessionCap ?? this.sessionCap,
+    autoBurySiblings: autoBurySiblings ?? this.autoBurySiblings,
+    leechThreshold: leechThreshold ?? this.leechThreshold,
+    leechAction: leechAction ?? this.leechAction,
   );
 
   Map<String, dynamic> toJson() => {
@@ -54,6 +88,9 @@ class DeckConfig {
     'new_per_day': newPerDay,
     'review_per_day': reviewPerDay,
     'session_cap': sessionCap,
+    'auto_bury_siblings': autoBurySiblings,
+    'leech_threshold': leechThreshold,
+    'leech_action': leechAction.wire,
   };
 
   /// 解析结果：非法时返回默认配置并带出人类可读的原因（§5.7：不让坏 JSON 进入 domain）。
@@ -124,6 +161,13 @@ class DeckConfig {
     }
     final learning = readIntList('learning_steps_min') ?? defaults.learningStepsMin;
     final relearn = readIntList('relearn_steps_min') ?? defaults.relearnStepsMin;
+    final autoBury = read<bool>('auto_bury_siblings') ?? defaults.autoBurySiblings;
+    var leechThreshold = read<int>('leech_threshold') ?? defaults.leechThreshold;
+    if (leechThreshold < 0 || leechThreshold > 100) {
+      problems.add('leech_threshold 超出 0–100');
+      leechThreshold = defaults.leechThreshold;
+    }
+    final leechAction = LeechAction.fromWire(read<String>('leech_action'));
 
     if (problems.isNotEmpty) {
       return (config: defaults, problems: problems);
@@ -138,6 +182,9 @@ class DeckConfig {
         newPerDay: newPerDay,
         reviewPerDay: reviewPerDay,
         sessionCap: sessionCap,
+        autoBurySiblings: autoBury,
+        leechThreshold: leechThreshold,
+        leechAction: leechAction,
       ),
       problems: const [],
     );

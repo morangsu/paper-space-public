@@ -207,9 +207,15 @@ class DriftStatsRepository implements StatsRepository {
     final dueRows = await _db.customSelect(
       "SELECT CAST(strftime('%Y-%m-%d', due / 1000, 'unixepoch', 'localtime') AS TEXT) AS d, "
       'COUNT(*) AS cnt FROM cards '
-      'WHERE deleted_at IS NULL AND suspended = 0 AND due >= ? AND due < ?$deckFilter '
+      'WHERE deleted_at IS NULL AND suspended = 0 '
+      'AND (buried_until IS NULL OR buried_until <= ?) AND due >= ? AND due < ?$deckFilter '
       'GROUP BY d',
-      variables: [Variable.withInt(startMs), Variable.withInt(endMs), ...deckVars],
+      variables: [
+        Variable.withInt(startMs),
+        Variable.withInt(startMs),
+        Variable.withInt(endMs),
+        ...deckVars,
+      ],
       readsFrom: {_db.cards},
     ).get();
     final dueByDay = {

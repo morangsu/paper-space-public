@@ -103,6 +103,9 @@ class CardItem {
     this.choiceQuestion = '',
     this.choiceOptions = const [],
     this.choiceAnswer = 0,
+    this.buriedUntil,
+    this.leech = false,
+    this.suspended = false,
   });
 
   final int id;
@@ -131,6 +134,20 @@ class CardItem {
   final int choiceAnswer;
 
   bool get isChoice => modelType == NoteModelType.choice;
+
+  /// 埋藏到本地次日 0 点（附录 G）；过期由取卡条件自动解除。
+  final DateTime? buriedUntil;
+
+  /// 已触发 leech 阈值（永久标记）。
+  final bool leech;
+
+  /// 被挂起（leech 动作，或手动挂起）。
+  final bool suspended;
+
+  bool get isBuried {
+    final until = buriedUntil;
+    return until != null && until.isAfter(DateTime.now().toUtc());
+  }
 
   bool get isDue => !due.isAfter(DateTime.now().toUtc());
 
@@ -229,6 +246,15 @@ abstract interface class CardRepository {
   /// §5.5：移动整条 note（含其派生卡）到目标科目，notes/cards 的 deck_id 同事务更新。
   /// 目标科目缺失、内容重复、或有进行中的复习会话时抛 [MoveNoteError]；返回移动的卡片数。
   Future<int> moveNote({required int noteId, required int newDeckId});
+
+  /// 把这条笔记的全部卡埋到本地次日 0 点；返回受影响行数。
+  Future<int> buryNote({required int noteId});
+
+  /// 解除埋藏（不影响 due 与 FSRS 状态）；返回受影响行数。
+  Future<int> unburyNote({required int noteId});
+
+  /// 取消挂起并清除 leech 标记。
+  Future<void> clearLeech(int cardId);
 
   Future<CardStats> stats({required int deckId, required DateTime now});
 }

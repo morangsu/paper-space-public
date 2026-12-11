@@ -9,6 +9,7 @@ class AppSettings {
     this.reducedMotion = false,
     this.currentDeckId,
     this.seededVersion = 0,
+    this.onboardingDone = false,
   });
 
   final AppThemeMode themeMode;
@@ -17,6 +18,9 @@ class AppSettings {
   final int? currentDeckId;
   final int seededVersion;
 
+  /// 首启引导是否已看过（附录 G）；只写这一个键，不改 schema。
+  final bool onboardingDone;
+
   AppSettings copyWith({
     AppThemeMode? themeMode,
     double? fontScale,
@@ -24,12 +28,14 @@ class AppSettings {
     int? currentDeckId,
     bool clearCurrentDeck = false,
     int? seededVersion,
+    bool? onboardingDone,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     fontScale: fontScale ?? this.fontScale,
     reducedMotion: reducedMotion ?? this.reducedMotion,
     currentDeckId: clearCurrentDeck ? null : (currentDeckId ?? this.currentDeckId),
     seededVersion: seededVersion ?? this.seededVersion,
+    onboardingDone: onboardingDone ?? this.onboardingDone,
   );
 }
 
@@ -49,6 +55,7 @@ class DriftSettingsRepository implements SettingsRepository {
   static const _motionKey = 'reduced_motion';
   static const _deckKey = 'current_deck_id';
   static const _seedKey = 'seeded_version';
+  static const _onboardingKey = 'onboarding_done';
 
   @override
   Future<AppSettings> load() async {
@@ -64,6 +71,7 @@ class DriftSettingsRepository implements SettingsRepository {
       reducedMotion: map[_motionKey] == 'true',
       currentDeckId: int.tryParse(map[_deckKey] ?? ''),
       seededVersion: int.tryParse(map[_seedKey] ?? '') ?? 0,
+      onboardingDone: map[_onboardingKey] == 'true',
     );
   }
 
@@ -81,6 +89,7 @@ class DriftSettingsRepository implements SettingsRepository {
         await _put(_deckKey, settings.currentDeckId.toString());
       }
       await _put(_seedKey, settings.seededVersion.toString());
+      await _put(_onboardingKey, settings.onboardingDone ? 'true' : 'false');
     });
   }
 

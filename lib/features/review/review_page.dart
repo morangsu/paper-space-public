@@ -139,6 +139,33 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     }
   }
 
+  /// V1.1：把当前卡所在笔记埋到明天并跳过本卡（不写复习日志、不消耗名额）。
+  Future<void> _buryCurrent() async {
+    final session = _session;
+    if (session == null || _index >= _cards.length) return;
+    final card = _cards[_index];
+    await ref.read(cardRepositoryProvider).buryNote(noteId: card.noteId);
+    ref.read(dataRevisionProvider.notifier).bump();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已埋到明天')),
+    );
+    setState(() {
+      _index += 1;
+      _showAnswer = false;
+      _selectedOption = null;
+      _shownAt = DateTime.now().toUtc();
+    });
+    if (_index >= _cards.length) {
+      _leaseTimer?.cancel();
+      await ref
+          .read(reviewRepositoryProvider)
+          .finishSession(sessionId: session.sessionId, now: DateTime.now().toUtc());
+      if (!mounted) return;
+      context.go('/session');
+    }
+  }
+
   Future<void> _stop() async {
     final session = _session;
     final confirmed = await showDialog<bool>(
@@ -202,6 +229,11 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                             onTap: () => _switchSubject(deck),
                           ),
                         ),
+                      ),
+                      IconButton(
+                        tooltip: '埋到明天',
+                        onPressed: (_session == null || _loading) ? null : _buryCurrent,
+                        icon: const Icon(Icons.bedtime_outlined, size: 20),
                       ),
                       TextButton(
                         onPressed: (_session == null || _loading) ? null : _stop,

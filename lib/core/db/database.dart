@@ -18,7 +18,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.inMemory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -36,6 +36,13 @@ class AppDatabase extends _$AppDatabase {
       await customStatement(
         'CREATE INDEX idx_sessions_expiry ON review_sessions(status, expires_at)',
       );
+    },
+    onUpgrade: (m, from, to) async {
+      // v2（附录 G）：bury / leech 两列。只加列，旧行取默认值（未埋藏、非 leech）。
+      if (from < 2) {
+        await m.addColumn(cards, cards.buriedUntil);
+        await m.addColumn(cards, cards.leech);
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');

@@ -282,6 +282,8 @@ class RestoreService {
           reps: Value(_int(row, 'reps') ?? 0),
           lapses: Value(_int(row, 'lapses') ?? 0),
           suspended: Value(_int(row, 'suspended') ?? 0),
+          buriedUntil: Value(_int(row, 'buried_until')),
+          leech: Value(_int(row, 'leech') ?? 0),
           deletedAt: const Value(null),
         ),
       );

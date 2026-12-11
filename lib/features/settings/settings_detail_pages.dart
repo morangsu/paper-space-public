@@ -407,7 +407,7 @@ class AboutPage extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 20),
-              _line(context, '版本', '1.0.0 (M1b)'),
+              _line(context, '版本', '1.0.0 (M1c)'),
               _line(context, '包名', 'io.github.morangsu.paperspace'),
               _line(context, '调度引擎', 'dart-fsrs 2.0.1（FSRS-6，纯 Dart）'),
               _line(context, '数据', '本地 SQLite（Drift），不上传'),
@@ -415,6 +415,26 @@ class AboutPage extends StatelessWidget {
               Text(
                 '图标素材来自 MIT 许可的 heroicons；界面令牌来自 design/prototypes/v1。',
                 style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        PaperCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('入门引导', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 6),
+              Text(
+                '重新走一遍首启引导（不会修改数据，也不会重置“已看过”。）',
+                style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: () => context.push('/onboarding?replay=1'),
+                icon: const Icon(Icons.replay, size: 18),
+                label: const Text('重新查看引导'),
               ),
             ],
           ),

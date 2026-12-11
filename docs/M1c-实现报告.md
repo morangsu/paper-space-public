@@ -103,3 +103,14 @@
 - 实机修复 3 项：标签对话框 controller 提前 dispose 崩溃；tags 页 setState 箭头闭包返回 Future；卡库切换科目不刷新（补 currentDeckProvider 监听）。
 - 验证：analyze 0 issue；flutter test **114 passed**（新增标签 4、移动 7）；AVD 截图 .shots/63–68。
 - 未验证：万级笔记下标签重写耗时、移动与并发评分的时序、平板/字体。
+
+## 13. 追加：/onboarding + bury/leech（schema v2，2026-12-12）
+
+- 第 20 条路由 /onboarding（4 页，可跳过）；首启自动进入由 settings.onboarding_done + go_router redirect 控制，设置→关于可重看。
+- **首次真实 schema 迁移**：cards 新增 buried_until / leech，schemaVersion 1→2（onUpgrade addColumn）；备份 schema_version 升 2、恢复兼容 1。
+- bury：DeckConfig.auto_bury_siblings（默认开）在评分事务内埋同笔记兄弟卡到本地次日 0 点；取卡条件过滤与过期自动解除；
+  手动 bury/unbury 在复习页与详情页，bury 不写日志、不消耗名额。
+- leech：DeckConfig.leech_threshold（默认 8，0=关闭）/ leech_action（suspend/mark）；lapses 达阈值标记一次，按动作挂起；详情可清除。
+- 设置页：科目「学习参数」新增埋藏开关、阈值与动作单选。
+- 验证：analyze 0 issue；flutter test **124 passed**（新增 10）；AVD 截图 .shots/69–79（引导四页、重开不再出现、参数页、埋藏/解除、队列 6→5）。
+- 未验证：真实 v1→v2 设备端迁移、设备端 leech 触发、跨时区 bury 边界。

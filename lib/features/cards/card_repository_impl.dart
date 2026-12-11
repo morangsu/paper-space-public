@@ -323,13 +323,14 @@ class DriftCardRepository implements CardRepository {
       '''
       SELECT
         COUNT(*) AS total,
-        SUM(CASE WHEN due <= ? THEN 1 ELSE 0 END) AS due,
+        SUM(CASE WHEN due <= ? AND (buried_until IS NULL OR buried_until <= ?) THEN 1 ELSE 0 END) AS due,
         SUM(CASE WHEN state = 0 THEN 1 ELSE 0 END) AS new_cards,
         SUM(CASE WHEN state IN (1,3) THEN 1 ELSE 0 END) AS learning
        FROM cards
       WHERE deck_id = ? AND deleted_at IS NULL AND suspended = 0
       ''',
       variables: [
+        Variable.withInt(now.millisecondsSinceEpoch),
         Variable.withInt(now.millisecondsSinceEpoch),
         Variable.withInt(deckId),
       ],
@@ -401,6 +402,36 @@ class DriftCardRepository implements CardRepository {
     });
   }
 
+  @override
+  Future<int> buryNote({required int noteId}) async {
+    final local = DateTime.now().toLocal();
+    final tomorrow = DateTime(local.year, local.month, local.day).add(const Duration(days: 1));
+    return _db.customUpdate(
+      'UPDATE cards SET buried_until = ? WHERE note_id = ? AND deleted_at IS NULL',
+      variables: [
+        Variable.withInt(tomorrow.toUtc().millisecondsSinceEpoch),
+        Variable.withInt(noteId),
+      ],
+      updates: {_db.cards},
+    );
+  }
+
+  @override
+  Future<int> unburyNote({required int noteId}) {
+    return _db.customUpdate(
+      'UPDATE cards SET buried_until = NULL WHERE note_id = ? AND deleted_at IS NULL',
+      variables: [Variable.withInt(noteId)],
+      updates: {_db.cards},
+    );
+  }
+
+  @override
+  Future<void> clearLeech(int cardId) async {
+    await (_db.update(_db.cards)..where((t) => t.id.equals(cardId))).write(
+      const CardsCompanion(leech: Value(0), suspended: Value(0)),
+    );
+  }
+
   String _noteDedupeKey(String modelType, Map<String, dynamic> fields) {
     if (fields.containsKey('text')) {
       return clozeDedupeKey((fields['text'] as String?) ?? '');
@@ -421,6 +452,7 @@ class DriftCardRepository implements CardRepository {
     final fields = jsonDecode(row.read<String>('fields_json')) as Map<String, dynamic>;
     final tags = (jsonDecode(row.read<String>('tags_json')) as List).cast<String>();
     final last = row.read<int?>('last_review');
+    final buriedUntil = row.read<int?>('buried_until');
     final modelType = NoteModelType.fromWire(row.read<String>('model_type'));
     final ord = row.read<int>('ord');
     var front = (fields['front'] as String?) ?? '';
@@ -462,6 +494,11 @@ class DriftCardRepository implements CardRepository {
       choiceQuestion: choiceQuestion,
       choiceOptions: choiceOptions,
       choiceAnswer: choiceAnswer,
+      buriedUntil: buriedUntil == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(buriedUntil, isUtc: true),
+      leech: row.read<int>('leech') == 1,
+      suspended: row.read<int>('suspended') == 1,
       tags: tags,
       state: CardState.fromValue(row.read<int>('state')),
       stepIdx: row.read<int>('step_idx'),

@@ -168,6 +168,35 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
                                       _Row('遗忘次数', '${card.lapses}'),
                                       _Row('可提取性', '${(card.retrievability * 100).toStringAsFixed(1)}%'),
                                       _Row('标签', card.tags.isEmpty ? '—' : card.tags.join('、')),
+                                      _Row('埋藏', card.isBuried ? '已埋到明天' : '—'),
+                                      _Row(
+                                        'leech',
+                                        card.leech ? (card.suspended ? '已标记并挂起' : '已标记') : '—',
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: OutlinedButton.icon(
+                                              onPressed: () => card.isBuried
+                                                  ? _unbury(card)
+                                                  : _bury(card),
+                                              icon: const Icon(Icons.bedtime_outlined, size: 16),
+                                              label: Text(card.isBuried ? '解除埋藏' : '埋到明天'),
+                                            ),
+                                          ),
+                                          if (card.leech) ...[
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: OutlinedButton.icon(
+                                                onPressed: () => _clearLeech(card),
+                                                icon: const Icon(Icons.restart_alt, size: 16),
+                                                label: const Text('清除 leech'),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -198,6 +227,30 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
         ],
       ),
     );
+  }
+
+  Future<void> _bury(CardItem card) async {
+    await ref.read(cardRepositoryProvider).buryNote(noteId: card.noteId);
+    ref.read(dataRevisionProvider.notifier).bump();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已埋到明天')));
+    await _load();
+  }
+
+  Future<void> _unbury(CardItem card) async {
+    await ref.read(cardRepositoryProvider).unburyNote(noteId: card.noteId);
+    ref.read(dataRevisionProvider.notifier).bump();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已解除埋藏')));
+    await _load();
+  }
+
+  Future<void> _clearLeech(CardItem card) async {
+    await ref.read(cardRepositoryProvider).clearLeech(card.id);
+    ref.read(dataRevisionProvider.notifier).bump();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已取消挂起并清除 leech')));
+    await _load();
   }
 
   Future<void> _move(CardItem card) async {

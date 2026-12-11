@@ -37,19 +37,26 @@ class DriftReviewRepository implements ReviewRepository {
         '''
         SELECT id, due FROM cards
          WHERE deck_id = ? AND deleted_at IS NULL AND suspended = 0
+           AND (buried_until IS NULL OR buried_until <= ?)
            AND state IN (1, 2, 3) AND due <= ?
          ORDER BY due ASC LIMIT ?
         ''',
-        variables: [Variable.withInt(deckId), Variable.withInt(nowMs), Variable.withInt(cap)],
+        variables: [
+          Variable.withInt(deckId),
+          Variable.withInt(nowMs),
+          Variable.withInt(nowMs),
+          Variable.withInt(cap),
+        ],
         readsFrom: {_db.cards},
       ).get();
       final newRows = await _db.customSelect(
         '''
         SELECT id, due FROM cards
-         WHERE deck_id = ? AND deleted_at IS NULL AND suspended = 0 AND state = 0
+         WHERE deck_id = ? AND deleted_at IS NULL AND suspended = 0
+           AND (buried_until IS NULL OR buried_until <= ?) AND state = 0
          ORDER BY due ASC LIMIT ?
         ''',
-        variables: [Variable.withInt(deckId), Variable.withInt(cap)],
+        variables: [Variable.withInt(deckId), Variable.withInt(nowMs), Variable.withInt(cap)],
         readsFrom: {_db.cards},
       ).get();
 
@@ -132,6 +139,13 @@ class DriftReviewRepository implements ReviewRepository {
     );
   }
 
+  /// 本地次日 0 点（毫秒），bury 到这一天结束。
+  int _nextLocalMidnightMs(DateTime at) {
+    final local = at.toLocal();
+    final tomorrow = DateTime(local.year, local.month, local.day).add(const Duration(days: 1));
+    return tomorrow.toUtc().millisecondsSinceEpoch;
+  }
+
   Future<DeckConfig> _config(int deckId) async {
     final row = await (_db.select(_db.decks)..where((t) => t.id.equals(deckId))).getSingle();
     return DeckConfig.parse(row.configJson).config;
@@ -203,6 +217,10 @@ class DriftReviewRepository implements ReviewRepository {
           : result.interval.inSeconds / 86400.0;
 
       final lapses = row.read<int>('lapses') + (stateBefore == CardState.review && grade == Grade.again ? 1 : 0);
+      final noteId = row.read<int>('note_id');
+      final wasLeech = row.read<int>('leech') == 1;
+      final triggerLeech = !wasLeech && cfg.leechThreshold > 0 && lapses >= cfg.leechThreshold;
+      final suspendForLeech = triggerLeech && cfg.leechAction == LeechAction.suspend;
       await (_db.update(_db.cards)..where((t) => t.id.equals(cardId))).write(
         CardsCompanion(
           state: Value(result.state.value),
@@ -214,8 +232,17 @@ class DriftReviewRepository implements ReviewRepository {
           lastReview: Value(at.millisecondsSinceEpoch),
           reps: Value(row.read<int>('reps') + 1),
           lapses: Value(lapses),
+          leech: Value(triggerLeech || wasLeech ? 1 : 0),
+          suspended: Value(suspendForLeech ? 1 : row.read<int>('suspended')),
         ),
       );
+
+      // V1.1（附录 G）：自动 bury 同笔记的兄弟卡到本地次日 0 点；过期自动解除。
+      if (cfg.autoBurySiblings) {
+        await (_db.update(_db.cards)
+              ..where((t) => t.noteId.equals(noteId) & t.id.equals(cardId).not() & t.deletedAt.isNull()))
+            .write(CardsCompanion(buriedUntil: Value(_nextLocalMidnightMs(at))));
+      }
 
       await _db.into(_db.reviewLogs).insert(
         ReviewLogsCompanion.insert(

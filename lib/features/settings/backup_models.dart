@@ -1,7 +1,7 @@
 // 备份包的结构与恢复预览模型（§10）。
 
 const int backupFormatVersion = 2;
-const int backupSchemaVersion = 1;
+const int backupSchemaVersion = 2;
 
 class BackupManifest {
   const BackupManifest({

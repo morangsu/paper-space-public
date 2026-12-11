@@ -20,6 +20,9 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
   DeckConfig? _config;
   late TextEditingController _steps;
   late TextEditingController _relearn;
+  late bool _autoBury;
+  late int _leechThreshold;
+  late LeechAction _leechAction;
 
   @override
   void initState() {
@@ -29,6 +32,9 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
     _config = deck?.config ?? DeckConfig.defaults;
     _steps = TextEditingController(text: _config!.learningStepsMin.join(', '));
     _relearn = TextEditingController(text: _config!.relearnStepsMin.join(', '));
+    _autoBury = _config!.autoBurySiblings;
+    _leechThreshold = _config!.leechThreshold;
+    _leechAction = _config!.leechAction;
   }
 
   @override
@@ -56,7 +62,13 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('步骤必须是正整数分钟，用逗号分隔')));
       return;
     }
-    final config = _config!.copyWith(learningStepsMin: steps, relearnStepsMin: relearn);
+    final config = _config!.copyWith(
+      learningStepsMin: steps,
+      relearnStepsMin: relearn,
+      autoBurySiblings: _autoBury,
+      leechThreshold: _leechThreshold,
+      leechAction: _leechAction,
+    );
     await ref.read(decksProvider.notifier).updateConfig(widget.deckId, config);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已保存')));
@@ -123,6 +135,69 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
                             Text(
                               'FSRS 版本固定为 6；步骤内每次评分都会更新 S/D，同一天 Hard 不降低 S。',
                               style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      PaperCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text('埋藏与 leech（V1.1）', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+                            const SizedBox(height: 8),
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              value: _autoBury,
+                              onChanged: (value) => setState(() => _autoBury = value),
+                              title: const Text('评分后自动埋藏兄弟卡', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                              subtitle: Text(
+                                '同一条笔记的其它卡埋到明天 0 点（次日自动解除）。',
+                                style: TextStyle(fontSize: 11, color: t.colors.hint),
+                              ),
+                            ),
+                            const Divider(),
+                            Row(
+                              children: [
+                                Expanded(child: Text('leech 阈值（0 = 关闭）', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                                IconButton(
+                                  onPressed: _leechThreshold > 0
+                                      ? () => setState(() => _leechThreshold = _leechThreshold - 1)
+                                      : null,
+                                  icon: const Icon(Icons.remove_circle_outline, size: 20),
+                                ),
+                                Text('$_leechThreshold',
+                                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: t.colors.accentStrong)),
+                                IconButton(
+                                  onPressed: _leechThreshold < 100
+                                      ? () => setState(() => _leechThreshold = _leechThreshold + 1)
+                                      : null,
+                                  icon: const Icon(Icons.add_circle_outline, size: 20),
+                                ),
+                              ],
+                            ),
+                            Text(
+                              '累计遗忘（lapses）达到阈值即永久标记 leech。',
+                              style: TextStyle(fontSize: 11, color: t.colors.hint),
+                            ),
+                            const SizedBox(height: 8),
+                            RadioGroup<LeechAction>(
+                              groupValue: _leechAction,
+                              onChanged: (value) {
+                                if (value == null) return;
+                                setState(() => _leechAction = value);
+                              },
+                              child: Column(
+                                children: [
+                                  for (final action in LeechAction.values)
+                                    RadioListTile<LeechAction>(
+                                      dense: true,
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text(action == LeechAction.suspend ? '达到阈值后挂起卡片' : '只打标记，不挂起'),
+                                      value: action,
+                                    ),
+                                ],
+                              ),
                             ),
                           ],
                         ),

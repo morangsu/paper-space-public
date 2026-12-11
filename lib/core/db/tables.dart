@@ -41,6 +41,9 @@ class Cards extends Table {
   IntColumn get reps => integer().withDefault(const Constant(0))();
   IntColumn get lapses => integer().withDefault(const Constant(0))();
   IntColumn get suspended => integer().withDefault(const Constant(0))();
+  // V1.1（附录 G）：埋藏到本地次日 0 点；leech 为永久标记（1 = 已触发阈值）。
+  IntColumn get buriedUntil => integer().nullable()();
+  IntColumn get leech => integer().withDefault(const Constant(0))();
   IntColumn get deletedAt => integer().nullable()();
   BlobColumn get embedding => blob().nullable()();
   TextColumn get embeddingModelVersion => text().nullable()();

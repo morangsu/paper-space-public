@@ -8,7 +8,9 @@ import '../features/cards/library_page.dart';
 import '../features/decks/deck_detail_page.dart';
 import '../features/decks/deck_settings_page.dart';
 import '../features/decks/decks_page.dart';
+import '../core/onboarding_gate.dart';
 import '../features/import/import_page.dart';
+import '../features/onboarding/onboarding_page.dart';
 import '../features/review/review_page.dart';
 import '../features/review/session_page.dart';
 import '../features/settings/settings_detail_pages.dart';
@@ -22,6 +24,13 @@ import 'app_shell.dart';
 /// 外加 /import、/trash（M1b）、/stats（附录 C）、/card/:id/history（附录 D）与 /tags（附录 F）。
 final appRouter = GoRouter(
   initialLocation: '/review',
+  // 首启引导门（附录 G）：main 依 app_settings.onboarding_done 设置，完成后置 false。
+  redirect: (context, state) {
+    if (onboardingRequired && state.matchedLocation != '/onboarding') {
+      return '/onboarding';
+    }
+    return null;
+  },
   routes: [
     StatefulShellRoute.indexedStack(
       builder: (context, state, navigationShell) => AppShell(navigationShell: navigationShell),
@@ -68,6 +77,11 @@ final appRouter = GoRouter(
     GoRoute(path: '/trash', builder: (context, state) => const TrashPage()),
     GoRoute(path: '/stats', builder: (context, state) => const StatsPage()),
     GoRoute(path: '/tags', builder: (context, state) => const TagsPage()),
+    GoRoute(
+      path: '/onboarding',
+      builder: (context, state) =>
+          OnboardingPage(replay: state.uri.queryParameters['replay'] == '1'),
+    ),
     GoRoute(path: '/session', builder: (context, state) => const SessionPage()),
     GoRoute(path: '/settings/scheduler', builder: (context, state) => const SchedulerPage()),
     GoRoute(path: '/settings/appearance', builder: (context, state) => const AppearancePage()),

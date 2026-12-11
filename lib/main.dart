@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/db/database.dart';
+import 'core/onboarding_gate.dart';
 import 'core/providers.dart';
 import 'features/settings/seed_service.dart';
 import 'features/settings/settings_repository.dart';
@@ -23,6 +24,9 @@ Future<void> main() async {
       await settingsRepo.save(settings);
     }
   }
+
+  // 首启引导门：没看过引导就先停在 /onboarding（完成时写标记并跳 /review）。
+  onboardingRequired = !settings.onboardingDone;
 
   runApp(
     ProviderScope(
