@@ -12,8 +12,28 @@ class DriftCardRepository implements CardRepository {
   final AppDatabase _db;
 
   @override
-  Future<List<CardItem>> listCards({required int deckId, String query = ''}) async {
+  Future<List<CardItem>> listCards({
+    required int deckId,
+    String query = '',
+    List<String> tags = const [],
+  }) async {
     final like = '%${query.trim()}%';
+    final variables = <Variable<Object>>[
+      Variable.withInt(deckId),
+      Variable.withString(like),
+      Variable.withString(like),
+    ];
+    var tagFilter = '';
+    if (tags.isNotEmpty) {
+      final placeholders = List.filled(tags.length, '?').join(', ');
+      variables
+        ..addAll(tags.map(Variable.withString))
+        ..add(Variable.withInt(tags.length));
+      // 与语义：命中数等于选中的标签数
+      tagFilter =
+          'AND (SELECT COUNT(DISTINCT je.value) FROM json_each(n.tags_json) je '
+          'WHERE je.value IN ($placeholders)) = ?';
+    }
     final rows = await _db.customSelect(
       '''
       SELECT c.*, n.model_type AS model_type, n.fields_json AS fields_json,
@@ -22,16 +42,28 @@ class DriftCardRepository implements CardRepository {
         JOIN notes n ON n.id = c.note_id
        WHERE c.deleted_at IS NULL AND n.deleted_at IS NULL AND c.deck_id = ?
          AND (? = '%%' OR n.fields_json LIKE ?)
+         $tagFilter
        ORDER BY c.due ASC
       ''',
-      variables: [
-        Variable.withInt(deckId),
-        Variable.withString(like),
-        Variable.withString(like),
-      ],
+      variables: variables,
       readsFrom: {_db.cards, _db.notes},
     ).get();
     return rows.map(_mapCard).toList();
+  }
+
+  @override
+  Future<List<String>> availableTags(int deckId) async {
+    final rows = await _db.customSelect(
+      '''
+      SELECT DISTINCT je.value AS tag
+        FROM notes n, json_each(n.tags_json) je
+       WHERE n.deck_id = ? AND n.deleted_at IS NULL
+       ORDER BY tag ASC
+      ''',
+      variables: [Variable.withInt(deckId)],
+      readsFrom: {_db.notes},
+    ).get();
+    return [for (final row in rows) row.read<String>('tag')];
   }
 
   @override

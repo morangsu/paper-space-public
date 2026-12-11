@@ -139,7 +139,11 @@ class CardStats {
 }
 
 abstract interface class CardRepository {
-  Future<List<CardItem>> listCards({required int deckId, String query = ''});
+  /// [tags] 为「与」语义：卡片需同时带有全部选中标签。
+  Future<List<CardItem>> listCards({required int deckId, String query = '', List<String> tags = const []});
+
+  /// 当前科目出现过的全部标签（排序去重）。
+  Future<List<String>> availableTags(int deckId);
 
   Future<CardItem?> findCard(int cardId);
 

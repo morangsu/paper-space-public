@@ -43,6 +43,13 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   }
 
   Future<void> _start() async {
+    if (ref.read(restoreGateProvider)) {
+      setState(() {
+        _loading = false;
+        _error = '正在恢复数据，恢复完成后即可继续复习。';
+      });
+      return;
+    }
     final deck = ref.read(currentDeckProvider);
     if (deck == null) {
       setState(() {

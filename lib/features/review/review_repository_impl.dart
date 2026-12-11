@@ -326,6 +326,32 @@ class DriftReviewRepository implements ReviewRepository {
   }
 
   @override
+  Future<int> closeAllActiveSessions({required DateTime now}) async {
+    final rows = await (_db.select(_db.reviewSessions)..where((t) => t.status.equals(0))).get();
+    var closed = 0;
+    for (final session in rows) {
+      await _db.transaction(() async {
+        final updated = await _db.customUpdate(
+          'UPDATE review_sessions SET status = 2, finished_at = ? WHERE id = ? AND status = 0',
+          variables: [
+            Variable.withInt(now.millisecondsSinceEpoch),
+            Variable.withString(session.id),
+          ],
+          updates: {_db.reviewSessions},
+        );
+        if (updated != 1) return;
+        await _db.customStatement(
+          'UPDATE daily_counters SET reserved_review = reserved_review - ?, '
+          'reserved_new = reserved_new - ? WHERE date_local = ? AND deck_id = ?',
+          [session.reservedReview, session.reservedNew, session.dateLocal, session.deckId],
+        );
+        closed++;
+      });
+    }
+    return closed;
+  }
+
+  @override
   Future<void> renewLease({required String sessionId, required DateTime now}) async {
     await _db.customUpdate(
       'UPDATE review_sessions SET expires_at = ? WHERE id = ? AND status = 0',

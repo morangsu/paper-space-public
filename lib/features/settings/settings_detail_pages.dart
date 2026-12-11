@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +11,7 @@ import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import 'backup_models.dart';
 import 'settings_repository.dart';
 
 class AppearancePage extends ConsumerWidget {
@@ -190,6 +195,55 @@ class _DataPageState extends ConsumerState<DataPage> {
     }
   }
 
+  Future<void> _restore() async {
+    setState(() => _busy = true);
+    try {
+      final picked = await FilePicker.pickFiles(type: FileType.any);
+      if (picked.isEmpty) {
+        setState(() => _busy = false);
+        return;
+      }
+      final path = picked.first.path;
+      if (path == null) {
+        setState(() => _busy = false);
+        return;
+      }
+      final text = await File(path).readAsString();
+      final decoded = jsonDecode(text);
+      if (decoded is! Map<String, dynamic>) throw const FormatException('备份文件不是 JSON 对象');
+      final service = ref.read(restoreServiceProvider);
+      final preview = await service.preview(decoded);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => _RestorePreviewDialog(preview: preview),
+      );
+      if (confirmed != true) return;
+
+      setState(() => _busy = true);
+      ref.read(restoreGateProvider.notifier).set(true);
+      late final RestoreReport report;
+      try {
+        report = await service.apply(decoded);
+      } finally {
+        ref.read(restoreGateProvider.notifier).set(false);
+      }
+      await ref.read(decksProvider.notifier).refresh();
+      if (!mounted) return;
+      setState(() => _busy = false);
+      await showDialog<void>(
+        context: context,
+        builder: (context) => _RestoreReportDialog(report: report),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ref.read(restoreGateProvider.notifier).set(false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('恢复失败：$e')));
+    }
+  }
+
   Future<void> _clearSamples() async {
     final removed = await ref.read(seedServiceProvider).clearSamples();
     await ref.read(decksProvider.notifier).refresh();
@@ -238,8 +292,35 @@ class _DataPageState extends ConsumerState<DataPage> {
               const Text('恢复', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
               const SizedBox(height: 6),
               Text(
-                AppStrings.restorePending,
+                '合并式恢复：同名科目合并、冲突内容按去重键跳过、复习日志与计数器随包恢复；'
+                '恢复前会先归还本地未完成会话的名额。兼容 M1a 导出的 v1 文件。',
                 style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: _busy ? null : _restore,
+                icon: const Icon(Icons.settings_backup_restore, size: 18),
+                label: Text(_busy ? '恢复中…' : '从备份恢复（JSON）'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        PaperCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('回收站', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 6),
+              Text(
+                '软删除的科目与卡片会先进入回收站，可恢复或彻底删除（默认保留复习日志）。',
+                style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: () => context.push('/trash'),
+                icon: const Icon(Icons.delete_outline, size: 18),
+                label: const Text('打开回收站'),
               ),
             ],
           ),
@@ -304,7 +385,7 @@ class AboutPage extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 20),
-              _line(context, '版本', '1.0.0 (M1a)'),
+              _line(context, '版本', '1.0.0 (M1b)'),
               _line(context, '包名', 'io.github.morangsu.paperspace'),
               _line(context, '调度引擎', 'dart-fsrs 2.0.1（FSRS-6，纯 Dart）'),
               _line(context, '数据', '本地 SQLite（Drift），不上传'),
@@ -362,6 +443,108 @@ class _SettingsScaffold extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _RestorePreviewDialog extends StatelessWidget {
+  const _RestorePreviewDialog({required this.preview});
+
+  final RestorePreview preview;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    return AlertDialog(
+      title: const Text('确认恢复'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '格式 v${preview.manifest.formatVersion} · schema ${preview.manifest.schemaVersion} · '
+                '来自 ${preview.manifest.appVersion}',
+                style: TextStyle(fontSize: 11, color: t.colors.hint),
+              ),
+              const SizedBox(height: 12),
+              _row('科目', '新建 ${preview.decksNew} · 合并 ${preview.decksMerged}'),
+              _row('笔记', '写入 ${preview.notesAccepted} · 跳过重复 ${preview.notesSkippedDuplicate}'),
+              _row('卡片', '${preview.cardsAccepted}'),
+              _row('复习日志', '${preview.logsAccepted}（孤儿归档 ${preview.logsOrphaned}）'),
+              _row('计数器', '合并 ${preview.countersMerged} · 新增 ${preview.countersInserted}'),
+              const SizedBox(height: 12),
+              for (final warning in preview.warnings)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text('· $warning', style: TextStyle(fontSize: 11, height: 1.5, color: t.colors.hint)),
+                ),
+              const SizedBox(height: 8),
+              Text(
+                '恢复期间禁止开始复习；同日计数器按 max 合并，预留列归零。',
+                style: TextStyle(fontSize: 11, height: 1.5, color: t.colors.warning),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('开始恢复')),
+      ],
+    );
+  }
+
+  Widget _row(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(width: 72, child: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
+          Expanded(child: Text(value, style: const TextStyle(fontSize: 12))),
+        ],
+      ),
+    );
+  }
+}
+
+class _RestoreReportDialog extends StatelessWidget {
+  const _RestoreReportDialog({required this.report});
+
+  final RestoreReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    return AlertDialog(
+      title: const Text('恢复完成'),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final line in report.lines)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text('· $line', style: TextStyle(fontSize: 12, height: 1.5, color: t.colors.text2)),
+                ),
+              const SizedBox(height: 8),
+              Text(
+                '若恢复了多个同名科目，请到「科目管理」确认当前科目。',
+                style: TextStyle(fontSize: 11, height: 1.5, color: t.colors.hint),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        FilledButton(onPressed: () => Navigator.pop(context), child: const Text('知道了')),
+      ],
     );
   }
 }

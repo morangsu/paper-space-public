@@ -12,6 +12,7 @@ import '../features/review/review_page.dart';
 import '../features/review/session_page.dart';
 import '../features/settings/settings_detail_pages.dart';
 import '../features/settings/settings_page.dart';
+import '../features/trash/trash_page.dart';
 import 'app_shell.dart';
 
 /// 15 条上线路由：14 条来自 design/handoff/flutter-mapping.md §4，外加 /import。
@@ -56,6 +57,7 @@ final appRouter = GoRouter(
       builder: (context, state) => CardDetailPage(cardId: int.parse(state.pathParameters['id']!)),
     ),
     GoRoute(path: '/import', builder: (context, state) => const ImportPage()),
+    GoRoute(path: '/trash', builder: (context, state) => const TrashPage()),
     GoRoute(path: '/session', builder: (context, state) => const SessionPage()),
     GoRoute(path: '/settings/scheduler', builder: (context, state) => const SchedulerPage()),
     GoRoute(path: '/settings/appearance', builder: (context, state) => const AppearancePage()),

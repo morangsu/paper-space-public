@@ -10,6 +10,8 @@ import '../../core/theme/tokens.dart';
 import '../decks/models.dart';
 import 'models.dart';
 
+typedef _LibraryData = ({List<CardItem> cards, CardStats stats, List<String> tags});
+
 class LibraryPage extends ConsumerStatefulWidget {
   const LibraryPage({super.key});
 
@@ -19,7 +21,8 @@ class LibraryPage extends ConsumerStatefulWidget {
 
 class _LibraryPageState extends ConsumerState<LibraryPage> {
   String _query = '';
-  Future<({List<CardItem> cards, CardStats stats})>? _future;
+  final Set<String> _selectedTags = {};
+  Future<_LibraryData>? _future;
 
   @override
   void initState() {
@@ -31,16 +34,34 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final deck = ref.read(currentDeckProvider);
     setState(() {
       _future = deck == null
-          ? Future.value((cards: <CardItem>[], stats: const CardStats(total: 0, due: 0, newCards: 0, learning: 0)))
+          ? Future.value((
+              cards: <CardItem>[],
+              stats: const CardStats(total: 0, due: 0, newCards: 0, learning: 0),
+              tags: <String>[],
+            ))
           : _load(deck);
     });
   }
 
-  Future<({List<CardItem> cards, CardStats stats})> _load(Deck deck) async {
+  Future<_LibraryData> _load(Deck deck) async {
     final repo = ref.read(cardRepositoryProvider);
-    final cards = await repo.listCards(deckId: deck.id, query: _query);
+    final cards = await repo.listCards(
+      deckId: deck.id,
+      query: _query,
+      tags: _selectedTags.toList(),
+    );
     final stats = await repo.stats(deckId: deck.id, now: DateTime.now().toUtc());
-    return (cards: cards, stats: stats);
+    final tags = await repo.availableTags(deck.id);
+    return (cards: cards, stats: stats, tags: tags);
+  }
+
+  void _toggleTag(String tag) {
+    if (_selectedTags.contains(tag)) {
+      _selectedTags.remove(tag);
+    } else {
+      _selectedTags.add(tag);
+    }
+    _reload();
   }
 
   @override
@@ -68,6 +89,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   subtitle: deck?.name ?? '未选择科目',
                   actions: [
                     IconButton(
+                      tooltip: '回收站',
+                      onPressed: () => context.push('/trash'),
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                    IconButton(
                       tooltip: AppStrings.importTitle,
                       onPressed: () => context.push('/import'),
                       icon: const Icon(Icons.file_download_outlined),
@@ -80,7 +106,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   ],
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
                   child: TextField(
                     decoration: const InputDecoration(
                       hintText: AppStrings.searchHint,
@@ -93,7 +119,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   ),
                 ),
                 Expanded(
-                  child: FutureBuilder<({List<CardItem> cards, CardStats stats})>(
+                  child: FutureBuilder<_LibraryData>(
                     future: _future,
                     builder: (context, snapshot) {
                       if (!snapshot.hasData) {
@@ -103,6 +129,31 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                       return ListView(
                         padding: const EdgeInsets.fromLTRB(20, 0, 20, 96),
                         children: [
+                          if (data.tags.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  for (final tag in data.tags)
+                                    PaperPill(
+                                      label: tag,
+                                      selected: _selectedTags.contains(tag),
+                                      onTap: () => _toggleTag(tag),
+                                    ),
+                                  if (_selectedTags.isNotEmpty)
+                                    PaperPill(
+                                      label: '清除筛选',
+                                      icon: Icons.close,
+                                      onTap: () {
+                                        _selectedTags.clear();
+                                        _reload();
+                                      },
+                                    ),
+                                ],
+                              ),
+                            ),
                           PaperCard(
                             child: Row(
                               children: [
@@ -118,7 +169,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                             EmptyState(
                               icon: Icons.auto_stories_outlined,
                               title: AppStrings.emptyLibrary,
-                              hint: AppStrings.emptyLibraryHint,
+                              hint: _selectedTags.isEmpty
+                                  ? AppStrings.emptyLibraryHint
+                                  : '没有同时带有这些标签的卡片。',
                               action: FilledButton(
                                 onPressed: () => context.push('/editor'),
                                 child: const Text(AppStrings.newCard),

@@ -75,4 +75,7 @@ abstract interface class ReviewRepository {
 
   /// 心跳续约。
   Future<void> renewLease({required String sessionId, required DateTime now});
+
+  /// §10.1：恢复前置——无论是否超时，归还所有本地 active 会话的预留。
+  Future<int> closeAllActiveSessions({required DateTime now});
 }

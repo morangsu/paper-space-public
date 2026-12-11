@@ -5,27 +5,49 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/db/database.dart';
+import 'backup_models.dart';
 
-/// 只做导出（§8/Q8 决定：恢复留到 M1b）。
-/// 输出一份人类可读 JSON：decks / notes / cards / review_logs / daily_counters / settings。
+/// 导出：带 manifest 的 v2 备份包（§10 导出清单）。
+/// 恢复只做读取；恢复逻辑在 RestoreService。
 class ExportService {
   ExportService(this._db);
 
   final AppDatabase _db;
 
+  static const _tables = <String, String>{
+    'decks': 'decks',
+    'notes': 'notes',
+    'cards': 'cards',
+    'review_logs': 'review_logs',
+    'daily_counters': 'daily_counters',
+    'app_settings': 'app_settings',
+  };
+
   Future<File> exportJson() async {
     final now = DateTime.now();
+    final data = <String, List<Map<String, dynamic>>>{};
+    final counts = <String, int>{};
+    for (final entry in _tables.entries) {
+      final rows = await _rows('SELECT * FROM ${entry.value}');
+      data[entry.key] = rows;
+      counts[entry.key] = rows.length;
+    }
+
     final payload = <String, dynamic>{
-      'format': 'paper_space.backup.v1',
+      'format': 'paper_space.backup',
+      'format_version': backupFormatVersion,
+      'schema_version': backupSchemaVersion,
+      'app_version': '1.0.0+1',
       'exported_at': now.toUtc().toIso8601String(),
       'fsrs_engine': 'dart-fsrs 2.0.1 (FSRS-6)',
-      'decks': await _rows('SELECT * FROM decks'),
-      'notes': await _rows('SELECT * FROM notes'),
-      'cards': await _rows('SELECT * FROM cards'),
-      'review_logs': await _rows('SELECT * FROM review_logs'),
-      'daily_counters': await _rows('SELECT * FROM daily_counters'),
-      'settings': await _rows('SELECT * FROM app_settings'),
+      'manifest': {
+        'app_version': '1.0.0+1',
+        'exported_at': now.toUtc().toIso8601String(),
+        'tables': counts,
+      },
+      ...data,
     };
+
     final dir = await getApplicationSupportDirectory();
     final outDir = Directory(p.join(dir.path, 'exports'));
     if (!await outDir.exists()) {

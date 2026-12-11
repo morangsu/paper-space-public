@@ -8,7 +8,9 @@ import '../features/import/import_service.dart';
 import '../features/review/review_repository.dart';
 import '../features/review/review_repository_impl.dart';
 import '../features/settings/export_service.dart';
+import '../features/settings/restore_service.dart';
 import '../features/settings/seed_service.dart';
+import '../features/trash/trash_repository.dart';
 import '../features/settings/settings_repository.dart';
 import 'db/database.dart';
 
@@ -49,6 +51,24 @@ final exportServiceProvider = Provider<ExportService>(
 final importServiceProvider = Provider<ImportService>(
   (ref) => ImportService(ref.watch(databaseProvider)),
 );
+
+final trashRepositoryProvider = Provider<TrashRepository>(
+  (ref) => DriftTrashRepository(ref.watch(databaseProvider)),
+);
+
+final restoreServiceProvider = Provider<RestoreService>(
+  (ref) => RestoreService(ref.watch(databaseProvider)),
+);
+
+/// 恢复期间的维护态：UI 禁止开始复习（§10.1 第 1 条）。
+class RestoreGate extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool value) => state = value;
+}
+
+final restoreGateProvider = NotifierProvider<RestoreGate, bool>(RestoreGate.new);
 
 class SettingsController extends AsyncNotifier<AppSettings> {
   @override

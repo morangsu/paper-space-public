@@ -1,12 +1,12 @@
-# 纸间 · PaperSpace（M1a）
+# 纸间 · PaperSpace（M1a + M1b）
 
 本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。Android 单 module、单包名
 `io.github.morangsu.paperspace`、显示名「纸间」、minSdk 24。
 
 ## 这一版做了什么
 
-- 15 条路由（design/handoff 的 14 条 + `/import`）：复习、卡库、新建卡片、设置、科目管理、牌组详情、
-  牌组参数、卡片详情、学习参数、外观、辅助功能、数据与隐私、关于、会话完成、导入。
+- 16 条路由（design/handoff 的 14 条 + `/import` + `/trash`）：复习、卡库、新建卡片、设置、科目管理、
+  牌组详情、牌组参数、卡片详情、学习参数、外观、辅助功能、数据与隐私、关于、会话完成、导入、回收站。
 - 复习闭环：取卡（事务内预留 + 会话租约）→ 显示答案（题目不位移）→ 四档评分 → 计数器/日志/卡片同事务写入
   → 队列清空或主动结束 → 会话页。
 - FSRS-6 封装层 `FsrsV6Engine`：固定 `enableFuzzing: false`，并补「同日 Hard 不降低 stability」以对齐
@@ -15,7 +15,13 @@
   typed DeckConfig）+ 新增 `app_settings` 表。
 - 导入：Anki `.apkg`（`anki2`/`anki21`/`anki21b`、schema 11 与 18）与 CSV；HTML 清洗 → NFC → 空白折叠 →
   大小写折叠 → SHA-256 去重；预览含警告与逐条跳过原因；写库分批事务。
-- 导出：JSON（decks / notes / cards / review_logs / daily_counters / settings），经系统分享。恢复留 M1b。
+- 导出：带 manifest 的 v2 JSON 备份包，经系统分享。
+- **恢复（M1b）**：合并式恢复——同名科目合并、全链路 ID 重映射、按 §6.3 去重跳过、复习日志重映射
+  （缺失映射置 NULL 归档）、计数器按 §10.2 取 max 且预留归零、恢复前归还本地 active 会话预留；
+  兼容 M1a 的 v1 备份文件。全程单事务 + 预览/报告。
+- **标签过滤（M1b）**：卡库页按标签多选筛选（「与」语义），候选来自当前科目聚合，与文本搜索叠加。
+- **回收站（M1b）**：`/trash` 列出软删除的科目与笔记，支持批量恢复、彻底删除（默认保留日志并把
+  `review_logs.card_id` 置 NULL，勾选则连带删除日志；科目物理删一并清理会话与计数器）。
 - 调试构建首次启动写入「日语 N2」「英语 CET6」示例科目；数据页可一键清除。
 
 ## 目录
@@ -44,7 +50,7 @@ lib/
 flutter pub get
 dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
 flutter analyze                      # 目标：No issues found
-flutter test                         # 58 个用例
+flutter test                         # 77 个用例
 flutter run                          # 需要已连接的设备/模拟器（本仓库未在此环境实跑）
 ```
 
@@ -56,7 +62,8 @@ Gradle 仓库已按本机环境配置为「阿里云/腾讯镜像 → storage.go
 - 设计文档：`../学习复习App-技术设计文档.md`（末尾「附录 A：M1a 落地记录」记录本轮落地差异）
 - 视觉真相源：`../design/prototypes/v1/index.html`（frozen-verified，14/14）
 - FSRS 实测与门禁：`../docs/spike/fsrs6-dart.md`、`../docs/spike/fixtures/`
-- 本轮实现报告：`docs/M1a-实现报告.md`
+- 实现报告：`docs/M1a-实现报告.md`、`docs/M1b-实现报告.md`
+- 设计文档附录：附录 A（M1a 落地记录）、附录 B（M1b 落地记录）
 
 ## 已知未验证项（如实标注）
 
