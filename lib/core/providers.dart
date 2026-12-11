@@ -1,0 +1,101 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../features/cards/card_repository_impl.dart';
+import '../features/cards/models.dart';
+import '../features/decks/deck_repository_impl.dart';
+import '../features/decks/models.dart';
+import '../features/import/import_service.dart';
+import '../features/review/review_repository.dart';
+import '../features/review/review_repository_impl.dart';
+import '../features/settings/export_service.dart';
+import '../features/settings/seed_service.dart';
+import '../features/settings/settings_repository.dart';
+import 'db/database.dart';
+
+/// Riverpod 3 移除了 AsyncValue.valueOrNull，这里保留旧名以便页面代码简洁。
+extension AsyncValueOrNull<T> on AsyncValue<T> {
+  T? get valueOrNull => value;
+}
+
+/// 必须在 main()/测试 中用真实 AppDatabase override。
+final databaseProvider = Provider<AppDatabase>(
+  (ref) => throw UnimplementedError('databaseProvider 未注入'),
+);
+
+final deckRepositoryProvider = Provider<DeckRepository>(
+  (ref) => DriftDeckRepository(ref.watch(databaseProvider)),
+);
+
+final cardRepositoryProvider = Provider<CardRepository>(
+  (ref) => DriftCardRepository(ref.watch(databaseProvider)),
+);
+
+final reviewRepositoryProvider = Provider<ReviewRepository>(
+  (ref) => DriftReviewRepository(ref.watch(databaseProvider)),
+);
+
+final settingsRepositoryProvider = Provider<SettingsRepository>(
+  (ref) => DriftSettingsRepository(ref.watch(databaseProvider)),
+);
+
+final seedServiceProvider = Provider<SeedService>(
+  (ref) => SeedService(ref.watch(databaseProvider)),
+);
+
+final exportServiceProvider = Provider<ExportService>(
+  (ref) => ExportService(ref.watch(databaseProvider)),
+);
+
+final importServiceProvider = Provider<ImportService>(
+  (ref) => ImportService(ref.watch(databaseProvider)),
+);
+
+class SettingsController extends AsyncNotifier<AppSettings> {
+  @override
+  Future<AppSettings> build() => ref.watch(settingsRepositoryProvider).load();
+
+  Future<void> mutate(AppSettings Function(AppSettings current) change) async {
+    final current = state.valueOrNull ?? const AppSettings();
+    final next = change(current);
+    state = AsyncValue.data(next);
+    await ref.read(settingsRepositoryProvider).save(next);
+  }
+
+  Future<void> selectDeck(int deckId) => mutate((s) => s.copyWith(currentDeckId: deckId));
+}
+
+final settingsProvider =
+    AsyncNotifierProvider<SettingsController, AppSettings>(SettingsController.new);
+
+class DecksController extends AsyncNotifier<List<Deck>> {
+  @override
+  Future<List<Deck>> build() => ref.watch(deckRepositoryProvider).listDecks();
+
+  Future<Deck> create(String name) async {
+    final deck = await ref.read(deckRepositoryProvider).createDeck(name);
+    await refresh();
+    return deck;
+  }
+
+  Future<void> refresh() async {
+    state = AsyncValue.data(await ref.read(deckRepositoryProvider).listDecks());
+  }
+
+  Future<void> updateConfig(int deckId, DeckConfig config) async {
+    await ref.read(deckRepositoryProvider).updateConfig(deckId, config);
+    await refresh();
+  }
+}
+
+final decksProvider =
+    AsyncNotifierProvider<DecksController, List<Deck>>(DecksController.new);
+
+/// 当前科目 = 当前 Deck（§5.9）。
+final currentDeckProvider = Provider<Deck?>((ref) {
+  final decks = ref.watch(decksProvider).valueOrNull ?? const <Deck>[];
+  if (decks.isEmpty) return null;
+  final settings = ref.watch(settingsProvider).valueOrNull;
+  final id = settings?.currentDeckId;
+  if (id == null) return decks.first;
+  return decks.firstWhere((deck) => deck.id == id, orElse: () => decks.first);
+});

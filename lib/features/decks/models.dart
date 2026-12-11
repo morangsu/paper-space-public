@@ -1,0 +1,184 @@
+import 'dart:convert';
+
+/// §5.7 typed DeckConfig：domain 只见强类型，非法配置在 data 层拒绝并回退默认值。
+class DeckConfig {
+  const DeckConfig({
+    this.schemaVersion = currentSchemaVersion,
+    this.fsrsVersion = '6',
+    this.desiredRetention = 0.9,
+    this.learningStepsMin = const [1, 10],
+    this.relearnStepsMin = const [10],
+    this.newPerDay = 20,
+    this.reviewPerDay = 200,
+    this.sessionCap = 20,
+  });
+
+  static const currentSchemaVersion = 1;
+
+  static const defaults = DeckConfig();
+
+  final int schemaVersion;
+  final String fsrsVersion;
+  final double desiredRetention;
+  final List<int> learningStepsMin;
+  final List<int> relearnStepsMin;
+  final int newPerDay;
+  final int reviewPerDay;
+  final int sessionCap;
+
+  DeckConfig copyWith({
+    String? fsrsVersion,
+    double? desiredRetention,
+    List<int>? learningStepsMin,
+    List<int>? relearnStepsMin,
+    int? newPerDay,
+    int? reviewPerDay,
+    int? sessionCap,
+  }) => DeckConfig(
+    schemaVersion: schemaVersion,
+    fsrsVersion: fsrsVersion ?? this.fsrsVersion,
+    desiredRetention: desiredRetention ?? this.desiredRetention,
+    learningStepsMin: learningStepsMin ?? this.learningStepsMin,
+    relearnStepsMin: relearnStepsMin ?? this.relearnStepsMin,
+    newPerDay: newPerDay ?? this.newPerDay,
+    reviewPerDay: reviewPerDay ?? this.reviewPerDay,
+    sessionCap: sessionCap ?? this.sessionCap,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'schema_version': schemaVersion,
+    'fsrs_version': fsrsVersion,
+    'desired_retention': desiredRetention,
+    'learning_steps_min': learningStepsMin,
+    'relearn_steps_min': relearnStepsMin,
+    'new_per_day': newPerDay,
+    'review_per_day': reviewPerDay,
+    'session_cap': sessionCap,
+  };
+
+  /// 解析结果：非法时返回默认配置并带出人类可读的原因（§5.7：不让坏 JSON 进入 domain）。
+  static ({DeckConfig config, List<String> problems}) parse(String? raw) {
+    if (raw == null || raw.trim().isEmpty || raw.trim() == '{}') {
+      return (config: defaults, problems: const []);
+    }
+    final problems = <String>[];
+    Map<String, dynamic> json;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) {
+        return (config: defaults, problems: const ['config_json 不是对象']);
+      }
+      json = decoded;
+    } on FormatException catch (e) {
+      return (config: defaults, problems: ['config_json 解析失败：${e.message}']);
+    }
+
+    T? read<T>(String key) {
+      final value = json[key];
+      if (value is T) return value;
+      if (value != null) problems.add('$key 类型错误');
+      return null;
+    }
+
+    List<int>? readIntList(String key) {
+      final value = json[key];
+      if (value == null) return null;
+      if (value is! List) {
+        problems.add('$key 类型错误');
+        return null;
+      }
+      final out = <int>[];
+      for (final item in value) {
+        if (item is int && item >= 0) {
+          out.add(item);
+        } else {
+          problems.add('$key 含非法值');
+          return null;
+        }
+      }
+      if (out.isEmpty) {
+        problems.add('$key 不能为空');
+        return null;
+      }
+      return out;
+    }
+
+    final schemaVersion = read<int>('schema_version') ?? currentSchemaVersion;
+    final fsrsVersion = read<String>('fsrs_version') ?? defaults.fsrsVersion;
+    if (schemaVersion > currentSchemaVersion) {
+      problems.add('配置版本 $schemaVersion 高于当前 $currentSchemaVersion');
+    }
+    if (fsrsVersion != '6') {
+      problems.add('不支持的 FSRS 版本 $fsrsVersion');
+    }
+    var retention = read<num>('desired_retention')?.toDouble() ?? defaults.desiredRetention;
+    if (retention <= 0 || retention > 1) {
+      problems.add('desired_retention 超出 (0,1]');
+      retention = defaults.desiredRetention;
+    }
+    final newPerDay = read<int>('new_per_day') ?? defaults.newPerDay;
+    final reviewPerDay = read<int>('review_per_day') ?? defaults.reviewPerDay;
+    final sessionCap = read<int>('session_cap') ?? defaults.sessionCap;
+    if (newPerDay < 0 || reviewPerDay <= 0 || sessionCap <= 0) {
+      problems.add('每日限额必须为正');
+    }
+    final learning = readIntList('learning_steps_min') ?? defaults.learningStepsMin;
+    final relearn = readIntList('relearn_steps_min') ?? defaults.relearnStepsMin;
+
+    if (problems.isNotEmpty) {
+      return (config: defaults, problems: problems);
+    }
+    return (
+      config: DeckConfig(
+        schemaVersion: schemaVersion,
+        fsrsVersion: fsrsVersion,
+        desiredRetention: retention,
+        learningStepsMin: learning,
+        relearnStepsMin: relearn,
+        newPerDay: newPerDay,
+        reviewPerDay: reviewPerDay,
+        sessionCap: sessionCap,
+      ),
+      problems: const [],
+    );
+  }
+}
+
+/// Deck 即科目（§5.9）：name 就是科目名，不设 subjects 表。
+class Deck {
+  const Deck({
+    required this.id,
+    required this.name,
+    required this.config,
+    required this.createdAt,
+    this.configProblems = const [],
+  });
+
+  final int id;
+  final String name;
+  final DeckConfig config;
+  final DateTime createdAt;
+  final List<String> configProblems;
+
+  Deck copyWith({String? name, DeckConfig? config}) => Deck(
+    id: id,
+    name: name ?? this.name,
+    config: config ?? this.config,
+    createdAt: createdAt,
+    configProblems: configProblems,
+  );
+}
+
+abstract interface class DeckRepository {
+  Future<List<Deck>> listDecks();
+
+  Future<Deck> createDeck(String name, {DeckConfig config = DeckConfig.defaults});
+
+  Future<void> renameDeck(int deckId, String name);
+
+  Future<void> updateConfig(int deckId, DeckConfig config);
+
+  Future<void> archiveDeck(int deckId);
+
+  Future<Map<int, int>> dueCountsByDeck({required DateTime now});
+}

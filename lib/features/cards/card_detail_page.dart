@@ -1,0 +1,179 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/format.dart';
+import '../../core/providers.dart';
+import '../../core/theme/paper_widgets.dart';
+import '../../core/theme/tokens.dart';
+import '../decks/models.dart';
+import '../review/fsrs.dart';
+import 'models.dart';
+
+class CardDetailPage extends ConsumerStatefulWidget {
+  const CardDetailPage({super.key, required this.cardId});
+
+  final int cardId;
+
+  @override
+  ConsumerState<CardDetailPage> createState() => _CardDetailPageState();
+}
+
+class _CardDetailPageState extends ConsumerState<CardDetailPage> {
+  CardItem? _card;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final card = await ref.read(cardRepositoryProvider).findCard(widget.cardId);
+    if (!mounted) return;
+    setState(() {
+      _card = card;
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    final card = _card;
+    return Scaffold(
+      body: Stack(
+        children: [
+          Positioned.fill(child: PaperNoise()),
+          SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PageHeader(
+                  title: '卡片详情',
+                  showBack: true,
+                  actions: [
+                    IconButton(
+                      tooltip: '编辑',
+                      onPressed: card == null ? null : () async {
+                        await context.push('/editor?cardId=${card.id}');
+                        _load();
+                      },
+                      icon: const Icon(Icons.edit_outlined),
+                    ),
+                    IconButton(
+                      tooltip: '删除',
+                      onPressed: card == null ? null : () => _delete(card),
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                  ],
+                ),
+                Expanded(
+                  child: _loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : card == null
+                          ? const EmptyState(title: '卡片不存在或已删除')
+                          : ListView(
+                              padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                              children: [
+                                PaperCard(
+                                  elevated: true,
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text('正面', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+                                      const SizedBox(height: 8),
+                                      Text(card.front, style: const TextStyle(fontSize: 20, height: 1.6, fontWeight: FontWeight.w600)),
+                                      const SizedBox(height: 20),
+                                      Divider(color: t.colors.border),
+                                      const SizedBox(height: 16),
+                                      Text('背面', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+                                      const SizedBox(height: 8),
+                                      Text(card.back, style: TextStyle(fontSize: 16, height: 1.8, color: t.colors.text2)),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                PaperCard(
+                                  child: Column(
+                                    children: [
+                                      _Row('状态', card.state.label),
+                                      _Row('到期', relativeDayLabel(card.due, DateTime.now())),
+                                      _Row('稳定度 S', card.stability.toStringAsFixed(4)),
+                                      _Row('难度 D', card.difficulty.toStringAsFixed(4)),
+                                      _Row('复习次数', '${card.reps}'),
+                                      _Row('遗忘次数', '${card.lapses}'),
+                                      _Row('可提取性', '${(card.retrievability * 100).toStringAsFixed(1)}%'),
+                                      _Row('标签', card.tags.isEmpty ? '—' : card.tags.join('、')),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                PaperCard(
+                                  child: Row(
+                                    children: [
+                                      Icon(Icons.calculate_outlined, size: 18, color: t.colors.hint),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          '下一间隔（按当前 S 与目标记忆率）：${dayIntervalLabel(
+                                            FsrsV6Engine(ref.read(currentDeckProvider)?.config ?? DeckConfig.defaults)
+                                                .intervalFor(card.stability),
+                                          )}',
+                                          style: TextStyle(fontSize: 12, color: t.colors.hint, height: 1.6),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _delete(CardItem card) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('删除这张卡片？'),
+        content: const Text('卡片会被软删除，复习日志保留。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('删除')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await ref.read(cardRepositoryProvider).softDeleteCard(card.id);
+    if (!mounted) return;
+    context.pop();
+  }
+}
+
+class _Row extends StatelessWidget {
+  const _Row(this.label, this.value);
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          SizedBox(width: 92, child: Text(label, style: TextStyle(fontSize: 12, color: t.colors.hint))),
+          Expanded(child: Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,68 @@
+# 纸间 · PaperSpace（M1a）
+
+本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。Android 单 module、单包名
+`io.github.morangsu.paperspace`、显示名「纸间」、minSdk 24。
+
+## 这一版做了什么
+
+- 15 条路由（design/handoff 的 14 条 + `/import`）：复习、卡库、新建卡片、设置、科目管理、牌组详情、
+  牌组参数、卡片详情、学习参数、外观、辅助功能、数据与隐私、关于、会话完成、导入。
+- 复习闭环：取卡（事务内预留 + 会话租约）→ 显示答案（题目不位移）→ 四档评分 → 计数器/日志/卡片同事务写入
+  → 队列清空或主动结束 → 会话页。
+- FSRS-6 封装层 `FsrsV6Engine`：固定 `enableFuzzing: false`，并补「同日 Hard 不降低 stability」以对齐
+  py-fsrs 6.3.4 / fsrs-rs 7.0.0。
+- 数据层：完整 §5 Drift schema（notes→cards 派生、daily_counters 预留列、review_sessions 租约、软删除墓碑、
+  typed DeckConfig）+ 新增 `app_settings` 表。
+- 导入：Anki `.apkg`（`anki2`/`anki21`/`anki21b`、schema 11 与 18）与 CSV；HTML 清洗 → NFC → 空白折叠 →
+  大小写折叠 → SHA-256 去重；预览含警告与逐条跳过原因；写库分批事务。
+- 导出：JSON（decks / notes / cards / review_logs / daily_counters / settings），经系统分享。恢复留 M1b。
+- 调试构建首次启动写入「日语 N2」「英语 CET6」示例科目；数据页可一键清除。
+
+## 目录
+
+```
+lib/
+├── app/                 # MaterialApp.router、go_router、响应式外壳（底部导航 / 88px 轨道 / 220px 侧栏）
+├── core/
+│   ├── clock.dart       # Clock 注入（UTC）
+│   ├── format.dart      # 本地日历日、间隔标签
+│   ├── strings.dart     # AppStrings 文案常量（V1 单语）
+│   ├── providers.dart   # Riverpod 依赖注入与控制器
+│   ├── db/              # Drift 表结构、数据库、迁移、索引
+│   └── theme/           # 设计令牌（v1 原型 CSS 逐值）、ThemeData、通用组件
+└── features/
+    ├── review/          # FsrsEngine 抽象 + V6 封装、取卡决策、会话租约、复习页、会话页
+    ├── cards/           # note/card 实体、去重管线、卡库、编辑器、卡片详情
+    ├── decks/           # Deck 即科目、科目列表/详情/参数页
+    ├── import/          # CSV / apkg 解析、导入编排、导入预览页
+    └── settings/        # 设置各页、应用设置、种子数据、导出
+```
+
+## 开发命令
+
+```bash
+flutter pub get
+dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
+flutter analyze                      # 目标：No issues found
+flutter test                         # 58 个用例
+flutter run                          # 需要已连接的设备/模拟器（本仓库未在此环境实跑）
+```
+
+Gradle 仓库已按本机环境配置为「阿里云/腾讯镜像 → storage.googleapis.com/download.flutter.io」，
+请勿改回官方源（`dl.google.com` 在本机不可达）。
+
+## 文档
+
+- 设计文档：`../学习复习App-技术设计文档.md`（末尾「附录 A：M1a 落地记录」记录本轮落地差异）
+- 视觉真相源：`../design/prototypes/v1/index.html`（frozen-verified，14/14）
+- FSRS 实测与门禁：`../docs/spike/fsrs6-dart.md`、`../docs/spike/fixtures/`
+- 本轮实现报告：`docs/M1a-实现报告.md`
+
+## 已知未验证项（如实标注）
+
+1. **未在 AVD/真机实跑**：本轮验收口径为 `flutter analyze` + `flutter test`；截图对照、手势/安全区、
+   字体度量、predictive back 均未验证。
+2. **未执行 `flutter build apk`**：Kotlin/Gradle/资源打包链路未在本机实测。
+3. **未测真机性能基线**：§7 要求的「DriftIsolate 单次评分事务 P95」「reviewCard 单次耗时」未产出；
+   引擎侧只有 JIT 基准（均值 0.10–0.21µs、P95 148ns），事务侧需真机。
+4. **API 24–25 启动图标**：自适应图标（XML vector）已就位，低版本回退沿用模板默认 PNG，未栅格化。

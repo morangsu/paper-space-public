@@ -1,0 +1,69 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
+
+import '../features/cards/card_detail_page.dart';
+import '../features/cards/editor_page.dart';
+import '../features/cards/library_page.dart';
+import '../features/decks/deck_detail_page.dart';
+import '../features/decks/deck_settings_page.dart';
+import '../features/decks/decks_page.dart';
+import '../features/import/import_page.dart';
+import '../features/review/review_page.dart';
+import '../features/review/session_page.dart';
+import '../features/settings/settings_detail_pages.dart';
+import '../features/settings/settings_page.dart';
+import 'app_shell.dart';
+
+/// 15 条上线路由：14 条来自 design/handoff/flutter-mapping.md §4，外加 /import。
+final appRouter = GoRouter(
+  initialLocation: '/review',
+  routes: [
+    StatefulShellRoute.indexedStack(
+      builder: (context, state, navigationShell) => AppShell(navigationShell: navigationShell),
+      branches: [
+        StatefulShellBranch(
+          routes: [GoRoute(path: '/review', builder: (context, state) => const ReviewPage())],
+        ),
+        StatefulShellBranch(
+          routes: [GoRoute(path: '/library', builder: (context, state) => const LibraryPage())],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/editor',
+              builder: (context, state) => EditorPage(
+                cardId: int.tryParse(state.uri.queryParameters['cardId'] ?? ''),
+              ),
+            ),
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [GoRoute(path: '/settings', builder: (context, state) => const SettingsPage())],
+        ),
+      ],
+    ),
+    GoRoute(path: '/decks', builder: (context, state) => const DecksPage()),
+    GoRoute(
+      path: '/deck/:id',
+      builder: (context, state) => DeckDetailPage(deckId: int.parse(state.pathParameters['id']!)),
+    ),
+    GoRoute(
+      path: '/deck/:id/settings',
+      builder: (context, state) => DeckSettingsPage(deckId: int.parse(state.pathParameters['id']!)),
+    ),
+    GoRoute(
+      path: '/card/:id',
+      builder: (context, state) => CardDetailPage(cardId: int.parse(state.pathParameters['id']!)),
+    ),
+    GoRoute(path: '/import', builder: (context, state) => const ImportPage()),
+    GoRoute(path: '/session', builder: (context, state) => const SessionPage()),
+    GoRoute(path: '/settings/scheduler', builder: (context, state) => const SchedulerPage()),
+    GoRoute(path: '/settings/appearance', builder: (context, state) => const AppearancePage()),
+    GoRoute(path: '/settings/a11y', builder: (context, state) => const A11yPage()),
+    GoRoute(path: '/settings/data', builder: (context, state) => const DataPage()),
+    GoRoute(path: '/settings/about', builder: (context, state) => const AboutPage()),
+  ],
+  errorBuilder: (context, state) => Scaffold(
+    body: Center(child: Text('页面不存在：${state.uri}')),
+  ),
+);

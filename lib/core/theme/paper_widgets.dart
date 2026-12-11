@@ -1,0 +1,393 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+
+import 'tokens.dart';
+
+/// 纸张噪点：一次绘制的静态纹理，跟随主题切换明暗（浅色 multiply 深色 soft-light 效果
+/// 用不同透明度近似）。不做逐帧重绘。
+class PaperNoise extends StatelessWidget {
+  const PaperNoise({super.key, this.opacity = 0.035});
+
+  final double opacity;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return IgnorePointer(
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _NoisePainter(
+            color: dark ? Colors.white : const Color(0xFF6B4A2A),
+            opacity: dark ? opacity * 1.6 : opacity,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NoisePainter extends CustomPainter {
+  _NoisePainter({required this.color, required this.opacity});
+
+  final Color color;
+  final double opacity;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final random = math.Random(20261211);
+    final paint = Paint()..isAntiAlias = false;
+    final count = (size.width * size.height / 2600).clamp(200, 2600).toInt();
+    for (var i = 0; i < count; i++) {
+      final alpha = (random.nextDouble() * 0.9 + 0.1) * opacity;
+      paint.color = color.withValues(alpha: alpha);
+      final x = random.nextDouble() * size.width;
+      final y = random.nextDouble() * size.height;
+      canvas.drawRect(Rect.fromLTWH(x, y, 1.2, 1.2), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _NoisePainter old) =>
+      old.color != color || old.opacity != opacity;
+}
+
+/// 通用卡片：surface 底 + 1px cardLine 描边 + 低对比阴影（与原型 .card 对齐）。
+class PaperCard extends StatelessWidget {
+  const PaperCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(20),
+    this.radius,
+    this.elevated = false,
+    this.color,
+    this.onTap,
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double? radius;
+  final bool elevated;
+  final Color? color;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    final r = radius ?? t.radii.lg;
+    final box = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: color ?? t.colors.surface,
+        borderRadius: BorderRadius.circular(r),
+        border: Border.all(color: t.colors.cardLine),
+        boxShadow: elevated ? t.shadow2 : t.shadow1,
+      ),
+      child: child,
+    );
+    if (onTap == null) return box;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(r),
+        onTap: onTap,
+        child: box,
+      ),
+    );
+  }
+}
+
+/// 顶部标题区：可选左侧返回、标题、右侧动作。
+class PageHeader extends StatelessWidget {
+  const PageHeader({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.actions = const [],
+    this.showBack = false,
+    this.padding = const EdgeInsets.fromLTRB(20, 8, 20, 12),
+  });
+
+  final String title;
+  final String? subtitle;
+  final List<Widget> actions;
+  final bool showBack;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    return Padding(
+      padding: padding,
+      child: Row(
+        children: [
+          if (showBack)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: IconButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(Icons.arrow_back_ios_new, size: 18),
+                color: t.colors.text2,
+                tooltip: '返回',
+              ),
+            ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: Theme.of(context).textTheme.headlineSmall),
+                if (subtitle != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      subtitle!,
+                      style: TextStyle(fontSize: 13, color: t.colors.hint),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          ...actions,
+        ],
+      ),
+    );
+  }
+}
+
+/// 胶囊按钮（科目切换 / 过滤条件）。
+class PaperPill extends StatelessWidget {
+  const PaperPill({
+    super.key,
+    required this.label,
+    this.icon,
+    this.onTap,
+    this.selected = false,
+    this.trailingArrow = false,
+  });
+
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onTap;
+  final bool selected;
+  final bool trailingArrow;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Ink(
+          decoration: BoxDecoration(
+            color: selected ? t.colors.accentSoft : t.colors.surface,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: selected ? t.colors.accent.withValues(alpha: 0.45) : t.colors.border,
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 16, color: selected ? t.colors.accentStrong : t.colors.text3),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? t.colors.accentStrong : t.colors.text2,
+                ),
+              ),
+              if (trailingArrow) ...[
+                const SizedBox(width: 4),
+                Icon(Icons.keyboard_arrow_down, size: 16, color: t.colors.text3),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 空状态：图标 + 标题 + 说明 + 可选操作。
+class EmptyState extends StatelessWidget {
+  const EmptyState({
+    super.key,
+    required this.title,
+    this.hint,
+    this.icon = Icons.inbox_outlined,
+    this.action,
+  });
+
+  final String title;
+  final String? hint;
+  final IconData icon;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: t.colors.accentSoft,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Icon(icon, color: t.colors.accentStrong, size: 28),
+            ),
+            const SizedBox(height: 16),
+            Text(title, style: Theme.of(context).textTheme.titleMedium),
+            if (hint != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  hint!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, height: 1.7, color: t.colors.hint),
+                ),
+              ),
+            if (action != null) Padding(padding: const EdgeInsets.only(top: 20), child: action),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 顶部细进度条：左侧轨道 + 右侧「已评/总数」文字。
+class SessionProgress extends StatelessWidget {
+  const SessionProgress({super.key, required this.done, required this.total});
+
+  final int done;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    final value = total == 0 ? 0.0 : (done / total).clamp(0.0, 1.0);
+    return Row(
+      children: [
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: value,
+              minHeight: 8,
+              backgroundColor: t.colors.progress,
+              valueColor: AlwaysStoppedAnimation(t.colors.accent),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Text(
+          '$done / $total',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.colors.text3),
+        ),
+      ],
+    );
+  }
+}
+
+/// 四档评分按钮：大字标签 + 下一间隔小字。
+class GradeButton extends StatelessWidget {
+  const GradeButton({
+    super.key,
+    required this.label,
+    required this.interval,
+    required this.color,
+    required this.onPressed,
+    this.enabled = true,
+  });
+
+  final String label;
+  final String interval;
+  final Color color;
+  final VoidCallback onPressed;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(t.radii.md),
+            onTap: enabled ? onPressed : null,
+            child: Ink(
+              height: 56,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(t.radii.md),
+                border: Border.all(color: color.withValues(alpha: 0.42)),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: color),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    interval,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: color.withValues(alpha: 0.85),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 统计数字块（卡库/科目详情页顶部）。
+class StatBlock extends StatelessWidget {
+  const StatBlock({super.key, required this.value, required this.label, this.color});
+
+  final String value;
+  final String label;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w700,
+            color: color ?? t.colors.text,
+            height: 1.2,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(label, style: TextStyle(fontSize: 12, color: t.colors.hint)),
+      ],
+    );
+  }
+}

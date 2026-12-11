@@ -1,0 +1,458 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/providers.dart';
+import '../../core/strings.dart';
+import '../../core/theme/paper_widgets.dart';
+import '../../core/theme/tokens.dart';
+import '../cards/models.dart';
+import '../decks/models.dart';
+import 'fsrs.dart';
+import 'review_repository.dart';
+
+class ReviewPage extends ConsumerStatefulWidget {
+  const ReviewPage({super.key});
+
+  @override
+  ConsumerState<ReviewPage> createState() => _ReviewPageState();
+}
+
+class _ReviewPageState extends ConsumerState<ReviewPage> {
+  SessionStart? _session;
+  List<CardItem> _cards = const [];
+  int _index = 0;
+  bool _showAnswer = false;
+  bool _loading = true;
+  String? _error;
+  DateTime _shownAt = DateTime.now().toUtc();
+  Timer? _leaseTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+  }
+
+  @override
+  void dispose() {
+    _leaseTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _start() async {
+    final deck = ref.read(currentDeckProvider);
+    if (deck == null) {
+      setState(() {
+        _loading = false;
+        _cards = const [];
+      });
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final now = DateTime.now().toUtc();
+      final repo = ref.read(reviewRepositoryProvider);
+      await repo.expireStaleSessions(now: now);
+      final session = await repo.startSession(deckId: deck.id, now: now);
+      final cards = <CardItem>[];
+      if (session != null) {
+        for (final id in session.cardIds) {
+          final card = await ref.read(cardRepositoryProvider).findCard(id);
+          if (card != null) cards.add(card);
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _session = session;
+        _cards = cards;
+        _index = 0;
+        _showAnswer = false;
+        _loading = false;
+        _shownAt = DateTime.now().toUtc();
+      });
+      if (session != null) {
+        _leaseTimer?.cancel();
+        _leaseTimer = Timer.periodic(
+          const Duration(seconds: 30),
+          (_) => repo.renewLease(sessionId: session.sessionId, now: DateTime.now().toUtc()),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = '$e';
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _grade(Grade grade) async {
+    final session = _session;
+    if (session == null || _index >= _cards.length) return;
+    final card = _cards[_index];
+    final at = DateTime.now().toUtc();
+    final elapsedMs = at.difference(_shownAt).inMilliseconds;
+    try {
+      await ref.read(reviewRepositoryProvider).submitReview(
+        sessionId: session.sessionId,
+        cardId: card.id,
+        grade: grade,
+        at: at,
+        elapsedMs: elapsedMs,
+      );
+      if (!mounted) return;
+      setState(() {
+        _index += 1;
+        _showAnswer = false;
+        _shownAt = DateTime.now().toUtc();
+      });
+      if (_index >= _cards.length) {
+        _leaseTimer?.cancel();
+        await ref
+            .read(reviewRepositoryProvider)
+            .finishSession(sessionId: session.sessionId, now: DateTime.now().toUtc());
+        if (!mounted) return;
+        context.go('/session');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  Future<void> _stop() async {
+    final session = _session;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('结束本次复习？'),
+        content: const Text('未评分的卡片会归还名额，下次可以继续。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text(AppStrings.cancel)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('结束')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    _leaseTimer?.cancel();
+    if (session != null) {
+      await ref
+          .read(reviewRepositoryProvider)
+          .finishSession(sessionId: session.sessionId, now: DateTime.now().toUtc());
+    }
+    if (!mounted) return;
+    context.go('/session');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    final deck = ref.watch(currentDeckProvider);
+    final settings = ref.watch(settingsProvider).valueOrNull;
+    final reduceMotion = settings?.reducedMotion ?? false;
+
+    return Scaffold(
+      body: Stack(
+        children: [
+          Positioned.fill(child: PaperNoise()),
+          SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: PaperPill(
+                            label: deck?.name ?? '未选择科目',
+                            icon: Icons.menu_book_outlined,
+                            selected: true,
+                            trailingArrow: true,
+                            onTap: () => _switchSubject(deck),
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: (_session == null || _loading) ? null : _stop,
+                        child: const Text(AppStrings.stopReview),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                  child: SessionProgress(done: _index, total: _cards.isEmpty ? 0 : _cards.length),
+                ),
+                Expanded(child: _buildBody(t, deck, reduceMotion)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBody(PaperTheme t, Deck? deck, bool reduceMotion) {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null) {
+      return EmptyState(
+        icon: Icons.error_outline,
+        title: '取卡失败',
+        hint: _error,
+        action: FilledButton(onPressed: _start, child: const Text(AppStrings.retry)),
+      );
+    }
+    if (_cards.isEmpty || _index >= _cards.length) {
+      return EmptyState(
+        icon: Icons.task_alt,
+        title: AppStrings.sessionDone,
+        hint: AppStrings.sessionDoneHint,
+        action: FilledButton(
+          onPressed: () => context.go('/library'),
+          child: const Text('去卡库看看'),
+        ),
+      );
+    }
+
+    final card = _cards[_index];
+    final engine = FsrsV6Engine(deck?.config ?? DeckConfig.defaults);
+    final snapshot = FsrsCardSnapshot(
+      state: card.state,
+      stepIdx: card.stepIdx,
+      stability: card.stability <= 0 ? null : card.stability,
+      difficulty: card.difficulty <= 0 ? null : card.difficulty,
+      due: card.due,
+      lastReview: card.lastReview,
+    );
+    final previews = _showAnswer
+        ? previewGrades(engine, snapshot, DateTime.now().toUtc())
+        : const <GradePreview>[];
+
+    final maxWidth = MediaQuery.sizeOf(context).width;
+    final cardMaxWidth = maxWidth >= 900 ? 800.0 : 600.0;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: cardMaxWidth),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PaperCard(
+                padding: EdgeInsets.zero,
+                radius: t.radii.xl,
+                elevated: true,
+                child: Stack(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 24, 56, 24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              _FaceChip(label: card.modelType.label),
+                              const SizedBox(width: 8),
+                              _FaceChip(label: card.state.label, soft: true),
+                              const Spacer(),
+                              Text(
+                                '第 ${_index + 1} / ${_cards.length} 张',
+                                style: TextStyle(fontSize: 12, color: t.colors.hint),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 24),
+                          Text(
+                            card.front,
+                            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                              fontSize: 24,
+                              height: 1.6,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (_showAnswer) ...[
+                            const SizedBox(height: 20),
+                            Divider(color: t.colors.border),
+                            const SizedBox(height: 20),
+                            Text(
+                              card.back,
+                              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                                fontSize: 17,
+                                height: 1.8,
+                                color: t.colors.text2,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    Positioned(top: 0, right: 20, child: _Ribbon(color: t.colors.accent)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                height: 56,
+                child: reduceMotion
+                    ? (_showAnswer ? _ratingBar(previews) : _showAnswerButton())
+                    : AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 180),
+                        child: _showAnswer
+                            ? _ratingBar(previews)
+                            : _showAnswerButton(),
+                      ),
+              ),
+              const SizedBox(height: 12),
+              if (_showAnswer)
+                Center(
+                  child: Text(
+                    AppStrings.gradeHint,
+                    style: TextStyle(fontSize: 12, color: t.colors.hint),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _showAnswerButton() => SizedBox(
+    key: const ValueKey('show-answer'),
+    child: FilledButton(
+      onPressed: () => setState(() => _showAnswer = true),
+      child: const Text(AppStrings.showAnswer),
+    ),
+  );
+
+  Widget _ratingBar(List<GradePreview> previews) {
+    final t = PaperTheme.of(context);
+    final colors = <Grade, Color>{
+      Grade.again: t.colors.danger,
+      Grade.hard: t.colors.warning,
+      Grade.good: t.colors.success,
+      Grade.easy: t.colors.accentStrong,
+    };
+    final labels = {for (final p in previews) p.grade: p.label};
+    return Row(
+      key: const ValueKey('ratings'),
+      children: [
+        for (final grade in Grade.values)
+          GradeButton(
+            label: grade.label,
+            interval: labels[grade] ?? '',
+            color: colors[grade]!,
+            onPressed: () => _grade(grade),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _switchSubject(Deck? current) async {
+    final decks = ref.read(decksProvider).valueOrNull ?? const <Deck>[];
+    if (decks.isEmpty) return;
+    final selected = await showModalBottomSheet<int>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(AppStrings.switchSubject, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            ),
+            for (final deck in decks)
+              ListTile(
+                dense: true,
+                title: Text(deck.name),
+                trailing: (current?.id == deck.id) ? const Icon(Icons.check, size: 18) : null,
+                onTap: () => Navigator.pop(context, deck.id),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (selected == null) return;
+    await ref.read(settingsProvider.notifier).selectDeck(selected);
+    if (!mounted) return;
+    await _start();
+  }
+}
+
+class _FaceChip extends StatelessWidget {
+  const _FaceChip({required this.label, this.soft = false});
+
+  final String label;
+  final bool soft;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: soft ? t.colors.surface2 : t.colors.accentSoft,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: t.colors.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            soft ? Icons.timelapse : Icons.description_outlined,
+            size: 12,
+            color: t.colors.hint,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: t.colors.text2),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Ribbon extends StatelessWidget {
+  const _Ribbon({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipPath(
+      clipper: _RibbonClipper(),
+      child: Container(width: 22, height: 44, color: color.withValues(alpha: 0.85)),
+    );
+  }
+}
+
+class _RibbonClipper extends CustomClipper<Path> {
+  @override
+  Path getClip(Size size) {
+    final path = Path()
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width, size.height)
+      ..lineTo(size.width / 2, size.height - 8)
+      ..lineTo(0, size.height)
+      ..close();
+    return path;
+  }
+
+  @override
+  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
+}
