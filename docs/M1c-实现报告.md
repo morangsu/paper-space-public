@@ -72,3 +72,12 @@
 - 平板断点（≥600/≥1024）、动态字体缩放、TalkBack、predictive back、手势条安全区。
 - 统计在万级 `review_logs` 下的查询耗时；跨时区/DST 边界的「连续天数」与「未来 7 天」。
 - 兄弟卡同批出现的体验（未做 bury，V1.1）。
+
+## 10. 追加：/card/:id/history（2026-12-12）
+
+- 第 18 条路由，只读；入口为卡片详情页右上「复习历史」图标。
+- 仓储 lib/features/cards/card_history_repository.dart：按 reviewed_at DESC, id DESC 取最近 200 条（第 201 条用于判截断），另查 COUNT 与 SUM(grade = 1) 给总条数与遗忘率；卡片已删返回 null。日志字段 M1a 已齐，**无 schema 变更**。
+- 页面 card_history_page.dart：摘要（复习次数 / 遗忘率 / 当前 S / 当前 D / 上次复习）+ 时间线（四档色点、时间、本次间隔、状态迁移、S/D after、用时、elapsed）；空态与已删卡提示。
+- 实机修正：时间文案由「今天 12-12 00:21」改为「今天 00:21」（今天/昨天只显示时刻）。
+- 验证：analyze 0 issue；flutter test **100 passed**（新增 3：倒序+汇总+遗忘率、201 条截断、空态与已删卡）；AVD 截图 .shots/57-card-history.png。
+- 未验证：设备上 200+ 条的真实滚动体验、跨时区/DST 的「今天/昨天/N 天前」、回收站入口。

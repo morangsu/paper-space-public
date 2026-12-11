@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/format.dart';
 import '../../core/providers.dart';
+import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../decks/models.dart';
@@ -55,6 +56,11 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
                   title: '卡片详情',
                   showBack: true,
                   actions: [
+                    IconButton(
+                      tooltip: AppStrings.historyTitle,
+                      onPressed: card == null ? null : () => context.push('/card/${card.id}/history'),
+                      icon: const Icon(Icons.history),
+                    ),
                     IconButton(
                       tooltip: '编辑',
                       onPressed: card == null ? null : () async {

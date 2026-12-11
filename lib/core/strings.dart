@@ -35,6 +35,8 @@ abstract final class AppStrings {
   static const statsAllDecks = '全部科目';
   static const statsStreak = '连续复习';
   static const statsToday = '今天';
+  static const historyTitle = '复习历史';
+  static const historyEmpty = '还没有复习记录';
   static const saveCard = '保存卡片';
   static const cardSaved = '卡片已保存';
   static const emptyLibrary = '还没有卡片';

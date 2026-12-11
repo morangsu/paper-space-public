@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/cards/card_detail_page.dart';
+import '../features/cards/card_history_page.dart';
 import '../features/cards/editor_page.dart';
 import '../features/cards/library_page.dart';
 import '../features/decks/deck_detail_page.dart';
@@ -16,8 +17,8 @@ import '../features/stats/stats_page.dart';
 import '../features/trash/trash_page.dart';
 import 'app_shell.dart';
 
-/// 17 条上线路由：14 条来自 design/handoff/flutter-mapping.md §4，
-/// 外加 /import、/trash（M1b）与 /stats（附录 C）。
+/// 18 条上线路由：14 条来自 design/handoff/flutter-mapping.md §4，
+/// 外加 /import、/trash（M1b）、/stats（附录 C）与 /card/:id/history（附录 D）。
 final appRouter = GoRouter(
   initialLocation: '/review',
   routes: [
@@ -57,6 +58,10 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/card/:id',
       builder: (context, state) => CardDetailPage(cardId: int.parse(state.pathParameters['id']!)),
+    ),
+    GoRoute(
+      path: '/card/:id/history',
+      builder: (context, state) => CardHistoryPage(cardId: int.parse(state.pathParameters['id']!)),
     ),
     GoRoute(path: '/import', builder: (context, state) => const ImportPage()),
     GoRoute(path: '/trash', builder: (context, state) => const TrashPage()),

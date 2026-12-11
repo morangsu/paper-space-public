@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../features/cards/card_history_repository.dart';
 import '../features/cards/card_repository_impl.dart';
 import '../features/cards/models.dart';
 import '../features/decks/deck_repository_impl.dart';
@@ -31,6 +32,13 @@ final deckRepositoryProvider = Provider<DeckRepository>(
 
 final cardRepositoryProvider = Provider<CardRepository>(
   (ref) => DriftCardRepository(ref.watch(databaseProvider)),
+);
+
+final cardHistoryRepositoryProvider = Provider<CardHistoryRepository>(
+  (ref) => DriftCardHistoryRepository(
+    ref.watch(databaseProvider),
+    ref.watch(cardRepositoryProvider),
+  ),
 );
 
 final reviewRepositoryProvider = Provider<ReviewRepository>(

@@ -5,9 +5,9 @@
 
 ## 这一版做了什么
 
-- 17 条路由（design/handoff 的 14 条 + `/import` + `/trash` + `/stats`）：复习、卡库、新建卡片、设置、
-  科目管理、牌组详情、牌组参数、卡片详情、学习参数、外观、辅助功能、数据与隐私、关于、会话完成、导入、
-  回收站、统计。
+- 18 条路由（design/handoff 的 14 条 + `/import` + `/trash` + `/stats` + `/card/:id/history`）：复习、卡库、
+  新建卡片、设置、科目管理、牌组详情、牌组参数、卡片详情、学习参数、外观、辅助功能、数据与隐私、关于、
+  会话完成、导入、回收站、统计、复习历史。
 - 复习闭环：取卡（事务内预留 + 会话租约）→ 显示答案（题目不位移）→ 四档评分 → 计数器/日志/卡片同事务写入
   → 队列清空或主动结束 → 会话页。
 - FSRS-6 封装层 `FsrsV6Engine`：固定 `enableFuzzing: false`，并补「同日 Hard 不降低 stability」以对齐
@@ -30,6 +30,9 @@
 - **统计（M1c）**：`/stats`（卡库右上图标、设置 →「数据与隐私」两个入口）。今日已复习/限额与正确率、
   30 天复习量堆叠柱、30 天正确率折线与记忆率、连续复习天数、未来 7 天到期、卡片状态分布；
   可按「当前科目 / 全部科目」切换（全部科目时限额显示 —）。图表自绘，未加依赖。
+- **复习历史（M1c 追加）**：`/card/:id/history`（卡片详情右上入口）。顶部汇总复习次数、遗忘率、
+  当前 S/D、上次复习；时间线按最近在前列出每次评分的四档、状态迁移、本次间隔、S/D after、用时与 elapsed；
+  超过 200 条截断并提示。只读，不改 schema。
 
 ## 目录
 
@@ -57,7 +60,7 @@ lib/
 flutter pub get
 dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
 flutter analyze                      # 目标：No issues found
-flutter test                         # 97 个用例
+flutter test                         # 100 个用例
 flutter run                          # 需要已连接的设备/模拟器（本仓库未在此环境实跑）
 ```
 
@@ -71,7 +74,7 @@ Gradle 仓库已按本机环境配置为「阿里云/腾讯镜像 → storage.go
 - FSRS 实测与门禁：`../docs/spike/fsrs6-dart.md`、`../docs/spike/fixtures/`
 - 实现报告：`docs/M1a-实现报告.md`、`docs/M1b-实现报告.md`、`docs/M1c-实现报告.md`
 - 实机验收（AVD）：`docs/M1b-验收记录.md`（截图在 `.shots/`，已 gitignore）
-- 设计文档附录：附录 A（M1a）、附录 B（M1b）、附录 C（M1c：/stats + cloze）
+- 设计文档附录：附录 A（M1a）、附录 B（M1b）、附录 C（M1c：/stats + cloze）、附录 D（复习历史）
 
 ## 已知未验证项（如实标注）
 
