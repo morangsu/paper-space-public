@@ -148,6 +148,13 @@ class ImportService {
         keys.add(clozeDedupeKey((fields['text'] as String?) ?? ''));
         continue;
       }
+      if (fields.containsKey('question')) {
+        keys.add(choiceDedupeKey(
+          question: (fields['question'] as String?) ?? '',
+          options: ((fields['options'] as List?) ?? const []).cast<String>(),
+        ));
+        continue;
+      }
       keys.add(dedupeKey(
         front: (fields['front'] as String?) ?? '',
         back: (fields['back'] as String?) ?? '',

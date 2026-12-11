@@ -26,6 +26,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   List<CardItem> _cards = const [];
   int _index = 0;
   bool _showAnswer = false;
+  int? _selectedOption;
   bool _loading = true;
   String? _error;
   DateTime _shownAt = DateTime.now().toUtc();
@@ -83,6 +84,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         _cards = cards;
         _index = 0;
         _showAnswer = false;
+        _selectedOption = null;
         _loading = false;
         _shownAt = DateTime.now().toUtc();
       });
@@ -120,6 +122,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
       setState(() {
         _index += 1;
         _showAnswer = false;
+        _selectedOption = null;
         _shownAt = DateTime.now().toUtc();
       });
       if (_index >= _cards.length) {
@@ -304,29 +307,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                             ],
                           ),
                           const SizedBox(height: 24),
-                          ClozeAwareText(
-                            card: card,
-                            showAnswer: false,
-                            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                              fontSize: 24,
-                              height: 1.6,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          if (_showAnswer) ...[
-                            const SizedBox(height: 20),
-                            Divider(color: t.colors.border),
-                            const SizedBox(height: 20),
-                            ClozeAwareText(
-                              card: card,
-                              showAnswer: true,
-                              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                                fontSize: 17,
-                                height: 1.8,
-                                color: t.colors.text2,
-                              ),
-                            ),
-                          ],
+                          ..._cardContent(card, t),
                         ],
                       ),
                     ),
@@ -335,17 +316,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                 ),
               ),
               const SizedBox(height: 16),
-              SizedBox(
-                height: 56,
-                child: reduceMotion
-                    ? (_showAnswer ? _ratingBar(previews) : _showAnswerButton())
-                    : AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 180),
-                        child: _showAnswer
-                            ? _ratingBar(previews)
-                            : _showAnswerButton(),
-                      ),
-              ),
+              SizedBox(height: 56, child: _buildControls(card, previews, reduceMotion)),
               const SizedBox(height: 12),
               if (_showAnswer)
                 Center(
@@ -361,6 +332,86 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     );
   }
 
+  /// 选择题：题干 + 可点选项；选中后标出对错并给出建议评分。
+  /// 其它卡型沿用原来的「正面 → 显示答案 → 背面」。
+  List<Widget> _cardContent(CardItem card, PaperTheme t) {
+    final titleStyle = Theme.of(context).textTheme.headlineSmall?.copyWith(
+      fontSize: 24,
+      height: 1.6,
+      fontWeight: FontWeight.w600,
+    );
+    final bodyStyle = Theme.of(context).textTheme.bodyLarge?.copyWith(
+      fontSize: 17,
+      height: 1.8,
+      color: t.colors.text2,
+    );
+    if (card.modelType != NoteModelType.choice) {
+      return [
+        ClozeAwareText(card: card, showAnswer: false, style: titleStyle),
+        if (_showAnswer) ...[
+          const SizedBox(height: 20),
+          Divider(color: t.colors.border),
+          const SizedBox(height: 20),
+          ClozeAwareText(card: card, showAnswer: true, style: bodyStyle),
+        ],
+      ];
+    }
+
+    final correctIndex = card.choiceOptions.isEmpty
+        ? 0
+        : card.choiceAnswer.clamp(0, card.choiceOptions.length - 1);
+    final answered = _selectedOption != null;
+    final isRight = _selectedOption == correctIndex;
+    return [
+      Text(card.choiceQuestion, style: titleStyle),
+      const SizedBox(height: 16),
+      for (var i = 0; i < card.choiceOptions.length; i++) ...[
+        _ChoiceOption(
+          index: i,
+          label: card.choiceOptions[i],
+          answered: answered,
+          selected: _selectedOption == i,
+          correct: answered && i == correctIndex,
+          wrongSelected: answered && _selectedOption == i && i != correctIndex,
+          onTap: answered ? null : () => setState(() {
+            _selectedOption = i;
+            _showAnswer = true;
+          }),
+        ),
+        const SizedBox(height: 8),
+      ],
+      if (answered) ...[
+        const SizedBox(height: 2),
+        Text(
+          isRight ? '答对了' : '答错了，正确答案：${card.choiceOptions[correctIndex]}',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: isRight ? t.colors.success : t.colors.danger,
+          ),
+        ),
+      ],
+    ];
+  }
+
+  Widget _buildControls(CardItem card, List<GradePreview> previews, bool reduceMotion) {
+    final t = PaperTheme.of(context);
+    if (card.modelType == NoteModelType.choice && _selectedOption == null) {
+      return Center(
+        child: Text('选一个选项后评分', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+      );
+    }
+    final suggested = card.modelType == NoteModelType.choice && _selectedOption != null
+        ? (_selectedOption == card.choiceAnswer ? Grade.good : Grade.again)
+        : null;
+    final ratings = _ratingBar(previews, suggested: suggested);
+    if (reduceMotion) return _showAnswer ? ratings : _showAnswerButton();
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 180),
+      child: _showAnswer ? ratings : _showAnswerButton(),
+    );
+  }
+
   Widget _showAnswerButton() => SizedBox(
     key: const ValueKey('show-answer'),
     child: FilledButton(
@@ -369,7 +420,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     ),
   );
 
-  Widget _ratingBar(List<GradePreview> previews) {
+  Widget _ratingBar(List<GradePreview> previews, {Grade? suggested}) {
     final t = PaperTheme.of(context);
     final colors = <Grade, Color>{
       Grade.again: t.colors.danger,
@@ -386,6 +437,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
             label: grade.label,
             interval: labels[grade] ?? '',
             color: colors[grade]!,
+            highlighted: grade == suggested,
             onPressed: () => _grade(grade),
           ),
       ],
@@ -421,6 +473,88 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     await ref.read(settingsProvider.notifier).selectDeck(selected);
     if (!mounted) return;
     await _start();
+  }
+}
+
+class _ChoiceOption extends StatelessWidget {
+  const _ChoiceOption({
+    required this.index,
+    required this.label,
+    required this.answered,
+    required this.selected,
+    required this.correct,
+    required this.wrongSelected,
+    this.onTap,
+  });
+
+  final int index;
+  final String label;
+  final bool answered;
+  final bool selected;
+  final bool correct;
+  final bool wrongSelected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    final Color border;
+    final Color background;
+    final Color foreground;
+    IconData? trailing;
+    if (wrongSelected) {
+      border = t.colors.danger;
+      background = t.colors.danger.withValues(alpha: 0.10);
+      foreground = t.colors.danger;
+      trailing = Icons.close;
+    } else if (correct) {
+      border = t.colors.success;
+      background = t.colors.success.withValues(alpha: 0.10);
+      foreground = t.colors.success;
+      trailing = Icons.check;
+    } else if (selected) {
+      border = t.colors.accentStrong;
+      background = t.colors.accentSoft;
+      foreground = t.colors.accentStrong;
+    } else {
+      border = t.colors.border;
+      background = t.colors.surface2;
+      foreground = t.colors.text2;
+    }
+    final emphasized = selected || correct || wrongSelected;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(t.radii.md),
+        onTap: onTap,
+        child: Ink(
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(t.radii.md),
+            border: Border.all(color: border, width: emphasized ? 2 : 1),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Text(
+                  String.fromCharCode(65 + index),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: foreground),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(label, style: TextStyle(fontSize: 14, height: 1.5, color: foreground)),
+                ),
+                if (trailing != null) ...[
+                  const SizedBox(width: 8),
+                  Icon(trailing, size: 16, color: foreground),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

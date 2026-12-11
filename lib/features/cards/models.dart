@@ -71,6 +71,13 @@ class Note {
 
   /// 填空卡的原始文本（含 {{cN::...}} 标记）。
   String get text => (fields['text'] as String?) ?? '';
+
+  bool get isChoice => modelType == NoteModelType.choice;
+
+  /// 选择题的题干、选项与正确项下标（0 起）。
+  String get question => (fields['question'] as String?) ?? '';
+  List<String> get options => ((fields['options'] as List?) ?? const []).cast<String>();
+  int get answer => (fields['answer'] as num?)?.toInt() ?? 0;
 }
 
 /// 卡片：FSRS 状态载体；UI 需要的内容从 note 冗余带上，避免每张卡再查一次。
@@ -93,6 +100,9 @@ class CardItem {
     required this.reps,
     required this.lapses,
     this.clozeText = '',
+    this.choiceQuestion = '',
+    this.choiceOptions = const [],
+    this.choiceAnswer = 0,
   });
 
   final int id;
@@ -114,6 +124,13 @@ class CardItem {
 
   /// 填空卡原始文本；basic 卡为空字符串。
   final String clozeText;
+
+  /// 选择题内容；其他卡型为空/0。
+  final String choiceQuestion;
+  final List<String> choiceOptions;
+  final int choiceAnswer;
+
+  bool get isChoice => modelType == NoteModelType.choice;
 
   bool get isDue => !due.isAfter(DateTime.now().toUtc());
 
@@ -187,6 +204,25 @@ abstract interface class CardRepository {
   Future<void> updateClozeNote({
     required int cardId,
     required String text,
+    List<String> tags = const [],
+  });
+
+  /// 创建一条选择题笔记（一条 note 派生 1 张卡）；返回卡片 id。
+  Future<int> createChoiceNote({
+    required int deckId,
+    required String question,
+    required List<String> options,
+    required int answer,
+    List<String> tags = const [],
+    String source = 'manual',
+  });
+
+  /// 更新选择题内容；仍是一条 note 一张卡，保留 FSRS 状态（不重派生）。
+  Future<void> updateChoiceNote({
+    required int cardId,
+    required String question,
+    required List<String> options,
+    required int answer,
     List<String> tags = const [],
   });
 

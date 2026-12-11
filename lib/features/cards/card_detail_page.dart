@@ -89,24 +89,64 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text(card.modelType == NoteModelType.cloze ? '正面（隐藏当前空）' : '正面',
-                                          style: TextStyle(fontSize: 12, color: t.colors.hint)),
-                                      const SizedBox(height: 8),
-                                      ClozeAwareText(
-                                        card: card,
-                                        showAnswer: false,
-                                        style: const TextStyle(fontSize: 20, height: 1.6, fontWeight: FontWeight.w600),
-                                      ),
-                                      const SizedBox(height: 20),
-                                      Divider(color: t.colors.border),
-                                      const SizedBox(height: 16),
-                                      Text('背面', style: TextStyle(fontSize: 12, color: t.colors.hint)),
-                                      const SizedBox(height: 8),
-                                      ClozeAwareText(
-                                        card: card,
-                                        showAnswer: true,
-                                        style: TextStyle(fontSize: 16, height: 1.8, color: t.colors.text2),
-                                      ),
+                                      if (card.modelType == NoteModelType.choice) ...[
+                                        Text('题干', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+                                        const SizedBox(height: 8),
+                                        Text(card.choiceQuestion,
+                                            style: const TextStyle(fontSize: 20, height: 1.6, fontWeight: FontWeight.w600)),
+                                        const SizedBox(height: 14),
+                                        for (var i = 0; i < card.choiceOptions.length; i++)
+                                          Padding(
+                                            padding: const EdgeInsets.symmetric(vertical: 4),
+                                            child: Row(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Icon(
+                                                  i == card.choiceAnswer
+                                                      ? Icons.check_circle
+                                                      : Icons.radio_button_unchecked,
+                                                  size: 16,
+                                                  color: i == card.choiceAnswer
+                                                      ? t.colors.success
+                                                      : t.colors.hint,
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: Text(
+                                                    '${String.fromCharCode(65 + i)}. ${card.choiceOptions[i]}',
+                                                    style: TextStyle(
+                                                      fontSize: 14,
+                                                      height: 1.6,
+                                                      fontWeight: i == card.choiceAnswer
+                                                          ? FontWeight.w600
+                                                          : FontWeight.normal,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                      ] else ...[
+                                        Text(
+                                            card.modelType == NoteModelType.cloze ? '正面（隐藏当前空）' : '正面',
+                                            style: TextStyle(fontSize: 12, color: t.colors.hint)),
+                                        const SizedBox(height: 8),
+                                        ClozeAwareText(
+                                          card: card,
+                                          showAnswer: false,
+                                          style: const TextStyle(fontSize: 20, height: 1.6, fontWeight: FontWeight.w600),
+                                        ),
+                                        const SizedBox(height: 20),
+                                        Divider(color: t.colors.border),
+                                        const SizedBox(height: 16),
+                                        Text('背面', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+                                        const SizedBox(height: 8),
+                                        ClozeAwareText(
+                                          card: card,
+                                          showAnswer: true,
+                                          style: TextStyle(fontSize: 16, height: 1.8, color: t.colors.text2),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),

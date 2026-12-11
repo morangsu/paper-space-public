@@ -81,3 +81,15 @@
 - 实机修正：时间文案由「今天 12-12 00:21」改为「今天 00:21」（今天/昨天只显示时刻）。
 - 验证：analyze 0 issue；flutter test **100 passed**（新增 3：倒序+汇总+遗忘率、201 条截断、空态与已删卡）；AVD 截图 .shots/57-card-history.png。
 - 未验证：设备上 200+ 条的真实滚动体验、跨时区/DST 的「今天/昨天/N 天前」、回收站入口。
+
+## 11. 追加：choice 选择题型（2026-12-12）
+
+- 不新增路由、无 schema 变更；一条 note 派生 1 张卡（ord 0），fields_json = {question, options, answer}。
+- 编辑器：第三段「选择」；题干 + 2–6 个选项（增删）+ 单选正确答案，默认正确项为第一个；空选项/无题干/越界下标都拒绝保存。
+- 仓储：createChoiceNote / updateChoiceNote（更新只改 note，保留 FSRS，不重派生）；_mapCard 填充 choice 字段并给出库摘要文本；existingDedupeKeys 用 choiceDedupeKey。
+- 复习：选项直接显示可点；选中后正确项绿✓、错选项红✗、给出对错文案；评分条预选（对→良好/错→重来）加粗，四档仍可改。
+- 详情：题干 + 选项列表（正确项 ✓ 加粗），类型显示「选择」。
+- 恢复/导入去重键同步支持 question/options，避免空 front/back 互相判重。
+- 验证：analyze 0 issue；flutter test **103 passed**（新增 3）；AVD 实跑截图 .shots/58–62（编辑器、未作答、答错、答对、详情）。
+- 实机修正：编辑器底部说明按卡型给文案（原先只有正反面/填空两套）。
+- 未验证：编辑已有 choice 卡的设备端加载/保存、3–6 个选项与长选项排版、无障碍语义。

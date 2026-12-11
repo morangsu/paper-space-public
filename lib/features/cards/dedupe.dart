@@ -25,6 +25,11 @@ String clozeDedupeKey(String text) {
   return dedupeKey(front: plain, back: '');
 }
 
+/// 选择题的去重键：题干 + 选项序列（顺序影响正确项，因此按原顺序拼接）。
+String choiceDedupeKey({required String question, required List<String> options}) {
+  return dedupeKey(front: question, back: options.join('\u0001'));
+}
+
 String _normalize(String input) {
   final plain = stripHtml(input);
   final nfc = unorm.nfc(plain);

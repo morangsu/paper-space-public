@@ -311,6 +311,7 @@ class GradeButton extends StatelessWidget {
     required this.color,
     required this.onPressed,
     this.enabled = true,
+    this.highlighted = false,
   });
 
   final String label;
@@ -318,6 +319,9 @@ class GradeButton extends StatelessWidget {
   final Color color;
   final VoidCallback onPressed;
   final bool enabled;
+
+  /// 选择题答完后给「建议评分」加粗描边（仍可点其它档）。
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context) {
@@ -333,9 +337,12 @@ class GradeButton extends StatelessWidget {
             child: Ink(
               height: 56,
               decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.10),
+                color: color.withValues(alpha: highlighted ? 0.22 : 0.10),
                 borderRadius: BorderRadius.circular(t.radii.md),
-                border: Border.all(color: color.withValues(alpha: 0.42)),
+                border: Border.all(
+                  color: color.withValues(alpha: highlighted ? 0.95 : 0.42),
+                  width: highlighted ? 2 : 1,
+                ),
               ),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,

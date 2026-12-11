@@ -207,6 +207,61 @@ class DriftCardRepository implements CardRepository {
     });
   }
 
+  @override
+  Future<int> createChoiceNote({
+    required int deckId,
+    required String question,
+    required List<String> options,
+    required int answer,
+    List<String> tags = const [],
+    String source = 'manual',
+  }) async {
+    final ms = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final fields = jsonEncode({'question': question, 'options': options, 'answer': answer});
+    return _db.transaction(() async {
+      final noteId = await _db.into(_db.notes).insert(
+        NotesCompanion.insert(
+          deckId: deckId,
+          modelType: NoteModelType.choice.wire,
+          fieldsJson: fields,
+          tagsJson: Value(jsonEncode(tags)),
+          source: source,
+          createdAt: ms,
+          updatedAt: ms,
+        ),
+      );
+      return _db.into(_db.cards).insert(
+        CardsCompanion.insert(
+          noteId: noteId,
+          deckId: deckId,
+          ord: 0,
+          state: CardState.newCard.value,
+          due: ms,
+        ),
+      );
+    });
+  }
+
+  @override
+  Future<void> updateChoiceNote({
+    required int cardId,
+    required String question,
+    required List<String> options,
+    required int answer,
+    List<String> tags = const [],
+  }) async {
+    final card = await findCard(cardId);
+    if (card == null) return;
+    final ms = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await (_db.update(_db.notes)..where((t) => t.id.equals(card.noteId))).write(
+      NotesCompanion(
+        fieldsJson: Value(jsonEncode({'question': question, 'options': options, 'answer': answer})),
+        tagsJson: Value(jsonEncode(tags)),
+        updatedAt: Value(ms),
+      ),
+    );
+  }
+
   /// §5.2：同 (note_id, ord) 若存在已软删行则复活它，避免墓碑堆积与唯一索引冲突。
   Future<int> _insertOrReviveClozeCard({
     required int noteId,
@@ -298,6 +353,9 @@ class DriftCardRepository implements CardRepository {
     var front = (fields['front'] as String?) ?? '';
     var back = (fields['back'] as String?) ?? '';
     var clozeText = '';
+    var choiceQuestion = '';
+    var choiceOptions = const <String>[];
+    var choiceAnswer = 0;
     if (modelType == NoteModelType.cloze) {
       clozeText = (fields['text'] as String?) ?? '';
       try {
@@ -309,6 +367,15 @@ class DriftCardRepository implements CardRepository {
         front = clozeText;
         back = clozeText;
       }
+    } else if (modelType == NoteModelType.choice) {
+      choiceQuestion = (fields['question'] as String?) ?? '';
+      choiceOptions = ((fields['options'] as List?) ?? const []).cast<String>();
+      choiceAnswer = (fields['answer'] as num?)?.toInt() ?? 0;
+      front = choiceQuestion;
+      final correct = choiceOptions.isEmpty
+          ? ''
+          : choiceOptions[choiceAnswer.clamp(0, choiceOptions.length - 1)];
+      back = choiceOptions.isEmpty ? '' : '${choiceOptions.length} 个选项 · 答案：$correct';
     }
     return CardItem(
       id: row.read<int>('id'),
@@ -319,6 +386,9 @@ class DriftCardRepository implements CardRepository {
       front: front,
       back: back,
       clozeText: clozeText,
+      choiceQuestion: choiceQuestion,
+      choiceOptions: choiceOptions,
+      choiceAnswer: choiceAnswer,
       tags: tags,
       state: CardState.fromValue(row.read<int>('state')),
       stepIdx: row.read<int>('step_idx'),
@@ -347,6 +417,13 @@ class DriftCardRepository implements CardRepository {
       final fields = jsonDecode(row.read<String>('fields_json')) as Map<String, dynamic>;
       if (fields.containsKey('text')) {
         keys.add(clozeDedupeKey((fields['text'] as String?) ?? ''));
+        continue;
+      }
+      if (fields.containsKey('question')) {
+        keys.add(choiceDedupeKey(
+          question: (fields['question'] as String?) ?? '',
+          options: ((fields['options'] as List?) ?? const []).cast<String>(),
+        ));
         continue;
       }
       keys.add(dedupeKey(

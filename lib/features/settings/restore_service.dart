@@ -168,12 +168,19 @@ class RestoreService {
       final keys = <String>{};
       for (final row in rows) {
         final fields = jsonDecode(row.read<String>('fields_json')) as Map<String, dynamic>;
-        keys.add(fields.containsKey('text')
-            ? clozeDedupeKey((fields['text'] as String?) ?? '')
-            : dedupeKey(
-                front: (fields['front'] as String?) ?? '',
-                back: (fields['back'] as String?) ?? '',
-              ));
+        if (fields.containsKey('text')) {
+          keys.add(clozeDedupeKey((fields['text'] as String?) ?? ''));
+        } else if (fields.containsKey('question')) {
+          keys.add(choiceDedupeKey(
+            question: (fields['question'] as String?) ?? '',
+            options: ((fields['options'] as List?) ?? const []).cast<String>(),
+          ));
+        } else {
+          keys.add(dedupeKey(
+            front: (fields['front'] as String?) ?? '',
+            back: (fields['back'] as String?) ?? '',
+          ));
+        }
       }
       existingKeysByDeck[deckId] = keys;
       return keys;
@@ -204,10 +211,15 @@ class RestoreService {
       final fields = jsonDecode(_str(row, 'fields_json') ?? '{}') as Map<String, dynamic>;
       final key = fields.containsKey('text')
           ? clozeDedupeKey((fields['text'] as String?) ?? '')
-          : dedupeKey(
-              front: (fields['front'] as String?) ?? '',
-              back: (fields['back'] as String?) ?? '',
-            );
+          : fields.containsKey('question')
+              ? choiceDedupeKey(
+                  question: (fields['question'] as String?) ?? '',
+                  options: ((fields['options'] as List?) ?? const []).cast<String>(),
+                )
+              : dedupeKey(
+                  front: (fields['front'] as String?) ?? '',
+                  back: (fields['back'] as String?) ?? '',
+                );
       final keys = await keysOf(newDeckId);
       if (!keys.add(key)) {
         notesSkipped++;
