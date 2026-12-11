@@ -5,9 +5,9 @@
 
 ## 这一版做了什么
 
-- 18 条路由（design/handoff 的 14 条 + `/import` + `/trash` + `/stats` + `/card/:id/history`）：复习、卡库、
-  新建卡片、设置、科目管理、牌组详情、牌组参数、卡片详情、学习参数、外观、辅助功能、数据与隐私、关于、
-  会话完成、导入、回收站、统计、复习历史。
+- 19 条路由（design/handoff 的 14 条 + `/import` + `/trash` + `/stats` + `/card/:id/history` + `/tags`）：
+  复习、卡库、新建卡片、设置、科目管理、牌组详情、牌组参数、卡片详情、学习参数、外观、辅助功能、
+  数据与隐私、关于、会话完成、导入、回收站、统计、复习历史、标签。
 - 复习闭环：取卡（事务内预留 + 会话租约）→ 显示答案（题目不位移）→ 四档评分 → 计数器/日志/卡片同事务写入
   → 队列清空或主动结束 → 会话页。
 - FSRS-6 封装层 `FsrsV6Engine`：固定 `enableFuzzing: false`，并补「同日 Hard 不降低 stability」以对齐
@@ -33,6 +33,10 @@
 - **选择题（M1c 追加）**：`basic + cloze + choice`。题干 + 2–6 个选项 + 单选正确答案（`answer` 为下标）；
   复习时选项直接可点，选中后标出对错并预选「答对→良好 / 答错→重来」（四档仍可手动改）；
   编辑更新仍是一张卡、保留 FSRS；去重键按题干 + 选项序列。
+- **标签管理（M1c 追加）**：`/tags`（卡库右上入口）。当前科目的标签按使用量排序，显示「笔记数 / 卡片数」；
+  支持重命名（改成已有名字即合并去重）与删除（只移除标签、不删卡）；单事务 `json_each + json_group_array`。
+- **跨科目移动（M1c 追加）**：卡片详情「移动到科目」。按 §5.5 单事务同步 `notes.deck_id` 与 `cards.deck_id`
+  （cloze 多卡一起走）；目标缺失、同科目、同内容、来源科目有活跃会话都会拒绝，并会先清理租约过期的僵尸会话。
 - **复习历史（M1c 追加）**：`/card/:id/history`（卡片详情右上入口）。顶部汇总复习次数、遗忘率、
   当前 S/D、上次复习；时间线按最近在前列出每次评分的四档、状态迁移、本次间隔、S/D after、用时与 elapsed；
   超过 200 条截断并提示。只读，不改 schema。
@@ -63,7 +67,7 @@ lib/
 flutter pub get
 dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
 flutter analyze                      # 目标：No issues found
-flutter test                         # 103 个用例
+flutter test                         # 114 个用例
 flutter run                          # 需要已连接的设备/模拟器（本仓库未在此环境实跑）
 ```
 
@@ -77,8 +81,8 @@ Gradle 仓库已按本机环境配置为「阿里云/腾讯镜像 → storage.go
 - FSRS 实测与门禁：`../docs/spike/fsrs6-dart.md`、`../docs/spike/fixtures/`
 - 实现报告：`docs/M1a-实现报告.md`、`docs/M1b-实现报告.md`、`docs/M1c-实现报告.md`
 - 实机验收（AVD）：`docs/M1b-验收记录.md`（截图在 `.shots/`，已 gitignore）
-- 设计文档附录：附录 A（M1a）、附录 B（M1b）、附录 C（M1c：/stats + cloze）、附录 D（复习历史）、
-  附录 E（choice 卡型）
+- 设计文档附录：附录 A（M1a）、附录 B（M1b）、附录 C（/stats + cloze）、附录 D（复习历史）、
+  附录 E（choice）、附录 F（标签管理 + 跨科目移动）
 
 ## 已知未验证项（如实标注）
 

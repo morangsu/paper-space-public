@@ -62,6 +62,11 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
                       icon: const Icon(Icons.history),
                     ),
                     IconButton(
+                      tooltip: '移动到科目',
+                      onPressed: card == null ? null : () => _move(card),
+                      icon: const Icon(Icons.drive_file_move_outlined),
+                    ),
+                    IconButton(
                       tooltip: '编辑',
                       onPressed: card == null ? null : () async {
                         await context.push('/editor?cardId=${card.id}');
@@ -193,6 +198,52 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
         ],
       ),
     );
+  }
+
+  Future<void> _move(CardItem card) async {
+    final decks = ref.read(decksProvider).valueOrNull ?? const <Deck>[];
+    final others = decks.where((deck) => deck.id != card.deckId).toList();
+    if (others.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('没有其它科目可移动')));
+      return;
+    }
+    final selected = await showModalBottomSheet<Deck>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('移动到科目', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            ),
+            for (final deck in others)
+              ListTile(
+                dense: true,
+                title: Text(deck.name),
+                onTap: () => Navigator.pop(context, deck),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (selected == null) return;
+    try {
+      final moved = await ref
+          .read(cardRepositoryProvider)
+          .moveNote(noteId: card.noteId, newDeckId: selected.id);
+      ref.read(dataRevisionProvider.notifier).bump();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已移动到「${selected.name}」，共 $moved 张卡片')),
+      );
+      context.go('/library');
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
   }
 
   Future<void> _delete(CardItem card) async {

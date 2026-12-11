@@ -14,11 +14,12 @@ import '../features/review/session_page.dart';
 import '../features/settings/settings_detail_pages.dart';
 import '../features/settings/settings_page.dart';
 import '../features/stats/stats_page.dart';
+import '../features/tags/tags_page.dart';
 import '../features/trash/trash_page.dart';
 import 'app_shell.dart';
 
-/// 18 条上线路由：14 条来自 design/handoff/flutter-mapping.md §4，
-/// 外加 /import、/trash（M1b）、/stats（附录 C）与 /card/:id/history（附录 D）。
+/// 19 条上线路由：14 条来自 design/handoff/flutter-mapping.md §4，
+/// 外加 /import、/trash（M1b）、/stats（附录 C）、/card/:id/history（附录 D）与 /tags（附录 F）。
 final appRouter = GoRouter(
   initialLocation: '/review',
   routes: [
@@ -66,6 +67,7 @@ final appRouter = GoRouter(
     GoRoute(path: '/import', builder: (context, state) => const ImportPage()),
     GoRoute(path: '/trash', builder: (context, state) => const TrashPage()),
     GoRoute(path: '/stats', builder: (context, state) => const StatsPage()),
+    GoRoute(path: '/tags', builder: (context, state) => const TagsPage()),
     GoRoute(path: '/session', builder: (context, state) => const SessionPage()),
     GoRoute(path: '/settings/scheduler', builder: (context, state) => const SchedulerPage()),
     GoRoute(path: '/settings/appearance', builder: (context, state) => const AppearancePage()),

@@ -93,3 +93,13 @@
 - 验证：analyze 0 issue；flutter test **103 passed**（新增 3）；AVD 实跑截图 .shots/58–62（编辑器、未作答、答错、答对、详情）。
 - 实机修正：编辑器底部说明按卡型给文案（原先只有正反面/填空两套）。
 - 未验证：编辑已有 choice 卡的设备端加载/保存、3–6 个选项与长选项排版、无障碍语义。
+
+## 12. 追加：/tags 标签管理 + 跨科目移动（2026-12-12）
+
+- 第 19 条路由 /tags（卡库右上入口）；跨科目移动在卡片详情「移动到科目」，不新增路由。**无 schema 变更**。
+- 标签：当前科目、按使用量排序、显示笔记数/卡片数；重命名成已有名即合并去重；删除只移除标签不删卡；单事务 SQL json_each + json_group_array。
+- 移动：按 §5.5 moveNote 单事务更新 notes/cards 的 deck_id（仅未删行），返回卡数；cloze 多卡一起移动。
+  守卫：目标缺失/同内容/来源科目活跃会话拒绝；先把租约过期会话置 expired，避免僵尸会话永久阻挡。
+- 实机修复 3 项：标签对话框 controller 提前 dispose 崩溃；tags 页 setState 箭头闭包返回 Future；卡库切换科目不刷新（补 currentDeckProvider 监听）。
+- 验证：analyze 0 issue；flutter test **114 passed**（新增标签 4、移动 7）；AVD 截图 .shots/63–68。
+- 未验证：万级笔记下标签重写耗时、移动与并发评分的时序、平板/字体。

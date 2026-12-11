@@ -69,6 +69,13 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final t = PaperTheme.of(context);
     // 编辑/导入/恢复/回收站等写操作会 bump，长驻的卡库据此重新取数。
     ref.listen(dataRevisionProvider, (_, _) => _reload());
+    // 切换科目也要重新取数：卡库是 shell tab，保活时不会重跑 initState。
+    ref.listen(currentDeckProvider, (previous, next) {
+      if (previous?.id == next?.id) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _reload();
+      });
+    });
     final deck = ref.watch(currentDeckProvider);
     return Scaffold(
       floatingActionButton: Padding(
@@ -93,6 +100,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   title: AppStrings.libraryTitle,
                   subtitle: deck?.name ?? '未选择科目',
                   actions: [
+                    IconButton(
+                      tooltip: AppStrings.tagsTitle,
+                      onPressed: () => context.push('/tags'),
+                      icon: const Icon(Icons.sell_outlined),
+                    ),
                     IconButton(
                       tooltip: AppStrings.statsTitle,
                       onPressed: () => context.push('/stats'),

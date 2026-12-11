@@ -11,6 +11,7 @@ import '../features/review/review_repository_impl.dart';
 import '../features/settings/export_service.dart';
 import '../features/settings/restore_service.dart';
 import '../features/settings/seed_service.dart';
+import '../features/tags/tag_repository.dart';
 import '../features/stats/stats_repository.dart';
 import '../features/trash/trash_repository.dart';
 import '../features/settings/settings_repository.dart';
@@ -67,6 +68,10 @@ final trashRepositoryProvider = Provider<TrashRepository>(
 
 final restoreServiceProvider = Provider<RestoreService>(
   (ref) => RestoreService(ref.watch(databaseProvider)),
+);
+
+final tagRepositoryProvider = Provider<TagRepository>(
+  (ref) => DriftTagRepository(ref.watch(databaseProvider)),
 );
 
 final statsRepositoryProvider = Provider<StatsRepository>(

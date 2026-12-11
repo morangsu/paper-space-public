@@ -344,6 +344,79 @@ class DriftCardRepository implements CardRepository {
     );
   }
 
+  @override
+  Future<int> moveNote({required int noteId, required int newDeckId}) async {
+    final noteRows = await (_db.select(_db.notes)
+          ..where((t) => t.id.equals(noteId) & t.deletedAt.isNull()))
+        .get();
+    if (noteRows.isEmpty) throw const MoveNoteError('笔记不存在或已删除');
+    final note = noteRows.first;
+    if (note.deckId == newDeckId) return 0;
+
+    final target = await (_db.select(_db.decks)
+          ..where((t) => t.id.equals(newDeckId) & t.deletedAt.isNull()))
+        .get();
+    if (target.isEmpty) throw const MoveNoteError('目标科目不存在或已删除');
+
+    // 会话占用：会话只记录 deck 与预留数，不记录具体卡；保守地拒绝「来源科目有进行中会话」。
+    // 先按租约把已超时的会话置为 expired，避免强杀 App 留下的僵尸会话永久挡住移动。
+    final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await _db.customUpdate(
+      'UPDATE review_sessions SET status = 2, finished_at = ? WHERE status = 0 AND expires_at <= ?',
+      variables: [Variable.withInt(nowMs), Variable.withInt(nowMs)],
+      updates: {_db.reviewSessions},
+    );
+    final active = await _db.customSelect(
+      'SELECT COUNT(*) AS c FROM review_sessions WHERE deck_id = ? AND status = 0',
+      variables: [Variable.withInt(note.deckId)],
+      readsFrom: {_db.reviewSessions},
+    ).get();
+    if (active.first.read<int>('c') > 0) {
+      throw const MoveNoteError('来源科目有进行中的复习会话，请先结束复习再移动');
+    }
+
+    // 内容冲突：目标科目已存在同去重键的笔记时拒绝，避免制造重复内容。
+    final fields = jsonDecode(note.fieldsJson) as Map<String, dynamic>;
+    final key = _noteDedupeKey(note.modelType, fields);
+    final existing = await (_db.select(_db.notes)
+          ..where((t) => t.deckId.equals(newDeckId) & t.deletedAt.isNull()))
+        .get();
+    for (final other in existing) {
+      final otherFields = jsonDecode(other.fieldsJson) as Map<String, dynamic>;
+      if (other.modelType == note.modelType && _noteDedupeKey(other.modelType, otherFields) == key) {
+        throw const MoveNoteError('目标科目里已有相同内容，未移动');
+      }
+    }
+
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    return _db.transaction(() async {
+      await (_db.update(_db.notes)..where((t) => t.id.equals(noteId))).write(
+        NotesCompanion(deckId: Value(newDeckId), updatedAt: Value(now)),
+      );
+      return _db.customUpdate(
+        'UPDATE cards SET deck_id = ? WHERE note_id = ? AND deleted_at IS NULL',
+        variables: [Variable.withInt(newDeckId), Variable.withInt(noteId)],
+        updates: {_db.cards},
+      );
+    });
+  }
+
+  String _noteDedupeKey(String modelType, Map<String, dynamic> fields) {
+    if (fields.containsKey('text')) {
+      return clozeDedupeKey((fields['text'] as String?) ?? '');
+    }
+    if (fields.containsKey('question')) {
+      return choiceDedupeKey(
+        question: (fields['question'] as String?) ?? '',
+        options: ((fields['options'] as List?) ?? const []).cast<String>(),
+      );
+    }
+    return dedupeKey(
+      front: (fields['front'] as String?) ?? '',
+      back: (fields['back'] as String?) ?? '',
+    );
+  }
+
   CardItem _mapCard(QueryRow row) {
     final fields = jsonDecode(row.read<String>('fields_json')) as Map<String, dynamic>;
     final tags = (jsonDecode(row.read<String>('tags_json')) as List).cast<String>();

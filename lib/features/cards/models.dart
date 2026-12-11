@@ -226,5 +226,18 @@ abstract interface class CardRepository {
     List<String> tags = const [],
   });
 
+  /// §5.5：移动整条 note（含其派生卡）到目标科目，notes/cards 的 deck_id 同事务更新。
+  /// 目标科目缺失、内容重复、或有进行中的复习会话时抛 [MoveNoteError]；返回移动的卡片数。
+  Future<int> moveNote({required int noteId, required int newDeckId});
+
   Future<CardStats> stats({required int deckId, required DateTime now});
+}
+
+class MoveNoteError implements Exception {
+  const MoveNoteError(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
 }
