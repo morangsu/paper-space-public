@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 import 'package:zstd_neo/zstd_neo.dart';
 
+import '../cards/cloze.dart';
 import '../cards/dedupe.dart';
 import 'models.dart';
 
@@ -162,8 +163,33 @@ ParsedImport _readCollection(Database db, String container) {
       continue;
     }
     if (model.type == 1) {
+      // 填空：Anki cloze 模型只有「Text」一列；HTML 清洗后再解析挖空标记。
       total++;
-      skipped.add(ImportSkip(index: index, reason: ImportSkipReason.cloze, detail: model.name));
+      final raw = rawFields.isNotEmpty ? rawFields[0] : '';
+      if (containsMediaReference(raw)) {
+        skipped.add(ImportSkip(index: index, reason: ImportSkipReason.media));
+        continue;
+      }
+      final text = stripHtml(raw).trim();
+      if (text.isEmpty) {
+        skipped.add(ImportSkip(index: index, reason: ImportSkipReason.invalid, detail: '填空文本为空'));
+        continue;
+      }
+      try {
+        final template = ClozeTemplate.parse(text);
+        accepted.add(ImportRow(
+          index: index,
+          front: template.render(targetOrd: template.ords.first),
+          back: template.fullText,
+          clozeText: text,
+        ));
+      } on ClozeParseException catch (e) {
+        skipped.add(ImportSkip(
+          index: index,
+          reason: ImportSkipReason.invalid,
+          detail: '填空格式不支持：${e.message}',
+        ));
+      }
       continue;
     }
     if (model.fields.length != 2) {
@@ -193,7 +219,7 @@ ParsedImport _readCollection(Database db, String container) {
 
   final mediaEntries = 0;
   warnings.add('不导入媒体文件（图片/音频）与复习历史');
-  warnings.add('容器：$container；卡片类型映射：仅正反面');
+  warnings.add('容器：$container；卡片类型映射：正反面 + 填空');
   if (mediaEntries > 0) warnings.add('检测到 $mediaEntries 个媒体引用');
 
   return ParsedImport(

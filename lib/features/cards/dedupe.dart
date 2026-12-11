@@ -3,6 +3,8 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html;
 import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
+import 'cloze.dart';
+
 /// §6.3 去重规范化管线（顺序固定）：
 /// HTML 剥离与实体解码 → Unicode NFC → 空白折叠 → 大小写折叠 → 字段固定顺序拼接 → SHA-256。
 String dedupeKey({required String front, required String back}) {
@@ -10,6 +12,17 @@ String dedupeKey({required String front, required String back}) {
   final normalizedBack = _normalize(back);
   final payload = '$normalizedFront\u0000$normalizedBack';
   return sha256.convert(payload.codeUnits).toString();
+}
+
+/// 填空卡的去重键：先把标记展开成纯答案文本，再走同一条规范化管线。
+String clozeDedupeKey(String text) {
+  String plain;
+  try {
+    plain = ClozeTemplate.parse(text).fullText;
+  } on ClozeParseException {
+    plain = text;
+  }
+  return dedupeKey(front: plain, back: '');
 }
 
 String _normalize(String input) {

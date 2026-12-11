@@ -8,6 +8,7 @@ import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import '../cards/cloze_view.dart';
 import '../cards/models.dart';
 import '../decks/models.dart';
 import 'fsrs.dart';
@@ -303,8 +304,9 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                             ],
                           ),
                           const SizedBox(height: 24),
-                          Text(
-                            card.front,
+                          ClozeAwareText(
+                            card: card,
+                            showAnswer: false,
                             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                               fontSize: 24,
                               height: 1.6,
@@ -315,8 +317,9 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                             const SizedBox(height: 20),
                             Divider(color: t.colors.border),
                             const SizedBox(height: 20),
-                            Text(
-                              card.back,
+                            ClozeAwareText(
+                              card: card,
+                              showAnswer: true,
                               style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                                 fontSize: 17,
                                 height: 1.8,

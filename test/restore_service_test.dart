@@ -295,4 +295,48 @@ void main() {
     expect(deckRow.read<int>('id'), mappedDeck);
     expect(now.year, greaterThan(2000));
   });
+
+  test('填空笔记按展开文本去重：不同填空都保留，ord 与 model_type 透传', () async {
+    final ms = DateTime.utc(2026, 12, 1).millisecondsSinceEpoch;
+    Map<String, dynamic> clozeNote(int id, String text) => {
+      'id': id,
+      'deck_id': 1,
+      'model_type': 'cloze',
+      'fields_json': jsonEncode({'text': text}),
+      'tags_json': '[]',
+      'source': 'manual',
+      'deleted_at': null,
+      'created_at': ms,
+      'updated_at': ms,
+    };
+    Map<String, dynamic> clozeCard(int id, int noteId) => {
+      'id': id,
+      'note_id': noteId,
+      'deck_id': 1,
+      'ord': 1,
+      'state': 0,
+      'step_idx': 0,
+      'stability': 0.0,
+      'difficulty': 0.0,
+      'fsrs_version': null,
+      'due': ms,
+      'last_review': null,
+      'reps': 0,
+      'lapses': 0,
+      'suspended': 0,
+      'deleted_at': null,
+    };
+    final backup = package(
+      decks: [_deck(1, '填空恢复')],
+      notes: [clozeNote(11, '{{c1::甲}} 是 A'), clozeNote(12, '{{c1::乙}} 是 B')],
+      cards: [clozeCard(21, 11), clozeCard(22, 12)],
+      logs: const [],
+      counters: const [],
+    );
+
+    final preview = await service.preview(backup);
+    expect(preview.notesAccepted, 2);
+    expect(preview.notesSkippedDuplicate, 0);
+    expect(preview.cardsAccepted, 2);
+  });
 }

@@ -67,6 +67,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   @override
   Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
+    // 编辑/导入/恢复/回收站等写操作会 bump，长驻的卡库据此重新取数。
+    ref.listen(dataRevisionProvider, (_, _) => _reload());
     final deck = ref.watch(currentDeckProvider);
     return Scaffold(
       floatingActionButton: Padding(
@@ -91,6 +93,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   title: AppStrings.libraryTitle,
                   subtitle: deck?.name ?? '未选择科目',
                   actions: [
+                    IconButton(
+                      tooltip: AppStrings.statsTitle,
+                      onPressed: () => context.push('/stats'),
+                      icon: const Icon(Icons.bar_chart),
+                    ),
                     IconButton(
                       tooltip: '回收站',
                       onPressed: () => context.push('/trash'),

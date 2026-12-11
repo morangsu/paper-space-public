@@ -81,7 +81,7 @@ List<int> _buildCollection({required bool schema18}) {
 
 void main() {
   group('apkg 解析（schema 11 / 18，容器 anki2 / anki21b）', () {
-    test('schema 18 + collection.anki2：接受正反面卡，跳过填空/媒体/空内容', () {
+    test('schema 18 + collection.anki2：接受正反面与填空卡，跳过媒体/多字段/空内容', () {
       final parsed = parseApkgBytes(_zipOf([
         ('collection.anki2', _buildCollection(schema18: true)),
       ]));
@@ -89,8 +89,12 @@ void main() {
       final fronts = parsed.accepted.map((r) => r.front).toList();
       expect(fronts, contains('問題1'));
       expect(fronts, contains('問題2'));
-      expect(parsed.accepted.length, 2);
-      expect(parsed.skipped.map((s) => s.reason), contains(ImportSkipReason.cloze));
+      expect(parsed.accepted.length, 3);
+      final cloze = parsed.accepted.firstWhere((r) => r.isCloze);
+      expect(cloze.clozeText, '{{c1::填空}}');
+      expect(cloze.front, '[...]');
+      expect(cloze.back, '填空');
+      expect(parsed.skipped.map((s) => s.reason), isNot(contains(ImportSkipReason.cloze)));
       expect(parsed.skipped.map((s) => s.reason), contains(ImportSkipReason.multiField));
       expect(parsed.skipped.map((s) => s.reason), contains(ImportSkipReason.media));
       expect(parsed.skipped.map((s) => s.reason), contains(ImportSkipReason.invalid));
@@ -102,15 +106,15 @@ void main() {
       final parsed = parseApkgBytes(_zipOf([
         ('collection.anki2', _buildCollection(schema18: false)),
       ]));
-      expect(parsed.accepted.length, 2);
-      expect(parsed.skipped.map((s) => s.reason), contains(ImportSkipReason.cloze));
+      expect(parsed.accepted.length, 3);
+      expect(parsed.accepted.where((r) => r.isCloze).length, 1);
     });
 
     test('anki21b（zstd 压缩的 collection）可读', () {
       final raw = _buildCollection(schema18: true);
       final compressed = const ZstdCodec().compress(Uint8List.fromList(raw));
       final parsed = parseApkgBytes(_zipOf([('collection.anki21b', compressed)]));
-      expect(parsed.accepted.length, 2);
+      expect(parsed.accepted.length, 3);
     });
 
     test('缺少 collection → ApkgFailure', () {

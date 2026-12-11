@@ -168,10 +168,12 @@ class RestoreService {
       final keys = <String>{};
       for (final row in rows) {
         final fields = jsonDecode(row.read<String>('fields_json')) as Map<String, dynamic>;
-        keys.add(dedupeKey(
-          front: (fields['front'] as String?) ?? '',
-          back: (fields['back'] as String?) ?? '',
-        ));
+        keys.add(fields.containsKey('text')
+            ? clozeDedupeKey((fields['text'] as String?) ?? '')
+            : dedupeKey(
+                front: (fields['front'] as String?) ?? '',
+                back: (fields['back'] as String?) ?? '',
+              ));
       }
       existingKeysByDeck[deckId] = keys;
       return keys;
@@ -200,10 +202,12 @@ class RestoreService {
         continue;
       }
       final fields = jsonDecode(_str(row, 'fields_json') ?? '{}') as Map<String, dynamic>;
-      final key = dedupeKey(
-        front: (fields['front'] as String?) ?? '',
-        back: (fields['back'] as String?) ?? '',
-      );
+      final key = fields.containsKey('text')
+          ? clozeDedupeKey((fields['text'] as String?) ?? '')
+          : dedupeKey(
+              front: (fields['front'] as String?) ?? '',
+              back: (fields['back'] as String?) ?? '',
+            );
       final keys = await keysOf(newDeckId);
       if (!keys.add(key)) {
         notesSkipped++;

@@ -52,6 +52,7 @@ class _TrashPageState extends ConsumerState<TrashPage> {
       }
     }
     await _load();
+    ref.read(dataRevisionProvider.notifier).bump();
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -106,6 +107,7 @@ class _TrashPageState extends ConsumerState<TrashPage> {
       }
     }
     await _load();
+    ref.read(dataRevisionProvider.notifier).bump();
     if (!mounted) return;
     setState(() {
       _busy = false;

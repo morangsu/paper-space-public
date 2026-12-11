@@ -1,0 +1,464 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/providers.dart';
+import '../../core/strings.dart';
+import '../../core/theme/paper_widgets.dart';
+import '../../core/theme/tokens.dart';
+import 'stats_repository.dart';
+
+/// /stats：当前科目或全部科目的复习量与正确率概览（附录 C）。
+class StatsPage extends ConsumerStatefulWidget {
+  const StatsPage({super.key});
+
+  @override
+  ConsumerState<StatsPage> createState() => _StatsPageState();
+}
+
+class _StatsPageState extends ConsumerState<StatsPage> {
+  /// null = 全部科目。
+  int? _deckId;
+  bool _scopeInitialized = false;
+  Future<StatsSnapshot>? _future;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    ref.listen(dataRevisionProvider, (_, _) {
+      if (_future != null) _reload();
+    });
+    final decksAsync = ref.watch(decksProvider);
+    if (!decksAsync.isLoading && !_scopeInitialized) {
+      _scopeInitialized = true;
+      _deckId = ref.read(currentDeckProvider)?.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _reload();
+      });
+    }
+
+    return Scaffold(
+      body: Stack(
+        children: [
+          Positioned.fill(child: PaperNoise()),
+          SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PageHeader(
+                  title: AppStrings.statsTitle,
+                  subtitle: '复习量与正确率',
+                  showBack: true,
+                  actions: [
+                    IconButton(
+                      tooltip: '刷新',
+                      onPressed: _reload,
+                      icon: const Icon(Icons.refresh),
+                    ),
+                  ],
+                ),
+                Expanded(
+                  child: FutureBuilder<StatsSnapshot>(
+                    future: _future,
+                    builder: (context, snapshot) {
+                      if (!snapshot.hasData) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      final data = snapshot.data!;
+                      return ListView(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: PaperPill(
+                              label: data.label,
+                              icon: Icons.filter_alt_outlined,
+                              selected: true,
+                              trailingArrow: true,
+                              onTap: _pickScope,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          _todayCard(t, data),
+                          const SizedBox(height: 12),
+                          _streakCard(t, data),
+                          const SizedBox(height: 16),
+                          _volumeCard(t, data),
+                          const SizedBox(height: 12),
+                          _retentionCard(t, data),
+                          const SizedBox(height: 12),
+                          _dueCard(t, data),
+                          const SizedBox(height: 12),
+                          _stateCard(t, data),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _pickScope() async {
+    final decks = ref.read(decksProvider).valueOrNull ?? const [];
+    final picked = await showModalBottomSheet<int>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('统计范围', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            ),
+            ListTile(
+              dense: true,
+              title: const Text(AppStrings.statsAllDecks),
+              trailing: _deckId == null ? const Icon(Icons.check, size: 18) : null,
+              onTap: () => Navigator.pop(context, -1),
+            ),
+            for (final deck in decks)
+              ListTile(
+                dense: true,
+                title: Text(deck.name),
+                trailing: _deckId == deck.id ? const Icon(Icons.check, size: 18) : null,
+                onTap: () => Navigator.pop(context, deck.id),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (picked == null) return;
+    _deckId = picked == -1 ? null : picked;
+    _reload();
+  }
+
+  void _reload() {
+    final now = DateTime.now();
+    setState(() {
+      _future = ref.read(statsRepositoryProvider).load(deckId: _deckId, now: now);
+    });
+  }
+
+  Widget _todayCard(PaperTheme t, StatsSnapshot data) {
+    final today = data.days.isEmpty ? null : data.days.last;
+    final total = today?.total ?? 0;
+    final rate = total == 0 ? null : (1 - today!.again / total);
+    return PaperCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(AppStrings.statsToday, style: TextStyle(fontSize: 12, color: t.colors.hint)),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: StatBlock(
+                  value: '${data.todayReview}/${data.reviewLimit ?? '—'}',
+                  label: '复习',
+                  color: t.colors.accentStrong,
+                ),
+              ),
+              Expanded(
+                child: StatBlock(
+                  value: '${data.todayNew}/${data.newLimit ?? '—'}',
+                  label: '新卡',
+                ),
+              ),
+              Expanded(
+                child: StatBlock(
+                  value: rate == null ? '—' : '${(rate * 100).round()}%',
+                  label: '正确率',
+                  color: t.colors.success,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _streakCard(PaperTheme t, StatsSnapshot data) {
+    final retention = data.retention30;
+    return PaperCard(
+      child: Row(
+        children: [
+          Expanded(
+            child: StatBlock(value: '${data.streak} 天', label: AppStrings.statsStreak, color: t.colors.warning),
+          ),
+          Container(width: 1, height: 34, color: t.colors.border),
+          Expanded(
+            child: StatBlock(
+              value: retention == null ? '—' : '${(retention * 100).round()}%',
+              label: '30 天记忆率',
+              color: t.colors.success,
+            ),
+          ),
+          Container(width: 1, height: 34, color: t.colors.border),
+          Expanded(
+            child: StatBlock(value: '${data.reviewTotal30}', label: '30 天复习次数'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _volumeCard(PaperTheme t, StatsSnapshot data) {
+    return PaperCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('近 30 天复习量', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+          const SizedBox(height: 12),
+          _StackedBars(
+            days: data.days,
+            colors: [t.colors.danger, t.colors.warning, t.colors.success, t.colors.accentStrong],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              _Legend(color: t.colors.danger, label: '重来'),
+              const SizedBox(width: 10),
+              _Legend(color: t.colors.warning, label: '困难'),
+              const SizedBox(width: 10),
+              _Legend(color: t.colors.success, label: '良好'),
+              const SizedBox(width: 10),
+              _Legend(color: t.colors.accentStrong, label: '简单'),
+              const Spacer(),
+              Text('30 天前 → 今天', style: TextStyle(fontSize: 11, color: t.colors.hint)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _retentionCard(PaperTheme t, StatsSnapshot data) {
+    return PaperCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text('近 30 天正确率趋势', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+              const Spacer(),
+              Text('基线 90%', style: TextStyle(fontSize: 11, color: t.colors.hint)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 88,
+            child: CustomPaint(
+              painter: _RetentionPainter(days: data.days, line: t.colors.accent, baseline: t.colors.border),
+              size: Size.infinite,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dueCard(PaperTheme t, StatsSnapshot data) {
+    final maxCount = data.dueNext7.fold(1, (value, day) => math.max(value, day.count));
+    return PaperCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('未来 7 天到期', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+          const SizedBox(height: 12),
+          SizedBox(
+            // 列内容 = 计数 14 + 间距 4 + 柱 64 + 间距 6 + 标签 14，留 26 余量避免字体度量差异溢出。
+            height: 126,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (var i = 0; i < data.dueNext7.length; i++)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Text('${data.dueNext7[i].count}', style: TextStyle(fontSize: 10, color: t.colors.hint)),
+                          const SizedBox(height: 4),
+                          Container(
+                            height: math.max(2, 64 * data.dueNext7[i].count / maxCount),
+                            decoration: BoxDecoration(
+                              color: i == 0 ? t.colors.accent : t.colors.accentSoft,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(i == 0 ? '今天' : (i == 1 ? '明天' : '+$i'),
+                              style: TextStyle(fontSize: 10, color: t.colors.hint)),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _stateCard(PaperTheme t, StatsSnapshot data) {
+    return PaperCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('卡片状态', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(child: StatBlock(value: '${data.total}', label: '总卡片')),
+              Expanded(child: StatBlock(value: '${data.newCards}', label: '新卡', color: t.colors.accentStrong)),
+              Expanded(child: StatBlock(value: '${data.learning}', label: '学习中', color: t.colors.warning)),
+              Expanded(child: StatBlock(value: '${data.reviewCards}', label: '复习', color: t.colors.success)),
+              Expanded(child: StatBlock(value: '${data.relearning}', label: '重学', color: t.colors.danger)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text('按 ${data.label} 统计；回收站与挂起的卡片不计入。',
+              style: TextStyle(fontSize: 11, color: t.colors.hint)),
+        ],
+      ),
+    );
+  }
+}
+class _Legend extends StatelessWidget {
+  const _Legend({required this.color, required this.label});
+
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
+        ),
+        const SizedBox(width: 4),
+        Text(label, style: TextStyle(fontSize: 11, color: t.colors.hint)),
+      ],
+    );
+  }
+}
+
+class _StackedBars extends StatelessWidget {
+  const _StackedBars({required this.days, required this.colors});
+
+  final List<DayStat> days;
+  final List<Color> colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    final maxTotal = days.fold(1, (value, day) => math.max(value, day.total));
+    return SizedBox(
+      height: 110,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          for (final day in days)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 1),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    for (var grade = 0; grade < 4; grade++)
+                      if (_count(day, grade) > 0)
+                        Container(
+                          height: math.max(1.5, 96 * _count(day, grade) / maxTotal),
+                          color: colors[grade],
+                        ),
+                    if (day.total == 0) Container(height: 2, color: t.colors.border),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  int _count(DayStat day, int grade) => switch (grade) {
+    0 => day.again,
+    1 => day.hard,
+    2 => day.good,
+    _ => day.easy,
+  };
+}
+
+class _RetentionPainter extends CustomPainter {
+  _RetentionPainter({required this.days, required this.line, required this.baseline});
+
+  final List<DayStat> days;
+  final Color line;
+  final Color baseline;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const minRate = 0.5;
+    double yFor(double rate) {
+      final clamped = rate.clamp(minRate, 1.0);
+      return size.height - (clamped - minRate) / (1 - minRate) * size.height;
+    }
+
+    final grid = Paint()
+      ..color = baseline
+      ..strokeWidth = 1;
+    canvas.drawLine(Offset(0, yFor(0.9)), Offset(size.width, yFor(0.9)), grid);
+    if (days.isEmpty) return;
+
+    final step = size.width / math.max(1, days.length - 1);
+    final stroke = Paint()
+      ..color = line
+      ..strokeWidth = 2
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+
+    var started = false;
+    final path = Path();
+    for (var i = 0; i < days.length; i++) {
+      final day = days[i];
+      if (day.total == 0) {
+        started = false;
+        continue;
+      }
+      final point = Offset(i * step, yFor(1 - day.again / day.total));
+      if (!started) {
+        path.moveTo(point.dx, point.dy);
+        started = true;
+      } else {
+        path.lineTo(point.dx, point.dy);
+      }
+    }
+    canvas.drawPath(path, stroke);
+
+    final dot = Paint()..color = line;
+    for (var i = 0; i < days.length; i++) {
+      final day = days[i];
+      if (day.total == 0) continue;
+      canvas.drawCircle(Offset(i * step, yFor(1 - day.again / day.total)), 1.8, dot);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RetentionPainter oldDelegate) =>
+      oldDelegate.days != days || oldDelegate.line != line;
+}

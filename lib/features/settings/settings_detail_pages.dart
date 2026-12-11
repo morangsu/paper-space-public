@@ -230,6 +230,7 @@ class _DataPageState extends ConsumerState<DataPage> {
         ref.read(restoreGateProvider.notifier).set(false);
       }
       await ref.read(decksProvider.notifier).refresh();
+      ref.read(dataRevisionProvider.notifier).bump();
       if (!mounted) return;
       setState(() => _busy = false);
       await showDialog<void>(
@@ -247,6 +248,7 @@ class _DataPageState extends ConsumerState<DataPage> {
   Future<void> _clearSamples() async {
     final removed = await ref.read(seedServiceProvider).clearSamples();
     await ref.read(decksProvider.notifier).refresh();
+    ref.read(dataRevisionProvider.notifier).bump();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('已清除 $removed 条示例笔记')));
   }
@@ -301,6 +303,26 @@ class _DataPageState extends ConsumerState<DataPage> {
                 onPressed: _busy ? null : _restore,
                 icon: const Icon(Icons.settings_backup_restore, size: 18),
                 label: Text(_busy ? '恢复中…' : '从备份恢复（JSON）'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        PaperCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('统计', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 6),
+              Text(
+                '复习量、正确率、连续天数与未来 7 天到期，可按科目或全部科目查看。',
+                style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: () => context.push('/stats'),
+                icon: const Icon(Icons.bar_chart, size: 18),
+                label: const Text('打开统计'),
               ),
             ],
           ),

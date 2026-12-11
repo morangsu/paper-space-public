@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../core/db/database.dart';
+import 'cloze.dart';
 import 'dedupe.dart';
 import 'models.dart';
 
@@ -140,6 +141,113 @@ class DriftCardRepository implements CardRepository {
   }
 
   @override
+  Future<int> createClozeNote({
+    required int deckId,
+    required String text,
+    List<String> tags = const [],
+    String source = 'manual',
+  }) async {
+    final template = ClozeTemplate.parse(text);
+    final ms = DateTime.now().toUtc().millisecondsSinceEpoch;
+    return _db.transaction(() async {
+      final noteId = await _db.into(_db.notes).insert(
+        NotesCompanion.insert(
+          deckId: deckId,
+          modelType: NoteModelType.cloze.wire,
+          fieldsJson: jsonEncode({'text': text}),
+          tagsJson: Value(jsonEncode(tags)),
+          source: source,
+          createdAt: ms,
+          updatedAt: ms,
+        ),
+      );
+      var firstCardId = 0;
+      for (final ord in template.ords) {
+        final id = await _insertOrReviveClozeCard(noteId: noteId, deckId: deckId, ord: ord, now: ms);
+        if (firstCardId == 0) firstCardId = id;
+      }
+      return firstCardId;
+    });
+  }
+
+  @override
+  Future<void> updateClozeNote({
+    required int cardId,
+    required String text,
+    List<String> tags = const [],
+  }) async {
+    final card = await findCard(cardId);
+    if (card == null) return;
+    final template = ClozeTemplate.parse(text);
+    final ms = DateTime.now().toUtc().millisecondsSinceEpoch;
+    await _db.transaction(() async {
+      final active = await (_db.select(_db.cards)
+            ..where((t) => t.noteId.equals(card.noteId) & t.deletedAt.isNull()))
+          .get();
+      final existingOrds = {for (final row in active) row.ord};
+      final wanted = template.ords.toSet();
+      // 空被删：对应卡片软删（日志与 FSRS 状态留在行上，回收站可整条恢复）。
+      for (final row in active) {
+        if (wanted.contains(row.ord)) continue;
+        await (_db.update(_db.cards)..where((t) => t.id.equals(row.id)))
+            .write(CardsCompanion(deletedAt: Value(ms)));
+      }
+      // 新增空：ord 对得上的卡保留 FSRS 状态，其余复活/新建。
+      for (final ord in template.ords) {
+        if (existingOrds.contains(ord)) continue;
+        await _insertOrReviveClozeCard(noteId: card.noteId, deckId: card.deckId, ord: ord, now: ms);
+      }
+      await (_db.update(_db.notes)..where((t) => t.id.equals(card.noteId))).write(
+        NotesCompanion(
+          fieldsJson: Value(jsonEncode({'text': text})),
+          tagsJson: Value(jsonEncode(tags)),
+          updatedAt: Value(ms),
+        ),
+      );
+    });
+  }
+
+  /// §5.2：同 (note_id, ord) 若存在已软删行则复活它，避免墓碑堆积与唯一索引冲突。
+  Future<int> _insertOrReviveClozeCard({
+    required int noteId,
+    required int deckId,
+    required int ord,
+    required int now,
+  }) async {
+    final rows = await (_db.select(_db.cards)
+          ..where((t) => t.noteId.equals(noteId) & t.ord.equals(ord) & t.deletedAt.isNotNull()))
+        .get();
+    if (rows.isNotEmpty) {
+      final row = rows.first;
+      await (_db.update(_db.cards)..where((t) => t.id.equals(row.id))).write(
+        CardsCompanion(
+          deckId: Value(deckId),
+          state: Value(CardState.newCard.value),
+          stepIdx: const Value(0),
+          stability: const Value(0),
+          difficulty: const Value(0),
+          fsrsVersion: const Value(null),
+          due: Value(now),
+          lastReview: const Value(null),
+          reps: const Value(0),
+          lapses: const Value(0),
+          deletedAt: const Value(null),
+        ),
+      );
+      return row.id;
+    }
+    return _db.into(_db.cards).insert(
+      CardsCompanion.insert(
+        noteId: noteId,
+        deckId: deckId,
+        ord: ord,
+        state: CardState.newCard.value,
+        due: now,
+      ),
+    );
+  }
+
+  @override
   Future<void> softDeleteCard(int cardId) async {
     final card = await findCard(cardId);
     if (card == null) return;
@@ -185,14 +293,32 @@ class DriftCardRepository implements CardRepository {
     final fields = jsonDecode(row.read<String>('fields_json')) as Map<String, dynamic>;
     final tags = (jsonDecode(row.read<String>('tags_json')) as List).cast<String>();
     final last = row.read<int?>('last_review');
+    final modelType = NoteModelType.fromWire(row.read<String>('model_type'));
+    final ord = row.read<int>('ord');
+    var front = (fields['front'] as String?) ?? '';
+    var back = (fields['back'] as String?) ?? '';
+    var clozeText = '';
+    if (modelType == NoteModelType.cloze) {
+      clozeText = (fields['text'] as String?) ?? '';
+      try {
+        final template = ClozeTemplate.parse(clozeText);
+        front = template.render(targetOrd: ord);
+        back = template.render(targetOrd: ord, revealAll: true);
+      } on ClozeParseException {
+        // 备份恢复可能带进历史脏数据：退化为原文展示，不阻断列表。
+        front = clozeText;
+        back = clozeText;
+      }
+    }
     return CardItem(
       id: row.read<int>('id'),
       noteId: row.read<int>('note_id'),
       deckId: row.read<int>('deck_id'),
-      ord: row.read<int>('ord'),
-      modelType: NoteModelType.fromWire(row.read<String>('model_type')),
-      front: (fields['front'] as String?) ?? '',
-      back: (fields['back'] as String?) ?? '',
+      ord: ord,
+      modelType: modelType,
+      front: front,
+      back: back,
+      clozeText: clozeText,
       tags: tags,
       state: CardState.fromValue(row.read<int>('state')),
       stepIdx: row.read<int>('step_idx'),
@@ -219,6 +345,10 @@ class DriftCardRepository implements CardRepository {
     final keys = <String>{};
     for (final row in rows) {
       final fields = jsonDecode(row.read<String>('fields_json')) as Map<String, dynamic>;
+      if (fields.containsKey('text')) {
+        keys.add(clozeDedupeKey((fields['text'] as String?) ?? ''));
+        continue;
+      }
       keys.add(dedupeKey(
         front: (fields['front'] as String?) ?? '',
         back: (fields['back'] as String?) ?? '',

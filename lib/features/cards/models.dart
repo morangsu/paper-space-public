@@ -66,6 +66,11 @@ class Note {
 
   String get front => (fields['front'] as String?) ?? '';
   String get back => (fields['back'] as String?) ?? '';
+
+  bool get isCloze => modelType == NoteModelType.cloze;
+
+  /// 填空卡的原始文本（含 {{cN::...}} 标记）。
+  String get text => (fields['text'] as String?) ?? '';
 }
 
 /// 卡片：FSRS 状态载体；UI 需要的内容从 note 冗余带上，避免每张卡再查一次。
@@ -87,6 +92,7 @@ class CardItem {
     required this.lastReview,
     required this.reps,
     required this.lapses,
+    this.clozeText = '',
   });
 
   final int id;
@@ -105,6 +111,9 @@ class CardItem {
   final DateTime? lastReview;
   final int reps;
   final int lapses;
+
+  /// 填空卡原始文本；basic 卡为空字符串。
+  final String clozeText;
 
   bool get isDue => !due.isAfter(DateTime.now().toUtc());
 
@@ -163,6 +172,23 @@ abstract interface class CardRepository {
   });
 
   Future<void> softDeleteCard(int cardId);
+
+  /// 创建一条填空笔记，按唯一 cN 派生多张卡片；返回第一张卡的 id。
+  /// 文本非法（无挖空/嵌套/未闭合）时抛 [ClozeParseException]。
+  Future<int> createClozeNote({
+    required int deckId,
+    required String text,
+    List<String> tags = const [],
+    String source = 'manual',
+  });
+
+  /// 按新文本重派生（附录 C）：ord 对得上的卡保留 FSRS 状态，多出的卡软删，
+  /// 新增的卡若存在同 (note_id, ord) 的已软删行则复活该行，否则新建。
+  Future<void> updateClozeNote({
+    required int cardId,
+    required String text,
+    List<String> tags = const [],
+  });
 
   Future<CardStats> stats({required int deckId, required DateTime now});
 }

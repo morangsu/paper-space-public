@@ -1,3 +1,4 @@
+import '../cards/cloze.dart';
 import '../cards/dedupe.dart';
 
 /// 导入流程的中间模型（§6.3：选文件 → 后台解析 → 规范化 → 映射 → 去重 → 预览 → 确认写入 → 报告）。
@@ -16,13 +17,34 @@ enum ImportSkipReason {
 }
 
 class ImportRow {
-  const ImportRow({required this.index, required this.front, required this.back});
+  const ImportRow({
+    required this.index,
+    required this.front,
+    required this.back,
+    this.clozeText = '',
+  });
 
   final int index;
   final String front;
   final String back;
 
-  String get dedupeKeySource => dedupeKey(front: front, back: back);
+  /// 填空卡的原始文本（含 {{cN::...}}）；正反面卡为空。
+  final String clozeText;
+
+  bool get isCloze => clozeText.isNotEmpty;
+
+  String get dedupeKeySource =>
+      isCloze ? clozeDedupeKey(clozeText) : dedupeKey(front: front, back: back);
+
+  /// 该行会派生的卡片数量（填空卡按唯一 cN 数）。
+  int get derivedCardCount {
+    if (!isCloze) return 1;
+    try {
+      return ClozeTemplate.parse(clozeText).ords.length;
+    } on ClozeParseException {
+      return 1;
+    }
+  }
 }
 
 class ImportSkip {

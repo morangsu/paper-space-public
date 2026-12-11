@@ -10,6 +10,7 @@ import '../features/review/review_repository_impl.dart';
 import '../features/settings/export_service.dart';
 import '../features/settings/restore_service.dart';
 import '../features/settings/seed_service.dart';
+import '../features/stats/stats_repository.dart';
 import '../features/trash/trash_repository.dart';
 import '../features/settings/settings_repository.dart';
 import 'db/database.dart';
@@ -59,6 +60,21 @@ final trashRepositoryProvider = Provider<TrashRepository>(
 final restoreServiceProvider = Provider<RestoreService>(
   (ref) => RestoreService(ref.watch(databaseProvider)),
 );
+
+final statsRepositoryProvider = Provider<StatsRepository>(
+  (ref) => DriftStatsRepository(ref.watch(databaseProvider)),
+);
+
+/// 数据变更版本号：写操作（建卡/删卡/导入/恢复/回收站）自增，
+/// 长驻页面（卡库、统计）监听它重新取数，避免 shell tab 保活导致界面停在旧数据。
+class DataRevision extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state++;
+}
+
+final dataRevisionProvider = NotifierProvider<DataRevision, int>(DataRevision.new);
 
 /// 恢复期间的维护态：UI 禁止开始复习（§10.1 第 1 条）。
 class RestoreGate extends Notifier<bool> {

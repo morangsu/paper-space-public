@@ -8,6 +8,7 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../decks/models.dart';
 import '../review/fsrs.dart';
+import 'cloze_view.dart';
 import 'models.dart';
 
 class CardDetailPage extends ConsumerStatefulWidget {
@@ -82,15 +83,24 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Text('正面', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+                                      Text(card.modelType == NoteModelType.cloze ? '正面（隐藏当前空）' : '正面',
+                                          style: TextStyle(fontSize: 12, color: t.colors.hint)),
                                       const SizedBox(height: 8),
-                                      Text(card.front, style: const TextStyle(fontSize: 20, height: 1.6, fontWeight: FontWeight.w600)),
+                                      ClozeAwareText(
+                                        card: card,
+                                        showAnswer: false,
+                                        style: const TextStyle(fontSize: 20, height: 1.6, fontWeight: FontWeight.w600),
+                                      ),
                                       const SizedBox(height: 20),
                                       Divider(color: t.colors.border),
                                       const SizedBox(height: 16),
                                       Text('背面', style: TextStyle(fontSize: 12, color: t.colors.hint)),
                                       const SizedBox(height: 8),
-                                      Text(card.back, style: TextStyle(fontSize: 16, height: 1.8, color: t.colors.text2)),
+                                      ClozeAwareText(
+                                        card: card,
+                                        showAnswer: true,
+                                        style: TextStyle(fontSize: 16, height: 1.8, color: t.colors.text2),
+                                      ),
                                     ],
                                   ),
                                 ),
@@ -98,6 +108,7 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
                                 PaperCard(
                                   child: Column(
                                     children: [
+                                      _Row('类型', card.modelType == NoteModelType.cloze ? '${card.modelType.label} · 第 ${card.ord} 空' : card.modelType.label),
                                       _Row('状态', card.state.label),
                                       _Row('到期', relativeDayLabel(card.due, DateTime.now())),
                                       _Row('稳定度 S', card.stability.toStringAsFixed(4)),
@@ -139,11 +150,14 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
   }
 
   Future<void> _delete(CardItem card) async {
+    final isCloze = card.modelType == NoteModelType.cloze;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('删除这张卡片？'),
-        content: const Text('卡片会被软删除，复习日志保留。'),
+        title: Text(isCloze ? '删除这条填空笔记？' : '删除这张卡片？'),
+        content: Text(isCloze
+            ? '这条笔记派生的所有填空卡片都会进入回收站，复习日志保留。'
+            : '卡片会被软删除，复习日志保留。'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('删除')),
@@ -152,6 +166,7 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
     );
     if (confirmed != true) return;
     await ref.read(cardRepositoryProvider).softDeleteCard(card.id);
+    ref.read(dataRevisionProvider.notifier).bump();
     if (!mounted) return;
     context.pop();
   }

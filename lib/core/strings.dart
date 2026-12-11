@@ -29,6 +29,12 @@ abstract final class AppStrings {
   static const newCard = '新建卡片';
   static const frontLabel = '正面（问题）';
   static const backLabel = '背面（答案）';
+  static const cardTypeLabel = '卡片类型';
+  static const clozeLabel = '填空文本';
+  static const statsTitle = '统计';
+  static const statsAllDecks = '全部科目';
+  static const statsStreak = '连续复习';
+  static const statsToday = '今天';
   static const saveCard = '保存卡片';
   static const cardSaved = '卡片已保存';
   static const emptyLibrary = '还没有卡片';

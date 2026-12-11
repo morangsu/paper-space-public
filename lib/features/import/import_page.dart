@@ -68,6 +68,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       final report = await ref
           .read(importServiceProvider)
           .commit(deckId: deck.id, preview: preview);
+      ref.read(dataRevisionProvider.notifier).bump();
       if (!mounted) return;
       setState(() {
         _report = report;
@@ -123,9 +124,9 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                               ),
                               const SizedBox(height: 8),
                               Text(
-                                '· 只映射「两字段的正反面卡片」，多字段/填空/含媒体的条目会跳过并逐条报告\n'
+                                '· 映射「两字段正反面卡」与 Anki 填空卡；多字段/含媒体的条目会跳过并逐条报告\n'
                                 '· 不导入媒体文件与复习历史\n'
-                                '· 同科目内重复内容会按去重键跳过',
+                                '· 同科目内重复内容会按去重键跳过（填空卡按展开后的答案文本比对）',
                                 style: TextStyle(fontSize: 12, height: 1.7, color: t.colors.hint),
                               ),
                               const SizedBox(height: 20),

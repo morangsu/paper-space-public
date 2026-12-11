@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/db/database.dart';
+import '../cards/cloze.dart';
 import '../cards/dedupe.dart';
 import '../cards/models.dart';
 import 'apkg_reader.dart';
@@ -69,6 +70,32 @@ class ImportService {
       try {
         await _db.transaction(() async {
           for (final row in chunk) {
+            if (row.isCloze) {
+              final template = ClozeTemplate.parse(row.clozeText);
+              final noteId = await _db.into(_db.notes).insert(
+                NotesCompanion.insert(
+                  deckId: deckId,
+                  modelType: NoteModelType.cloze.wire,
+                  fieldsJson: jsonEncode({'text': row.clozeText}),
+                  source: source,
+                  createdAt: now,
+                  updatedAt: now,
+                ),
+              );
+              for (final ord in template.ords) {
+                await _db.into(_db.cards).insert(
+                  CardsCompanion.insert(
+                    noteId: noteId,
+                    deckId: deckId,
+                    ord: ord,
+                    state: CardState.newCard.value,
+                    due: now,
+                  ),
+                );
+                inserted++;
+              }
+              continue;
+            }
             final noteId = await _db.into(_db.notes).insert(
               NotesCompanion.insert(
                 deckId: deckId,
@@ -117,6 +144,10 @@ class ImportService {
     final keys = <String>{};
     for (final row in rows) {
       final fields = jsonDecode(row.read<String>('fields_json')) as Map<String, dynamic>;
+      if (fields.containsKey('text')) {
+        keys.add(clozeDedupeKey((fields['text'] as String?) ?? ''));
+        continue;
+      }
       keys.add(dedupeKey(
         front: (fields['front'] as String?) ?? '',
         back: (fields['back'] as String?) ?? '',
