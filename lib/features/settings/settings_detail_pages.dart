@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -439,6 +440,32 @@ class AboutPage extends StatelessWidget {
             ],
           ),
         ),
+        if (kDebugMode) ...[
+          const SizedBox(height: 16),
+          PaperCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('故障页（调试）', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 6),
+                Text(
+                  '只在 debug 构建出现，用于预览 /error 的版式与诊断信息。',
+                  style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    final message = Uri.encodeComponent('磁盘空间不足');
+                    final detail = Uri.encodeComponent('保存失败，草稿已保留。请清理出至少 50 MB 后重试。');
+                    context.push('/error?message=$message&detail=$detail&retry=/review');
+                  },
+                  icon: const Icon(Icons.bug_report_outlined, size: 18),
+                  label: const Text('预览故障页'),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }

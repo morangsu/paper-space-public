@@ -5,9 +5,10 @@
 
 ## 这一版做了什么
 
-- 20 条路由（design/handoff 的 14 条 + `/import` + `/trash` + `/stats` + `/card/:id/history` + `/tags`
-  + `/onboarding`）：复习、卡库、新建卡片、设置、科目管理、牌组详情、牌组参数、卡片详情、学习参数、
-  外观、辅助功能、数据与隐私、关于、会话完成、导入、回收站、统计、复习历史、标签、首启引导。
+- 21 条路由（design/handoff 的 14 条 + `/import` + `/trash` + `/stats` + `/card/:id/history` + `/tags`
+  + `/onboarding` + `/error`）：复习、卡库、新建卡片、设置、科目管理、牌组详情、牌组参数、卡片详情、
+  学习参数、外观、辅助功能、数据与隐私、关于、会话完成、导入、回收站、统计、复习历史、标签、首启引导、
+  故障页。
 - 复习闭环：取卡（事务内预留 + 会话租约）→ 显示答案（题目不位移）→ 四档评分 → 计数器/日志/卡片同事务写入
   → 队列清空或主动结束 → 会话页。
 - FSRS-6 封装层 `FsrsV6Engine`：固定 `enableFuzzing: false`，并补「同日 Hard 不降低 stability」以对齐
@@ -45,6 +46,9 @@
 - **复习历史（M1c 追加）**：`/card/:id/history`（卡片详情右上入口）。顶部汇总复习次数、遗忘率、
   当前 S/D、上次复习；时间线按最近在前列出每次评分的四档、状态迁移、本次间隔、S/D after、用时与 elapsed；
   超过 200 条截断并提示。只读，不改 schema。
+- **故障页（M1c 追加）**：`/error` + 未知路由兜底。主消息/详情/重试、可复制的**脱敏**诊断信息、
+  内存里的最近错误列表；main 装 `FlutterError.onError` 与 `PlatformDispatcher.onError` 钩子（不落盘、
+  不含卡片正文），release 下把渲染失败的灰块换成友好占位。
 
 ## 目录
 
@@ -72,7 +76,7 @@ lib/
 flutter pub get
 dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
 flutter analyze                      # 目标：No issues found
-flutter test                         # 124 个用例
+flutter test                         # 141 个用例
 flutter run                          # 需要已连接的设备/模拟器（本仓库未在此环境实跑）
 ```
 
@@ -87,7 +91,8 @@ Gradle 仓库已按本机环境配置为「阿里云/腾讯镜像 → storage.go
 - 实现报告：`docs/M1a-实现报告.md`、`docs/M1b-实现报告.md`、`docs/M1c-实现报告.md`
 - 实机验收（AVD）：`docs/M1b-验收记录.md`（截图在 `.shots/`，已 gitignore）
 - 设计文档附录：附录 A（M1a）、附录 B（M1b）、附录 C（/stats + cloze）、附录 D（复习历史）、
-  附录 E（choice）、附录 F（标签管理 + 跨科目移动）、附录 G（/onboarding + bury/leech）
+  附录 E（choice）、附录 F（标签管理 + 跨科目移动）、附录 G（/onboarding + bury/leech）、
+  附录 H（/error 故障页与诊断环）
 
 ## 已知未验证项（如实标注）
 

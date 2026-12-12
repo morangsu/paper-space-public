@@ -84,7 +84,10 @@ class PaperCard extends StatelessWidget {
         border: Border.all(color: t.colors.cardLine),
         boxShadow: elevated ? t.shadow2 : t.shadow1,
       ),
-      child: child,
+      // 卡片内常有 ListTile/InkWell：Container 的底色会挡住 Material 祖先的 ink，
+      // Flutter 会报「ListTile background color or ink splashes may be invisible」。
+      // 在装饰与内容之间加一层透明 Material，ink 就画在卡片底色之上。
+      child: Material(type: MaterialType.transparency, child: child),
     );
     if (onTap == null) return box;
     return Material(

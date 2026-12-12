@@ -83,6 +83,18 @@ abstract final class AppStrings {
   static const newPerDay = '每日新卡上限';
   static const reviewPerDay = '每日复习上限';
 
+  // 故障态（/error，附录 H）
+  static const errorTitle = '出错了';
+  static const errorSubtitle = '出问题的是这次操作，不是你的数据';
+  static const errorNoDetail = '这里没有更具体的错误信息。';
+  static const errorDiagnosticsHint = '只记录异常类型与摘要，不含卡片或笔记正文；可安全粘贴给开发者。';
+  static const errorCopy = '复制诊断信息';
+  static const errorCopied = '诊断信息已复制（不含卡片内容）';
+  static const errorRecent = '最近错误';
+  static const errorClear = '清空';
+  static const errorBackReview = '回到复习';
+  static const errorBackPrev = '返回上一页';
+
   // 通用
   static const cancel = '取消';
   static const confirm = '确认';

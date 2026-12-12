@@ -1,4 +1,3 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/cards/card_detail_page.dart';
@@ -9,6 +8,7 @@ import '../features/decks/deck_detail_page.dart';
 import '../features/decks/deck_settings_page.dart';
 import '../features/decks/decks_page.dart';
 import '../core/onboarding_gate.dart';
+import '../features/error/error_page.dart';
 import '../features/import/import_page.dart';
 import '../features/onboarding/onboarding_page.dart';
 import '../features/review/review_page.dart';
@@ -20,8 +20,9 @@ import '../features/tags/tags_page.dart';
 import '../features/trash/trash_page.dart';
 import 'app_shell.dart';
 
-/// 19 条上线路由：14 条来自 design/handoff/flutter-mapping.md §4，
-/// 外加 /import、/trash（M1b）、/stats（附录 C）、/card/:id/history（附录 D）与 /tags（附录 F）。
+/// 21 条上线路由：14 条来自 design/handoff/flutter-mapping.md §4，
+/// 外加 /import、/trash（M1b）、/stats（附录 C）、/card/:id/history（附录 D）、
+/// /tags（附录 F）、/onboarding（附录 G）与 /error（附录 H）。
 final appRouter = GoRouter(
   initialLocation: '/review',
   // 首启引导门（附录 G）：main 依 app_settings.onboarding_done 设置，完成后置 false。
@@ -78,6 +79,19 @@ final appRouter = GoRouter(
     GoRoute(path: '/stats', builder: (context, state) => const StatsPage()),
     GoRoute(path: '/tags', builder: (context, state) => const TagsPage()),
     GoRoute(
+      path: '/error',
+      builder: (context, state) {
+        final query = state.uri.queryParameters;
+        return ErrorPage(
+          title: query['title'],
+          message: query['message'],
+          detail: query['detail'],
+          retryPath: query['retry'],
+          retryLabel: query['label'],
+        );
+      },
+    ),
+    GoRoute(
       path: '/onboarding',
       builder: (context, state) =>
           OnboardingPage(replay: state.uri.queryParameters['replay'] == '1'),
@@ -89,7 +103,10 @@ final appRouter = GoRouter(
     GoRoute(path: '/settings/data', builder: (context, state) => const DataPage()),
     GoRoute(path: '/settings/about', builder: (context, state) => const AboutPage()),
   ],
-  errorBuilder: (context, state) => Scaffold(
-    body: Center(child: Text('页面不存在：${state.uri}')),
+  errorBuilder: (context, state) => ErrorPage(
+    message: '页面不存在：${state.uri}',
+    detail: '这个地址可能已经改名或被移除；点下面的按钮可以回到复习。',
+    retryPath: '/review',
+    retryLabel: '回到复习',
   ),
 );

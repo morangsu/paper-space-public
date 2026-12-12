@@ -114,3 +114,17 @@
 - 设置页：科目「学习参数」新增埋藏开关、阈值与动作单选。
 - 验证：analyze 0 issue；flutter test **124 passed**（新增 10）；AVD 截图 .shots/69–79（引导四页、重开不再出现、参数页、埋藏/解除、队列 6→5）。
 - 未验证：真实 v1→v2 设备端迁移、设备端 leech 触发、跨时区 bury 边界。
+
+## 14. 追加：/error 故障页与全局错误钩子（2026-12-12）
+
+- 第 21 条路由 /error（top-level，`?title=&message=&detail=&retry=&label=`），并接管 go_router errorBuilder
+  兜底未知地址。**无 schema 变更**。
+- 诊断信息来自 DiagnosticsStore（内存环 20 条）：只记来源 + 异常类型 + 首行摘要；路径/文件名替换为占位、
+  140 字符截断、空白折叠，不落盘、不含卡片正文。复制按钮输出同一套脱敏文本。
+- main 装 `FlutterError.onError`（记录后交回原处理，debug 红屏不变）与 `PlatformDispatcher.onError`
+  （记录后返回 false），release 下替换 `ErrorWidget.builder` 为友好占位。
+- 顺带修既有缺陷：PaperCard 底色挡 ink → ListTile 每次构建报「background color or ink splashes may be invisible」；
+  卡片内加透明 Material。设备上一次进设置页原先产生 6 条，修复后 0 条。
+- 调试入口：设置 → 关于 →「故障页（调试）」（仅 kDebugMode）。
+- 验证：analyze 0 issue；flutter test **141 passed**（新增诊断 12、组件 5）；AVD 截图 .shots/80–85。
+- 未验证：release 包占位与真实崩溃采集、未知路由的真机深链（Manifest 无 VIEW filter）、平板/字体/TalkBack。
