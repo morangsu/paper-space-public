@@ -119,7 +119,7 @@
 数据未丢。队列此时为 0/0 —— **预期行为**：填空卡的两个空属于同一条笔记，
 「评分后自动埋藏兄弟卡」（`DeckConfig.autoBurySiblings` 默认 true）把同笔记的另一个空埋到次日 0 点，
 取卡语句 `AND (buried_until IS NULL OR buried_until <= ?)` 会跳过它（review_repository_impl.dart:40/56/243）。
-要当天复习可在「科目 → 学习参数」关掉该开关。
+要当天复习可在「科目 → 学习参数」关掉该开关。人工复查卡库：未评的那张确实带「埋藏」标记（明天）。
 
 **本节仍未做**：同步 pull/push 在 release 上、TalkBack / predictive back / 手势条安全区、万级 review_logs 压测。
 
