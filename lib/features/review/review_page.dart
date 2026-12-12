@@ -267,18 +267,23 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                             ),
                           ),
                         ),
-                        TextButton(
-                          onPressed: (_session == null || _loading)
-                              ? null
-                              : _buryCurrent,
-                          style: TextButton.styleFrom(
-                            minimumSize: const Size(0, 36),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          child: const Text(
-                            '明天',
-                            style: TextStyle(fontSize: 13),
+                        SizedBox(
+                          width: 56,
+                          height: 36,
+                          child: TextButton(
+                            onPressed: (_session == null || _loading)
+                                ? null
+                                : _buryCurrent,
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(0, 36),
+                              padding: EdgeInsets.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: const Text(
+                              '明天',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 13),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 2),
@@ -390,25 +395,24 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                           LayoutBuilder(
                             builder: (context, constraints) {
                               final compact = constraints.maxWidth < 420;
-                              final chips = Row(
-                                mainAxisSize: MainAxisSize.min,
+                              final chips = Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   for (final type in [
                                     null,
                                     ...NoteModelType.values,
                                   ])
-                                    Padding(
-                                      padding: const EdgeInsets.only(left: 6),
-                                      child: _TypeChip(
-                                        label: type?.label ?? '全部',
-                                        selected: _typeFilter == type,
-                                        onTap: () => setState(() {
-                                          _typeFilter = type;
-                                          _index = 0;
-                                          _showAnswer = false;
-                                          _selectedOption = null;
-                                        }),
-                                      ),
+                                    _TypeChip(
+                                      label: type?.label ?? '全部',
+                                      selected: _typeFilter == type,
+                                      onTap: () => setState(() {
+                                        _typeFilter = type;
+                                        _index = 0;
+                                        _showAnswer = false;
+                                        _selectedOption = null;
+                                      }),
                                     ),
                                 ],
                               );
@@ -436,11 +440,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                                       padding: const EdgeInsets.only(right: 64),
                                       child: Align(
                                         alignment: Alignment.centerRight,
-                                        child: SingleChildScrollView(
-                                          scrollDirection: Axis.horizontal,
-                                          reverse: true,
-                                          child: chips,
-                                        ),
+                                        child: chips,
                                       ),
                                     ),
                                   ],
@@ -450,13 +450,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                                 children: [
                                   badges,
                                   const Spacer(),
-                                  Flexible(
-                                    child: SingleChildScrollView(
-                                      scrollDirection: Axis.horizontal,
-                                      reverse: true,
-                                      child: chips,
-                                    ),
-                                  ),
+                                  Flexible(child: chips),
                                   // 书签丝带位（§7.2 右侧 ≥64）。
                                   const SizedBox(width: 64),
                                 ],
@@ -620,10 +614,17 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     );
   }
 
+  /// 契约 §3.2：显示答案按钮占满底部（100% × 56）。
   Widget _showAnswerButton() => SizedBox(
     key: const ValueKey('show-answer'),
+    width: double.infinity,
+    height: 56,
     child: FilledButton(
       onPressed: () => setState(() => _showAnswer = true),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(56),
+        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+      ),
       child: const Text(AppStrings.showAnswer),
     ),
   );

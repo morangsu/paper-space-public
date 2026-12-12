@@ -97,15 +97,17 @@ class _ClozeUnderline extends StatelessWidget {
   Widget build(BuildContext context) {
     final chars = length.clamp(2, maxWidthChars);
     final width = chars * fontSize * 0.62;
-    return SizedBox(
+    // WidgetSpan 不支持零高度：用「一个不可见字符 + 下边框」画出横线，
+    // 行高跟着正文走，所以显示答案前后题目 y 不变。
+    return Container(
       width: width,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(height: 2),
-          Container(height: 1.4, color: color.withValues(alpha: 0.55)),
-        ],
+      margin: const EdgeInsets.symmetric(horizontal: 1),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: color.withValues(alpha: 0.55), width: 1.4),
+        ),
       ),
+      child: Text('\u00A0', style: TextStyle(fontSize: fontSize, height: 1.0)),
     );
   }
 }

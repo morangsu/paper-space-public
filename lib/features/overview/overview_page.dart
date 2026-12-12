@@ -285,7 +285,9 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
-        final perRow = constraints.maxWidth < 420 ? 2 : 4;
+        // 契约 §3.1：待办四格一排。只有极窄屏（<300，例如 320dp 手机去掉留白）
+        // 才折成 2×2，360dp 主流手机保持一排四格。
+        final perRow = constraints.maxWidth < 300 ? 2 : 4;
         final rows = <Widget>[];
         for (var i = 0; i < cells.length; i += perRow) {
           final end = i + perRow > cells.length ? cells.length : i + perRow;

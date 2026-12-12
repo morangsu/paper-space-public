@@ -231,8 +231,9 @@ class DriftStatsRepository implements StatsRepository {
     };
     var streak = 0;
     var cursor = today;
-    if (!activeDays.contains(cursor))
+    if (!activeDays.contains(cursor)) {
       cursor = today.subtract(const Duration(days: 1));
+    }
     while (activeDays.contains(cursor)) {
       streak++;
       cursor = cursor.subtract(const Duration(days: 1));
