@@ -10,7 +10,11 @@ import '../../core/theme/tokens.dart';
 import '../decks/models.dart';
 import 'models.dart';
 
-typedef _LibraryData = ({List<CardItem> cards, CardStats stats, List<String> tags});
+typedef _LibraryData = ({
+  List<CardItem> cards,
+  CardStats stats,
+  List<String> tags,
+});
 
 /// 契约 §7.1：卡库顶栏 6 个操作，手机 3×2、≥1024 一排 6。
 enum _LibraryAction {
@@ -60,7 +64,12 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       _future = deck == null
           ? Future.value((
               cards: <CardItem>[],
-              stats: const CardStats(total: 0, due: 0, newCards: 0, learning: 0),
+              stats: const CardStats(
+                total: 0,
+                due: 0,
+                newCards: 0,
+                learning: 0,
+              ),
               tags: <String>[],
             ))
           : _load(deck);
@@ -74,7 +83,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       query: _query,
       tags: _selectedTags.toList(),
     );
-    final stats = await repo.stats(deckId: deck.id, now: DateTime.now().toUtc());
+    final stats = await repo.stats(
+      deckId: deck.id,
+      now: DateTime.now().toUtc(),
+    );
     final tags = await repo.availableTags(deck.id);
     return (cards: cards, stats: stats, tags: tags);
   }
@@ -182,28 +194,34 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                     },
                   )
                 else
-                  PageHeader(
-                    title: AppStrings.libraryTitle,
-                    subtitle: deck?.name ?? '未选择科目',
+                  _LibraryHeader(
+                    deckName: deck?.name ?? '未选择科目',
+                    mode: _mode,
+                    onToggleMode: () => setState(() {
+                      _mode = _mode == _ViewMode.list
+                          ? _ViewMode.grid
+                          : _ViewMode.list;
+                    }),
                     actions: [
-                      _IconAction(action: _LibraryAction.tags, onTap: _runAction),
-                      _IconAction(action: _LibraryAction.stats, onTap: _runAction),
-                      _IconAction(action: _LibraryAction.decks, onTap: _runAction),
-                      _IconAction(action: _LibraryAction.import, onTap: _runAction),
-                      _IconAction(action: _LibraryAction.trash, onTap: _runAction),
-                      // 第六个：列表/网格切换（原来「筛选」的位置）
-                      IconButton(
-                        tooltip: _mode == _ViewMode.list ? '切换为网格' : '切换为列表',
-                        onPressed: () => setState(() {
-                          _mode = _mode == _ViewMode.list
-                              ? _ViewMode.grid
-                              : _ViewMode.list;
-                        }),
-                        icon: Icon(
-                          _mode == _ViewMode.list
-                              ? Icons.grid_view_outlined
-                              : Icons.view_list_outlined,
-                        ),
+                      _IconAction(
+                        action: _LibraryAction.tags,
+                        onTap: _runAction,
+                      ),
+                      _IconAction(
+                        action: _LibraryAction.stats,
+                        onTap: _runAction,
+                      ),
+                      _IconAction(
+                        action: _LibraryAction.decks,
+                        onTap: _runAction,
+                      ),
+                      _IconAction(
+                        action: _LibraryAction.import,
+                        onTap: _runAction,
+                      ),
+                      _IconAction(
+                        action: _LibraryAction.trash,
+                        onTap: _runAction,
                       ),
                     ],
                   ),
@@ -273,7 +291,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       PaperCard(
         child: Row(
           children: [
-            Expanded(child: StatBlock(value: '${data.stats.total}', label: '总卡片')),
+            Expanded(
+              child: StatBlock(value: '${data.stats.total}', label: '总卡片'),
+            ),
             Expanded(
               child: StatBlock(
                 value: '${data.stats.due}',
@@ -281,8 +301,12 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 color: t.colors.accentStrong,
               ),
             ),
-            Expanded(child: StatBlock(value: '${data.stats.newCards}', label: '新卡')),
-            Expanded(child: StatBlock(value: '${data.stats.learning}', label: '学习中')),
+            Expanded(
+              child: StatBlock(value: '${data.stats.newCards}', label: '新卡'),
+            ),
+            Expanded(
+              child: StatBlock(value: '${data.stats.learning}', label: '学习中'),
+            ),
           ],
         ),
       ),
@@ -378,10 +402,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       case _CardAction.addTag:
         final tag = await _pickTag();
         if (tag == null) return;
-        await ref.read(tagRepositoryProvider).addTagToNote(
-          noteId: card.noteId,
-          tag: tag,
-        );
+        await ref
+            .read(tagRepositoryProvider)
+            .addTagToNote(noteId: card.noteId, tag: tag);
         ref.read(dataRevisionProvider.notifier).bump();
       case _CardAction.buryTomorrow:
         await ref.read(cardRepositoryProvider).buryNote(noteId: card.noteId);
@@ -394,10 +417,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       case _CardAction.move:
         final deckId = await _pickDeck();
         if (deckId == null) return;
-        await ref.read(cardRepositoryProvider).moveNote(
-          noteId: card.noteId,
-          newDeckId: deckId,
-        );
+        await ref
+            .read(cardRepositoryProvider)
+            .moveNote(noteId: card.noteId, newDeckId: deckId);
         ref.read(dataRevisionProvider.notifier).bump();
         _toast('已移动');
     }
@@ -420,7 +442,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           decoration: const InputDecoration(hintText: '标签名'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text(AppStrings.cancel)),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text(AppStrings.cancel),
+          ),
           FilledButton(
             onPressed: () {
               final v = controller.text.trim();
@@ -449,7 +474,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           children: [
             const Padding(
               padding: EdgeInsets.all(16),
-              child: Text('移动到科目', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              child: Text(
+                '移动到科目',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
             ),
             for (final deck in decks)
               ListTile(
@@ -466,6 +494,73 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 }
 
 enum _CardAction { addTag, buryTomorrow, delete, move }
+
+/// 卡库顶栏：标题独占一行，6 个操作单独一行（手机 3×2 的排布由 Wrap 自然换行）。
+class _LibraryHeader extends StatelessWidget {
+  const _LibraryHeader({
+    required this.deckName,
+    required this.mode,
+    required this.onToggleMode,
+    required this.actions,
+  });
+
+  final String deckName;
+  final _ViewMode mode;
+  final VoidCallback onToggleMode;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      AppStrings.libraryTitle,
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      deckName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13, color: t.colors.hint),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 2,
+            runSpacing: 2,
+            children: [
+              ...actions,
+              IconButton(
+                tooltip: mode == _ViewMode.list ? '切换为网格' : '切换为列表',
+                onPressed: onToggleMode,
+                icon: Icon(
+                  mode == _ViewMode.list
+                      ? Icons.grid_view_outlined
+                      : Icons.view_list_outlined,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class _IconAction extends StatelessWidget {
   const _IconAction({required this.action, required this.onTap});
@@ -583,69 +678,80 @@ class _SwipeableCardState extends State<_SwipeableCard> {
     if (widget.selectionMode) {
       return _plain();
     }
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: Row(
-            children: [
-              // 右滑露出的两个动作在左。
-              _SwipeAction(
-                width: _reveal / 2,
-                color: t.colors.accentSoft,
-                fg: t.colors.accentStrong,
-                icon: Icons.sell_outlined,
-                label: '加标签',
-                onTap: () {
-                  widget.onAction(_CardAction.addTag);
-                  setState(() => _offset = 0);
-                },
+    // 动作层始终在树里（手势/布局稳定），但完全透明时不绘制，
+    // 否则它会从卡片下沿的 10px 间距里漏出色条。
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(t.radii.lg),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              ignoring: _offset == 0,
+              child: Opacity(
+                opacity: _offset == 0 ? 0 : 1,
+                child: Row(
+                  children: [
+                    // 右滑露出的两个动作在左。
+                    _SwipeAction(
+                      width: _reveal / 2,
+                      color: t.colors.accentSoft,
+                      fg: t.colors.accentStrong,
+                      icon: Icons.sell_outlined,
+                      label: '加标签',
+                      onTap: () {
+                        widget.onAction(_CardAction.addTag);
+                        setState(() => _offset = 0);
+                      },
+                    ),
+                    _SwipeAction(
+                      width: _reveal / 2,
+                      color: t.colors.surface2,
+                      fg: t.colors.text2,
+                      icon: Icons.bedtime_outlined,
+                      label: '明天',
+                      onTap: () {
+                        widget.onAction(_CardAction.buryTomorrow);
+                        setState(() => _offset = 0);
+                      },
+                    ),
+                    const Spacer(),
+                    _SwipeAction(
+                      width: _reveal / 2,
+                      color: t.colors.danger.withValues(alpha: 0.12),
+                      fg: t.colors.danger,
+                      icon: Icons.delete_outline,
+                      label: '删除',
+                      onTap: () {
+                        widget.onAction(_CardAction.delete);
+                        setState(() => _offset = 0);
+                      },
+                    ),
+                    _SwipeAction(
+                      width: _reveal / 2,
+                      color: t.colors.surface2,
+                      fg: t.colors.text2,
+                      icon: Icons.drive_file_move_outlined,
+                      label: '移动',
+                      onTap: () {
+                        widget.onAction(_CardAction.move);
+                        setState(() => _offset = 0);
+                      },
+                    ),
+                  ],
+                ),
               ),
-              _SwipeAction(
-                width: _reveal / 2,
-                color: t.colors.surface2,
-                fg: t.colors.text2,
-                icon: Icons.bedtime_outlined,
-                label: '明天',
-                onTap: () {
-                  widget.onAction(_CardAction.buryTomorrow);
-                  setState(() => _offset = 0);
-                },
-              ),
-              const Spacer(),
-              _SwipeAction(
-                width: _reveal / 2,
-                color: t.colors.danger.withValues(alpha: 0.12),
-                fg: t.colors.danger,
-                icon: Icons.delete_outline,
-                label: '删除',
-                onTap: () {
-                  widget.onAction(_CardAction.delete);
-                  setState(() => _offset = 0);
-                },
-              ),
-              _SwipeAction(
-                width: _reveal / 2,
-                color: t.colors.surface2,
-                fg: t.colors.text2,
-                icon: Icons.drive_file_move_outlined,
-                label: '移动',
-                onTap: () {
-                  widget.onAction(_CardAction.move);
-                  setState(() => _offset = 0);
-                },
-              ),
-            ],
+            ),
           ),
-        ),
-        Transform.translate(
-          offset: Offset(_offset, 0),
-          child: GestureDetector(
-            onHorizontalDragUpdate: _onDragUpdate,
-            onHorizontalDragEnd: _onDragEnd,
-            child: _plain(),
+          Transform.translate(
+            offset: Offset(_offset, 0),
+            child: GestureDetector(
+              onHorizontalDragUpdate: _onDragUpdate,
+              onHorizontalDragEnd: _onDragEnd,
+              child: _plain(),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -746,9 +852,14 @@ class _CardTile extends StatelessWidget {
                     ),
                   ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
-                    color: card.state.isNew ? t.colors.accentSoft : t.colors.surface2,
+                    color: card.state.isNew
+                        ? t.colors.accentSoft
+                        : t.colors.surface2,
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
@@ -756,7 +867,9 @@ class _CardTile extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: card.state.isNew ? t.colors.accentStrong : t.colors.text3,
+                      color: card.state.isNew
+                          ? t.colors.accentStrong
+                          : t.colors.text3,
                     ),
                   ),
                 ),
@@ -778,14 +891,22 @@ class _CardTile extends StatelessWidget {
               card.front,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 15, height: 1.6, fontWeight: FontWeight.w600),
+              style: const TextStyle(
+                fontSize: 15,
+                height: 1.6,
+                fontWeight: FontWeight.w600,
+              ),
             ),
             const SizedBox(height: 4),
             Text(
               card.back,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 13, height: 1.6, color: t.colors.text3),
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.6,
+                color: t.colors.text3,
+              ),
             ),
           ],
         ),
@@ -838,7 +959,9 @@ class _GridTile extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
-                      color: card.state.isNew ? t.colors.accentStrong : t.colors.text3,
+                      color: card.state.isNew
+                          ? t.colors.accentStrong
+                          : t.colors.text3,
                     ),
                   ),
                 ),
@@ -850,7 +973,11 @@ class _GridTile extends StatelessWidget {
                 card.front,
                 maxLines: 4,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 14, height: 1.5, fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                  fontSize: 14,
+                  height: 1.5,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             const SizedBox(height: 6),
