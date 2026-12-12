@@ -74,6 +74,16 @@ class SyncRemoteInfo {
   }
 }
 
+/// 账号/口令被服务端拒绝（401/403）。
+class SyncAuthException implements Exception {
+  const SyncAuthException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// 介质可达性 / IO 错误的统一包装。
 class SyncIoException implements Exception {
   const SyncIoException(this.message);
@@ -89,6 +99,7 @@ String describeSyncError(Object error) {
   if (error is SyncIoException ||
       error is SyncFormatException ||
       error is SyncPassphraseException ||
+      error is SyncAuthException ||
       error is FormatException) {
     return error.toString();
   }

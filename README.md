@@ -54,6 +54,8 @@
   `SyncProvider` 抽象：Android/iOS 走 SAF 选文件，桌面/测试走文件夹，WebDAV 以后接同一接口。
   合并按「较新者胜」：笔记按 `updated_at`、卡片 FSRS 按 reps/last_review、日志去重、计数器取 max；
   跨设备认同一篇笔记靠新增的 `notes.uid`（UUID v4，打开库时自动补齐）。
+  介质三种：同步文件（SAF，逐次选文件）、同步文件夹（应用专属目录，路径可复制）、WebDAV
+  （坚果云/Nextcloud，Basic Auth，账号只存本机）。
 
 ## 目录
 
@@ -81,7 +83,7 @@ lib/
 flutter pub get
 dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
 flutter analyze                      # 目标：No issues found
-flutter test                         # 159 个用例
+flutter test                         # 165 个用例（+1 条真实 WebDAV 用例默认跳过，需 SYNC_DAV_* 环境变量）
 flutter run                          # 需要已连接的设备/模拟器（本仓库未在此环境实跑）
 ```
 
@@ -97,7 +99,7 @@ Gradle 仓库已按本机环境配置为「阿里云/腾讯镜像 → storage.go
 - 实机验收（AVD）：`docs/M1b-验收记录.md`（截图在 `.shots/`，已 gitignore）
 - 设计文档附录：附录 A（M1a）、附录 B（M1b）、附录 C（/stats + cloze）、附录 D（复习历史）、
   附录 E（choice）、附录 F（标签管理 + 跨科目移动）、附录 G（/onboarding + bury/leech）、
-  附录 H（/error 故障页与诊断环）、附录 I（/sync 双向同步 + schema v3）
+  附录 H（/error 故障页与诊断环）、附录 I（/sync 双向同步 + schema v3）、附录 J（同步介质扩展：文件夹 + WebDAV）
 
 ## 已知未验证项（如实标注）
 

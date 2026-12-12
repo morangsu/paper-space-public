@@ -144,3 +144,16 @@
   口令错提示、重装后状态仍在）。
 - 设备上同时验证了 v2→v3 迁移：装新包直接启动，数据未丢，notes.uid 自动补齐。
 - 未验证：两台真机往返（端到端由双库单测覆盖）、万级库的包体积与耗时、各家网盘 SAF 行为差异。
+
+## 16. 追加：同步介质扩展（文件夹 + WebDAV，2026-12-12）
+
+- 三种介质共用 SyncProvider：SAF 文件（默认）、应用专属文件夹（Android/data/<包名>/files/sync，
+  免权限、路径可复制）、WebDAV（PUT/GET/PROPFIND/MKCOL + Basic Auth）。
+- WebDAV：目录 dav/paper_space/，缺则 MKCOL；PROPFIND 按 local name 解析（兼容 d:/D: 前缀）；
+  401/403 → 认证错误提示；账号与应用密码存本机 app_settings（界面注明明文、不上传、不写日志）。
+- 验证：analyze 0 issue；flutter test **165 passed**（新增 fake WebDAV 6 条；真实 WebDAV 用例默认 skip）；
+  真实坚果云跑通 MKCOL 201 → PUT 201 → PROPFIND → GET → DELETE 204，凭据仅经环境变量传入。
+- 设备端三种介质都跑过（.shots/98–110）：WebDAV 保存配置 → 测试连接「连得上，目录可读写」→ 合并对端
+  （旧手机 12 篇/12 卡，保留本机 12 篇）→ 推送 16.4 KB / 39 行；文件夹模式路径为
+  /storage/emulated/0/Android/data/io.github.morangsu.paperspace/files/sync，同样完成推送与合并。
+- 未验证：万级包在坚果云的上传耗时/配额满表现、Nextcloud 的 PROPFIND 差异、代理与自签证书。

@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,15 +7,15 @@ import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../error/diagnostics.dart';
-import 'saf_file_sync_provider.dart';
+import 'sync_medium.dart';
 import 'sync_provider.dart';
 import 'sync_service.dart';
 import 'sync_settings.dart';
 
-/// /sync：文件式双向同步（附录 I）。
+/// /sync：三种介质的双向同步（附录 I / J）。
 ///
-/// 两步走：先「合并对端」（选对端包 → 解密 → 合并），再「保存本机」（导出 → 加密 → 另存）。
-/// 介质用 SAF 选文件：Android 分区存储下这是不需要额外权限就能落到网盘目录的唯一路子。
+/// 介质：同步文件（SAF，Android 上最稳）、同步文件夹（应用专属目录，可复制路径给桌面客户端）、
+/// WebDAV（坚果云/Nextcloud）。加密与合并与介质无关，介质只负责读写一段文本。
 class SyncPage extends ConsumerStatefulWidget {
   const SyncPage({super.key});
 
@@ -23,14 +24,19 @@ class SyncPage extends ConsumerStatefulWidget {
 }
 
 class _SyncPageState extends ConsumerState<SyncPage> {
-  static const _provider = SafFileSyncProvider();
-
   final _passphrase = TextEditingController();
+  final _url = TextEditingController();
+  final _user = TextEditingController();
+  final _password = TextEditingController();
+
   SyncSettings? _settings;
+  SyncProvider? _provider;
+  String? _folderPath;
   SyncPullResult? _pullResult;
   SyncPushResult? _pushResult;
   bool _busy = false;
-  bool _obscure = true;
+  bool _obscurePassphrase = true;
+  bool _obscurePassword = true;
 
   @override
   void initState() {
@@ -41,6 +47,9 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   @override
   void dispose() {
     _passphrase.dispose();
+    _url.dispose();
+    _user.dispose();
+    _password.dispose();
     super.dispose();
   }
 
@@ -48,13 +57,84 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     final repo = ref.read(syncSettingsRepositoryProvider);
     await repo.ensureDeviceId();
     final settings = await repo.load();
+    final provider = await providerFor(settings);
+    final folder = settings.medium == mediumFolder ? (await syncFolderDirectory()).path : null;
     if (!mounted) return;
-    setState(() => _settings = settings);
+    setState(() {
+      _settings = settings;
+      _provider = provider;
+      _folderPath = folder;
+      if (_url.text.isEmpty) _url.text = settings.webdavUrl;
+      if (_user.text.isEmpty) _user.text = settings.webdavUser;
+      if (_password.text.isEmpty) _password.text = settings.webdavPassword;
+    });
   }
 
   bool get _passphraseOk => _passphrase.text.trim().length >= 6;
 
+  Future<void> _setMedium(String medium) async {
+    await ref.read(syncSettingsRepositoryProvider).saveMedium(medium);
+    await _load();
+    if (!mounted) return;
+    setState(() {
+      _pullResult = null;
+      _pushResult = null;
+    });
+  }
+
+  Future<void> _saveWebDav() async {
+    final url = _url.text.trim();
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      _toast('WebDAV 地址要以 http(s):// 开头');
+      return;
+    }
+    if (_user.text.trim().isEmpty || _password.text.isEmpty) {
+      _toast('账号与应用密码都要填');
+      return;
+    }
+    await ref.read(syncSettingsRepositoryProvider).saveWebDav(
+          url: url,
+          user: _user.text,
+          password: _password.text,
+        );
+    await _load();
+    _toast('已保存到本机（明文，不上传）');
+  }
+
+  Future<void> _clearWebDav() async {
+    await ref.read(syncSettingsRepositoryProvider).clearWebDav();
+    _url.clear();
+    _user.clear();
+    _password.clear();
+    await _load();
+    _toast('已清除 WebDAV 配置');
+  }
+
+  Future<void> _testConnection() async {
+    final provider = _provider;
+    if (provider == null) return;
+    setState(() => _busy = true);
+    try {
+      final ok = await provider.isReady();
+      _toast(ok ? '连得上，目录可读写' : '连不上：检查地址、账号与应用密码');
+    } catch (error) {
+      diagnostics.record(error, source: 'sync');
+      _toast(describeSyncError(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _copyFolderPath() async {
+    final path = _folderPath;
+    if (path == null) return;
+    await Clipboard.setData(ClipboardData(text: path));
+    _toast('路径已复制');
+  }
+
   Future<void> _pull() async {
+    final provider = _provider;
+    if (provider == null) return;
     if (!_passphraseOk) {
       _toast('同步口令至少 6 位');
       return;
@@ -66,7 +146,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     try {
       final result = await ref.read(syncServiceProvider).pullNow(
             passphrase: _passphrase.text,
-            provider: _provider,
+            provider: provider,
           );
       ref.read(dataRevisionProvider.notifier).bump();
       if (!mounted) return;
@@ -81,6 +161,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   }
 
   Future<void> _push() async {
+    final provider = _provider;
+    if (provider == null) return;
     if (!_passphraseOk) {
       _toast('同步口令至少 6 位');
       return;
@@ -92,7 +174,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     try {
       final result = await ref.read(syncServiceProvider).pushNow(
             passphrase: _passphrase.text,
-            provider: _provider,
+            provider: provider,
           );
       if (!mounted) return;
       setState(() => _pushResult = result);
@@ -113,6 +195,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   @override
   Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
+    final settings = _settings;
     return Scaffold(
       backgroundColor: t.colors.bg,
       body: Stack(
@@ -131,7 +214,9 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
                     children: [
-                      _statusCard(t),
+                      _statusCard(t, settings),
+                      const SizedBox(height: 16),
+                      _mediumCard(t, settings),
                       const SizedBox(height: 16),
                       _passphraseCard(t),
                       const SizedBox(height: 16),
@@ -157,8 +242,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     );
   }
 
-  Widget _statusCard(PaperTheme t) {
-    final settings = _settings;
+  Widget _statusCard(PaperTheme t, SyncSettings? settings) {
     final last = settings?.lastSyncAt;
     return PaperCard(
       child: Column(
@@ -179,7 +263,110 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           const SizedBox(height: 10),
           _line(t, '上次同步', last == null ? '还没有同步过' : formatStamp(last.toLocal())),
           _line(t, '上次对端', settings?.lastPeerName ?? '—'),
-          _line(t, '介质', '${_provider.label}（每次由你选择文件）'),
+          _line(t, '介质', _provider?.label ?? '—'),
+        ],
+      ),
+    );
+  }
+
+  Widget _mediumCard(PaperTheme t, SyncSettings? settings) {
+    final medium = settings?.medium ?? mediumSaf;
+    return PaperCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('同步介质', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 10),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: mediumSaf, label: Text('同步文件'), icon: Icon(Icons.description_outlined, size: 16)),
+              ButtonSegment(value: mediumFolder, label: Text('文件夹'), icon: Icon(Icons.folder_outlined, size: 16)),
+              ButtonSegment(value: mediumWebDav, label: Text('WebDAV'), icon: Icon(Icons.cloud_outlined, size: 16)),
+            ],
+            selected: {medium},
+            showSelectedIcon: false,
+            onSelectionChanged: _busy ? null : (selection) => _setMedium(selection.first),
+          ),
+          const SizedBox(height: 10),
+          if (medium == mediumSaf)
+            Text(
+              '每次同步各选一次文件：先合并对端，再另存本机。Android 分区存储下这是不需要额外权限的路径。',
+              style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+            ),
+          if (medium == mediumFolder) ...[
+            Text(
+              '自动读写应用专属目录里的同步包，不用每次选文件；桌面同步客户端或 adb 可以拿到这个目录。',
+              style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+            ),
+            const SizedBox(height: 8),
+            _line(t, '目录', _folderPath ?? '准备中…'),
+            const SizedBox(height: 6),
+            OutlinedButton.icon(
+              onPressed: _copyFolderPath,
+              icon: const Icon(Icons.copy_all_outlined, size: 16),
+              label: const Text('复制路径'),
+            ),
+          ],
+          if (medium == mediumWebDav) ...[
+            Text(
+              '填 WebDAV 地址（坚果云填 https://dav.jianguoyun.com/dav/）、账号与应用密码；'
+              '账号信息只存本机数据库，不上传、不写日志。',
+              style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _url,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(hintText: 'https://dav.example.com/dav/'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _user,
+              decoration: const InputDecoration(hintText: '账号（邮箱）'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _password,
+              obscureText: _obscurePassword,
+              decoration: InputDecoration(
+                hintText: '应用密码',
+                suffixIcon: IconButton(
+                  tooltip: _obscurePassword ? '显示密码' : '隐藏密码',
+                  icon: Icon(_obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: _busy ? null : _saveWebDav,
+                  icon: const Icon(Icons.save_outlined, size: 18),
+                  label: const Text('保存配置'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _testConnection,
+                  icon: const Icon(Icons.wifi_tethering, size: 18),
+                  label: const Text('测试连接'),
+                ),
+                if (settings?.hasWebDav ?? false)
+                  TextButton(
+                    onPressed: _busy ? null : _clearWebDav,
+                    child: const Text('清除'),
+                  ),
+              ],
+            ),
+            if (settings?.hasWebDav ?? false) ...[
+              const SizedBox(height: 6),
+              Text(
+                '当前已配置：${settings!.webdavUser} @ ${settings.webdavUrl}（密码 ${settings.maskedWebDavPassword}）',
+                style: TextStyle(fontSize: 11, height: 1.5, color: t.colors.hint),
+              ),
+            ],
+          ],
         ],
       ),
     );
@@ -199,14 +386,14 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           const SizedBox(height: 12),
           TextField(
             controller: _passphrase,
-            obscureText: _obscure,
+            obscureText: _obscurePassphrase,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               hintText: '至少 6 位',
               suffixIcon: IconButton(
-                tooltip: _obscure ? '显示口令' : '隐藏口令',
-                icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                onPressed: () => setState(() => _obscure = !_obscure),
+                tooltip: _obscurePassphrase ? '显示口令' : '隐藏口令',
+                icon: Icon(_obscurePassphrase ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                onPressed: () => setState(() => _obscurePassphrase = !_obscurePassphrase),
               ),
             ),
           ),
@@ -240,12 +427,12 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.download_outlined, size: 18),
-                label: const Text('合并对端文件'),
+                label: const Text('合并对端'),
               ),
               OutlinedButton.icon(
                 onPressed: _busy || !_passphraseOk ? null : _push,
                 icon: const Icon(Icons.upload_outlined, size: 18),
-                label: const Text('保存本机文件'),
+                label: const Text('保存本机'),
               ),
             ],
           ),
