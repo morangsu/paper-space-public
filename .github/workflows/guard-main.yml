@@ -1,0 +1,39 @@
+name: guard-main
+
+# Free 私有仓库不支持服务端分支保护（403），这里做「软闸」：
+# 直推 main、或 PR 的源分支不是 pending，就把这次提交标红。
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  guard-main:
+    name: guard-main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const sha = context.payload.head_commit?.id ?? context.sha;
+            const { owner, repo } = context.repo;
+            const prs = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+              owner, repo, commit_sha: sha,
+            });
+            if (prs.data.length === 0) {
+              core.setFailed(
+                `直推 main：${sha} 没有关联 PR。请先在 pending 上提交，再用 PR 合并到 main。`,
+              );
+              return;
+            }
+            const fromPending = prs.data.filter((p) => p.head?.ref === 'pending');
+            if (fromPending.length === 0) {
+              const refs = prs.data.map((p) => `#${p.number}:${p.head?.ref}`).join(', ');
+              core.setFailed(`合并来源不是 pending（${refs}）。约定：pending → PR → main。`);
+              return;
+            }
+            core.info(`OK：来自 PR ${fromPending.map((p) => '#' + p.number).join(', ')}（pending → main）`);

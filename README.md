@@ -102,6 +102,27 @@ flutter build apk --release            # 产物 build/app/outputs/flutter-apk/ap
 缺少它们时自动回退 debug 签名，保证 clone 下来即可 `flutter run`。
 发布清单与「已验证 / 未验证」见 `docs/V1-发布说明.md`。
 
+## 分支与 CI
+
+- `main`：稳定支。**只接受来自 `pending` 的 PR 合并**，不直推。
+- `pending`：日常开发支。改动先提交到这里，CI 绿了再开 PR 合回 `main`。
+- `ci.yml`：push 到 `main`/`pending` 或向 `main` 发 PR 时触发 ——
+  `analyze-and-test`（`flutter analyze` + 172 用例）与 `build-release-apk`（release 构建校验，CI 内回退 debug 签名，产物上传 artifact）。
+- `guard-main.yml`：推 `main` 时校验该提交必须关联一个源分支为 `pending` 的 PR，否则标红。
+
+> GitHub Free 的**私有**仓库不支持分支保护 / rulesets（API 403 `Upgrade to GitHub Pro or make this repository public`），
+> 因此 `main` 在服务端挡不住直推，只能靠 `guard-main` 报警 + 人工纪律；升级 Pro 或转 public 后可换成真正的 required checks。
+
+日常流程：
+
+```bash
+git switch pending
+# ... 改动、提交 ...
+git push origin pending     # CI：analyze + test + build
+# 绿了以后在 GitHub 开 PR：pending → main，再合并
+git switch main && git pull --ff-only
+```
+
 ## 文档
 
 - 设计文档：`../学习复习App-技术设计文档.md`（末尾「附录 A：M1a 落地记录」记录本轮落地差异）
