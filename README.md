@@ -90,6 +90,18 @@ flutter run                          # 需要已连接的设备/模拟器（本�
 Gradle 仓库已按本机环境配置为「阿里云/腾讯镜像 → storage.googleapis.com/download.flutter.io」，
 请勿改回官方源（`dl.google.com` 在本机不可达）。
 
+## 发版（release）
+
+```bash
+bash tool/init_release_keystore.sh     # 只跑一次：生成仓库外的 keystore + android/key.properties
+export PUB_HOSTED_URL=https://pub.flutter-io.cn
+flutter build apk --release            # 产物 build/app/outputs/flutter-apk/app-release.apk
+```
+
+签名材料都在仓库外（`../.secrets/paper_space/`）；`android/key.properties`、`*.jks` 已 gitignore，
+缺少它们时自动回退 debug 签名，保证 clone 下来即可 `flutter run`。
+发布清单与「已验证 / 未验证」见 `docs/V1-发布说明.md`。
+
 ## 文档
 
 - 设计文档：`../学习复习App-技术设计文档.md`（末尾「附录 A：M1a 落地记录」记录本轮落地差异）

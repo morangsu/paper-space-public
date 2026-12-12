@@ -49,3 +49,8 @@ app.*.map.json
 
 # 实机验收截图（本地证据，不入库）
 .shots/
+
+# 签名材料（只在本机；keystore 本体在仓库外的 .secrets/）
+android/key.properties
+*.jks
+*.keystore

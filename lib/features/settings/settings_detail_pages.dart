@@ -507,7 +507,7 @@ class AboutPage extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 20),
-              _line(context, '版本', '1.0.0 (M1c)'),
+              _line(context, '版本', '1.0.0'),
               _line(context, '包名', 'io.github.morangsu.paperspace'),
               _line(context, '调度引擎', 'dart-fsrs 2.0.1（FSRS-6，纯 Dart）'),
               _line(context, '数据', '本地 SQLite（Drift），不上传'),

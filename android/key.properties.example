@@ -1,0 +1,5 @@
+# 复制成 android/key.properties 后填自己的值；该文件已在 .gitignore 里。
+storeFile=E:/path/to/paper-space-release.jks
+storePassword=change-me
+keyAlias=paper-space
+keyPassword=change-me
