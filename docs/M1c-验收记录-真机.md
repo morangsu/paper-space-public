@@ -87,3 +87,23 @@
 
 验收结束后已复位到物理 1080×2408 / 480dpi，系统字号 1.0。
 
+## 7 release 包验收（v1.0.0，2026-12-12）
+
+| 项 | 结果 |
+|---|---|
+| 安装 | 先 `adb uninstall`（签名从 debug 换成 release，必须卸载）再 `adb install app-release.apk`，Success |
+| 确认是 release | `dumpsys package` 的 `pkgFlags` = `[HAS_CODE ALLOW_CLEAR_USER_DATA ALLOW_BACKUP]`，不再含 DEBUGGABLE |
+| 冷启动 | `am start -W` TotalTime **1311 ms**，Status ok，引导页正常渲染（.shots/release-smoke/10-vivo-launch.png） |
+| 真实 .apkg 导入 | 用 tool/make_sample_apkg.py 生成的真实 Anki schema 11 包（collection.anki2 + col.models JSON，含正反面 + cloze），推到 /sdcard/Download 后由界面导入：**2 条笔记 / 3 张卡**（cloze 的 2 个空各派生 1 张） |
+| 导出落盘 | 设置 → 数据与隐私 → 导出备份，经系统分享保存到 `下载/分享保存/paper_space-2026-12-12T062100.json`（3594 B）；头部 `format=paper_space.backup`、`format_version=2`、`schema_version=3`，notes/cards/decks 数量与库内一致 |
+| logcat | 无应用侧 FATAL/AndroidRuntime/Exception；只有 SurfaceView 缓冲告警与 Play 商店噪声 |
+
+导入后的备份内容（节选，证明 apkg 字段与 cloze 都被正确解析）：
+
+    note 1 model=basic  fields={"front":"问：水的化学式是什么？","back":"答：H₂O"}
+    note 2 model=cloze  fields={"text":"{{c1::东京}}是日本的首都，最高峰是{{c2::富士山}}。"}
+    card 1 note=1 ord=0 · card 2 note=2 ord=1 · card 3 note=2 ord=2
+
+**本节仍未做**：release 包上的「恢复（合并）」全流程、同步 pull/push 真机、TalkBack / predictive back / 手势条安全区、万级 review_logs 压测。
+
+
