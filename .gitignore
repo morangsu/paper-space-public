@@ -54,3 +54,6 @@ app.*.map.json
 android/key.properties
 *.jks
 *.keystore
+
+# Windows 保留名，误创建时直接忽略（git add -A 会在这里报 fatal）
+/CON
