@@ -58,6 +58,7 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
                   actions: [
                     IconButton(
                       tooltip: AppStrings.historyTitle,
+                      visualDensity: VisualDensity.compact,
                       onPressed: card == null
                           ? null
                           : () => context.push('/card/${card.id}/history'),
@@ -65,11 +66,13 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
                     ),
                     IconButton(
                       tooltip: '移动到科目',
+                      visualDensity: VisualDensity.compact,
                       onPressed: card == null ? null : () => _move(card),
                       icon: const Icon(Icons.drive_file_move_outlined),
                     ),
                     IconButton(
                       tooltip: '编辑',
+                      visualDensity: VisualDensity.compact,
                       onPressed: card == null
                           ? null
                           : () async {
@@ -80,6 +83,7 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
                     ),
                     IconButton(
                       tooltip: '删除',
+                      visualDensity: VisualDensity.compact,
                       onPressed: card == null ? null : () => _delete(card),
                       icon: const Icon(Icons.delete_outline),
                     ),

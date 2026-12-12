@@ -139,7 +139,13 @@ class PageHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: Theme.of(context).textTheme.headlineSmall),
+                // 窄屏 + 多个操作图标时标题别再折成两行；放不下就省略。
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
                 if (subtitle != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
