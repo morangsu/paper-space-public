@@ -338,7 +338,9 @@ class GradeButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(t.radii.md),
             onTap: enabled ? onPressed : null,
             child: Ink(
-              height: 56,
+              // 固定 56 高在系统字号 1.3 倍时会溢出 1px（真机巡检抓到的）。
+              // 改成最小高度 + 内边距，让文字放大时按钮跟着长。
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
               decoration: BoxDecoration(
                 color: color.withValues(alpha: highlighted ? 0.22 : 0.10),
                 borderRadius: BorderRadius.circular(t.radii.md),
@@ -347,22 +349,26 @@ class GradeButton extends StatelessWidget {
                   width: highlighted ? 2 : 1,
                 ),
               ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: color),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    interval,
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: color.withValues(alpha: 0.85),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 40),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: color),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 2),
+                    Text(
+                      interval,
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: color.withValues(alpha: 0.85),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

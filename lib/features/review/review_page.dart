@@ -348,7 +348,11 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                 ),
               ),
               const SizedBox(height: 16),
-              SizedBox(height: 56, child: _buildControls(card, previews, reduceMotion)),
+              // 原来固定 56 高，系统字号 1.3 倍时四档按钮会溢出（真机巡检抓到 5–17px）。
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 56),
+                child: _buildControls(card, previews, reduceMotion),
+              ),
               const SizedBox(height: 12),
               if (_showAnswer)
                 Center(

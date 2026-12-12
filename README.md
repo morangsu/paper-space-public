@@ -96,6 +96,7 @@ Gradle 仓库已按本机环境配置为「阿里云/腾讯镜像 → storage.go
 - 视觉真相源：`../design/prototypes/v1/index.html`（frozen-verified，14/14）
 - FSRS 实测与门禁：`../docs/spike/fsrs6-dart.md`、`../docs/spike/fixtures/`
 - 实现报告：`docs/M1a-实现报告.md`、`docs/M1b-实现报告.md`、`docs/M1c-实现报告.md`
+- 真机验收与基线：`docs/M1c-验收记录-真机.md`（截图在 `.shots/device/`，已 gitignore）
 - 实机验收（AVD）：`docs/M1b-验收记录.md`（截图在 `.shots/`，已 gitignore）
 - 设计文档附录：附录 A（M1a）、附录 B（M1b）、附录 C（/stats + cloze）、附录 D（复习历史）、
   附录 E（choice）、附录 F（标签管理 + 跨科目移动）、附录 G（/onboarding + bury/leech）、
@@ -105,10 +106,12 @@ Gradle 仓库已按本机环境配置为「阿里云/腾讯镜像 → storage.go
 
 1. **AVD 已实跑（2026-12-11）**：复习闭环、卡库、编辑器、会话页、科目/参数、设置、数据页、回收站、
    恢复（SAF 选文件 → 预览 → 执行 → 报告）、浅色/深色均通过；记录见 `docs/M1b-验收记录.md`。
-   仍未验证：平板断点（≥600/≥1024）、动态字体缩放、TalkBack、predictive back、手势条安全区。
+   **真机已跑（2026-12-12，vivo V2445EA / Android 16）**：主流程 5 页 + 故障页/关于的浅色截图、
+   深色 + 1.3 倍字号截图，见 `docs/M1c-验收记录-真机.md` 与 `.shots/device/`。
+   仍未验证：平板断点（≥600/≥1024）、TalkBack、predictive back、手势条安全区。
 2. **已执行 `flutter build apk --debug`（android-x64）并安装运行**；release 包与签名未验证。
-3. **未测真机性能基线**：§7 要求的「DriftIsolate 单次评分事务 P95」「reviewCard 单次耗时」未产出；
-   引擎侧只有 JIT 基准（均值 0.10–0.21µs、P95 148ns），事务侧需真机。
+3. **真机性能基线已产出（2026-12-12，profile）**：评分事务 P95 **14.79 ms**（n=400）、取卡
+   P95 13.53 ms、日配额 P95 2.05 ms、引擎单次 <0.01 ms；复现见 `integration_test/perf_test.dart`。
 4. **API 24–25 启动图标**：自适应图标（XML vector）已就位，低版本回退沿用模板默认 PNG，未栅格化。
 5. **M1c 未验证**：真实 Anki 导出的 cloze apkg 端到端导入（只有合成 collection 测试）；统计在万级
    `review_logs` 下的耗时；跨时区/DST 的连续天数与到期分组；兄弟卡 bury（V1.1）。

@@ -1,0 +1,59 @@
+# M1c 真机验收记录（2026-12-12）
+
+## 0 设备与环境
+
+| 项 | 值 |
+|---|---|
+| 机型 | vivo V2445EA（PD2445，MT6878 天玑 7300） |
+| 系统 | Android 16（API 36） |
+| ABI | arm64-v8a |
+| 屏幕 | 1080×2408，density 480（DPR 3.0），状态栏挖孔 97px |
+| Root | KSU 临时 root；无 /system/bin/su（su_compat=0），走 /data/local/tmp/ksudxy debug su |
+| 包 | debug arm64（视觉巡检）、profile arm64（性能基线） |
+
+## 1 性能基线（profile 模式，flutter drive --profile）
+
+| 场景 | 样本 | P50 | P95 | Max |
+|---|---|---|---|---|
+| quota（日配额查询） | 30 | 0.60–1.29 ms | **2.05 ms** | 3.92 ms |
+| startSession（取卡 + 预留 + 建会话） | 20 | 4.92 ms | **13.53 ms** | 16.66 ms |
+| submitReview（评分事务：卡片 + 日志 + 计数器 + bury） | 400 | 8.63 ms | **14.79 ms** | 22.18 ms |
+| engine.review（纯 FSRS，不进库） | 200 | <0.01 ms | **<0.01 ms** | 0.05 ms |
+
+结论：评分事务 P95 14.79 ms，低于 60 Hz 一帧 16.6 ms；瓶颈在 Drift 事务与后台 isolate 往返，不在 FSRS 计算。
+
+复现命令（integration_test/perf_test.dart）：
+
+    flutter drive --driver=test_driver/integration_test.dart \
+      --target=integration_test/perf_test.dart -d 设备ID --profile
+
+结果同时写到 Android/data/io.github.morangsu.paperspace/files/bench.txt。
+
+## 2 真机发现并修复（4 项）
+
+1. **系统字号被覆盖**：App 用 MediaQuery.copyWith(textScaler: 应用内字号) 覆盖系统倍率，Android 无障碍放大字体对 App 无效（.shots/116-real-font13.png 与默认一模一样）。改为「系统倍率 × App 缩放」钳制 0.85–2.0（app.dart combineTextScale + text_scale_test），修复后 1.3 倍明显放大（.shots/117-font13-fixed.png）。
+2. **四档评分按钮溢出**：SizedBox(height: 56) 固定高，1.3 倍字号下 GradeButton 溢出 5–17px。改为 ConstrainedBox(minHeight: 56) + 内边距，按钮随文字长高。
+3. **统计图例横向溢出**：近 30 天图例 Row 在 1.3 倍下右溢出 19px，改 Wrap。
+4. **同步介质选择器**：SegmentedButton 三段文字在 1.3 倍下换行并把卡片撑坏，改 Wrap + ChoiceChip。
+
+修复后复跑巡检：**14 张截图、0 条 RenderFlex overflow、2 个用例全绿**。
+
+## 3 巡检截图（.shots/device/）
+
+浅色主流程：01 复习正面、02 显示答案（四档 + 预计间隔）、03 评分后下一张、04 卡库、05 统计、06 标签、07 同步、08 故障页、09 关于。
+
+深色 + 1.3 倍字号：10 复习正面、11 显示答案、12 卡库、13 统计、14 同步。
+
+巡检方法：integration_test/ui_tour_test.dart + test_driver/ui_tour_driver.dart（App 内 WidgetTester 驱动、binding.takeScreenshot，图片由 driver 写到宿主 .shots/device）。
+
+## 4 为什么不用 adb 点
+
+这台 vivo 上 adb shell input tap 对第三方 App 完全无效（系统「设置」可正常被点，Flutter 窗口收不到），root 通道（ksudxy debug su）也一样；所以页面驱动与截图走 App 内集成测试，不依赖注入。
+
+## 5 本轮仍未覆盖
+
+- 平板断点（≥600 / ≥1024 dp）：需要 wm size/density 覆盖后重跑巡检，下一轮做。
+- TalkBack 语义、predictive back、手势条安全区。
+- 真实 .apkg 端到端导入、导出后分享面板落盘（都依赖系统文件选择器点击）。
+- 深浅色对比度量化：深色统计卡里「0/20」在 1.3 倍下会折行（不溢出，但观感差），待收拾。
+- 万级 review_logs 的统计耗时。

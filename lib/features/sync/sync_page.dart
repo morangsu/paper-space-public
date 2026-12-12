@@ -277,15 +277,23 @@ class _SyncPageState extends ConsumerState<SyncPage> {
         children: [
           const Text('同步介质', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
           const SizedBox(height: 10),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: mediumSaf, label: Text('同步文件'), icon: Icon(Icons.description_outlined, size: 16)),
-              ButtonSegment(value: mediumFolder, label: Text('文件夹'), icon: Icon(Icons.folder_outlined, size: 16)),
-              ButtonSegment(value: mediumWebDav, label: Text('WebDAV'), icon: Icon(Icons.cloud_outlined, size: 16)),
+          // 不用 SegmentedButton：字号放大到 1.3 倍时三段文字会换行并溢出（真机巡检抓到的）。
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final option in const [
+                (value: mediumSaf, label: '同步文件', icon: Icons.description_outlined),
+                (value: mediumFolder, label: '文件夹', icon: Icons.folder_outlined),
+                (value: mediumWebDav, label: 'WebDAV', icon: Icons.cloud_outlined),
+              ])
+                ChoiceChip(
+                  avatar: Icon(option.icon, size: 16),
+                  label: Text(option.label),
+                  selected: medium == option.value,
+                  onSelected: _busy ? null : (_) => _setMedium(option.value),
+                ),
             ],
-            selected: {medium},
-            showSelectedIcon: false,
-            onSelectionChanged: _busy ? null : (selection) => _setMedium(selection.first),
           ),
           const SizedBox(height: 10),
           if (medium == mediumSaf)

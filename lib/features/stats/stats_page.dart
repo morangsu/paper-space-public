@@ -222,16 +222,16 @@ class _StatsPageState extends ConsumerState<StatsPage> {
             colors: [t.colors.danger, t.colors.warning, t.colors.success, t.colors.accentStrong],
           ),
           const SizedBox(height: 8),
-          Row(
+          // 1.3 倍字号下四段图例 + 右侧说明会横向溢出 19px，改成可换行的 Wrap。
+          Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               _Legend(color: t.colors.danger, label: '重来'),
-              const SizedBox(width: 10),
               _Legend(color: t.colors.warning, label: '困难'),
-              const SizedBox(width: 10),
               _Legend(color: t.colors.success, label: '良好'),
-              const SizedBox(width: 10),
               _Legend(color: t.colors.accentStrong, label: '简单'),
-              const Spacer(),
               Text('30 天前 → 今天', style: TextStyle(fontSize: 11, color: t.colors.hint)),
             ],
           ),
