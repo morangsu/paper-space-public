@@ -6,6 +6,8 @@ abstract final class AppStrings {
   static const appTagline = '把今天的记忆，留到明天';
 
   // 导航
+  static const navOverview = '总览';
+  static const navAi = 'AI';
   static const navReview = '复习';
   static const navLibrary = '卡库';
   static const navEditor = '新建卡片';

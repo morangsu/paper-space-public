@@ -23,7 +23,8 @@ Future<void> main() async {
 
   // 只在 debug 构建写示例数据；正式包保持空库（Q14 决定）。
   if (kDebugMode && settings.seededVersion < SeedService.currentVersion) {
-    final seeded = await SeedService(db).ensureSeeded(seededVersion: settings.seededVersion);
+    final seeded = await SeedService(db)
+        .ensureSeeded(seededVersion: settings.seededVersion);
     if (seeded) {
       settings = settings.copyWith(seededVersion: SeedService.currentVersion);
       await settingsRepo.save(settings);
@@ -32,6 +33,8 @@ Future<void> main() async {
 
   // 首启引导门：没看过引导就先停在 /onboarding（完成时写标记并跳 /review）。
   onboardingRequired = !settings.onboardingDone;
+  // v2 契约 §7.4：启动页可选（默认总览），由路由在首次落地时改写一次。
+  bootStartLocation = settings.startLocation;
 
   runApp(
     ProviderScope(

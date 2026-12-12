@@ -10,6 +10,8 @@ class AppSettings {
     this.currentDeckId,
     this.seededVersion = 0,
     this.onboardingDone = false,
+    this.startPage = 'overview',
+    this.navOrder = const ['settings', 'ai', 'overview', 'review', 'library'],
   });
 
   final AppThemeMode themeMode;
@@ -21,6 +23,21 @@ class AppSettings {
   /// 首启引导是否已看过（附录 G）；只写这一个键，不改 schema。
   final bool onboardingDone;
 
+  /// v2 契约 §7.4：启动页（overview/review/library/ai/settings），默认总览。
+  final String startPage;
+
+  /// v2 契约 §7.3：手机端底部导航顺序（只影响 <640），默认 设置·AI·总览·复习·卡库。
+  final List<String> navOrder;
+
+  /// 启动页对应的路由。
+  String get startLocation => switch (startPage) {
+    'review' => '/review',
+    'library' => '/library',
+    'ai' => '/ai',
+    'settings' => '/settings',
+    _ => '/overview',
+  };
+
   AppSettings copyWith({
     AppThemeMode? themeMode,
     double? fontScale,
@@ -29,13 +46,19 @@ class AppSettings {
     bool clearCurrentDeck = false,
     int? seededVersion,
     bool? onboardingDone,
+    String? startPage,
+    List<String>? navOrder,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     fontScale: fontScale ?? this.fontScale,
     reducedMotion: reducedMotion ?? this.reducedMotion,
-    currentDeckId: clearCurrentDeck ? null : (currentDeckId ?? this.currentDeckId),
+    currentDeckId: clearCurrentDeck
+        ? null
+        : (currentDeckId ?? this.currentDeckId),
     seededVersion: seededVersion ?? this.seededVersion,
     onboardingDone: onboardingDone ?? this.onboardingDone,
+    startPage: startPage ?? this.startPage,
+    navOrder: navOrder ?? this.navOrder,
   );
 }
 
@@ -56,6 +79,8 @@ class DriftSettingsRepository implements SettingsRepository {
   static const _deckKey = 'current_deck_id';
   static const _seedKey = 'seeded_version';
   static const _onboardingKey = 'onboarding_done';
+  static const _startPageKey = 'start_page';
+  static const _navOrderKey = 'nav_order';
 
   @override
   Future<AppSettings> load() async {
@@ -72,6 +97,8 @@ class DriftSettingsRepository implements SettingsRepository {
       currentDeckId: int.tryParse(map[_deckKey] ?? ''),
       seededVersion: int.tryParse(map[_seedKey] ?? '') ?? 0,
       onboardingDone: map[_onboardingKey] == 'true',
+      startPage: _validStartPage(map[_startPageKey]),
+      navOrder: _parseNavOrder(map[_navOrderKey]),
     );
   }
 
@@ -90,12 +117,43 @@ class DriftSettingsRepository implements SettingsRepository {
       }
       await _put(_seedKey, settings.seededVersion.toString());
       await _put(_onboardingKey, settings.onboardingDone ? 'true' : 'false');
+      await _put(_startPageKey, settings.startPage);
+      await _put(_navOrderKey, settings.navOrder.join(','));
     });
   }
 
+  static const _startPages = {
+    'overview',
+    'review',
+    'library',
+    'ai',
+    'settings',
+  };
+
+  /// 未知值一律回落到总览，避免坏配置把 App 卡在空路由。
+  String _validStartPage(String? raw) =>
+      _startPages.contains(raw) ? raw! : 'overview';
+
+  /// 逗号分隔；缺项/重复/未知项交给 [orderedNavDestinations] 补齐。
+  List<String> _parseNavOrder(String? raw) {
+    if (raw == null || raw.trim().isEmpty) {
+      return const ['settings', 'ai', 'overview', 'review', 'library'];
+    }
+    final parts = raw
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    return parts.isEmpty
+        ? const ['settings', 'ai', 'overview', 'review', 'library']
+        : parts;
+  }
+
   Future<void> _put(String key, String value) async {
-    await _db.into(_db.appSettings).insertOnConflictUpdate(
-      AppSettingsCompanion.insert(key: key, value: value),
-    );
+    await _db
+        .into(_db.appSettings)
+        .insertOnConflictUpdate(
+          AppSettingsCompanion.insert(key: key, value: value),
+        );
   }
 }

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../ui_flags.dart';
 import 'tokens.dart';
 
 /// 纸张噪点：一次绘制的静态纹理，跟随主题切换明暗（浅色 multiply 深色 soft-light 效果
@@ -125,7 +126,9 @@ class PageHeader extends StatelessWidget {
       padding: padding,
       child: Row(
         children: [
-          if (showBack)
+          // v2 契约 §7.11：返回按钮默认隐藏（手机/平板走系统返回），
+          // 只有调试开关打开时才渲染。showBack 保留为「这一页允许有返回」的语义。
+          if (showBack && showPageBackButtons)
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: IconButton(

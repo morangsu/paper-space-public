@@ -114,6 +114,10 @@ void main() {
     await seed(db);
     await boot(tester, db);
 
+    await go(tester, '/overview');
+    await shot('00-overview');
+
+    await go(tester, '/review');
     await shot('01-review-front');
     await tester.tap(find.text('显示答案').first);
     await tester.pump(const Duration(milliseconds: 400));
@@ -124,6 +128,9 @@ void main() {
 
     await go(tester, '/library');
     await shot('04-library');
+
+    await go(tester, '/ai');
+    await shot('04b-ai');
 
     await go(tester, '/stats');
     await shot('05-stats');

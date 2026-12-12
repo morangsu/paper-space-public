@@ -1,5 +1,6 @@
 import 'package:go_router/go_router.dart';
 
+import '../features/ai/ai_page.dart';
 import '../features/cards/card_detail_page.dart';
 import '../features/cards/card_history_page.dart';
 import '../features/cards/editor_page.dart';
@@ -11,6 +12,7 @@ import '../core/onboarding_gate.dart';
 import '../features/error/error_page.dart';
 import '../features/import/import_page.dart';
 import '../features/onboarding/onboarding_page.dart';
+import '../features/overview/overview_page.dart';
 import '../features/review/review_page.dart';
 import '../features/review/session_page.dart';
 import '../features/settings/settings_detail_pages.dart';
@@ -25,12 +27,21 @@ import 'app_shell.dart';
 /// 外加 /import、/trash（M1b）、/stats（附录 C）、/card/:id/history（附录 D）、
 /// /tags（附录 F）、/onboarding（附录 G）、/error（附录 H）与 /sync（附录 I）。
 final appRouter = GoRouter(
-  initialLocation: '/review',
+  initialLocation: '/overview',
   // 首启引导门（附录 G）：main 依 app_settings.onboarding_done 设置，完成后置 false。
   redirect: (context, state) {
     if (onboardingRequired && state.matchedLocation != '/onboarding') {
       return '/onboarding';
     }
+    // 启动页偏好：只在首次落地时改写一次，之后清空，避免劫持用户的手动导航。
+    final boot = bootStartLocation;
+    if (boot != null &&
+        state.matchedLocation == '/overview' &&
+        boot != '/overview') {
+      bootStartLocation = null;
+      return boot;
+    }
+    bootStartLocation = null;
     return null;
   },
   routes: [
@@ -38,6 +49,14 @@ final appRouter = GoRouter(
       builder: (context, state, navigationShell) =>
           AppShell(navigationShell: navigationShell),
       branches: [
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/overview',
+              builder: (context, state) => const OverviewPage(),
+            ),
+          ],
+        ),
         StatefulShellBranch(
           routes: [
             GoRoute(
@@ -56,12 +75,7 @@ final appRouter = GoRouter(
         ),
         StatefulShellBranch(
           routes: [
-            GoRoute(
-              path: '/editor',
-              builder: (context, state) => EditorPage(
-                cardId: int.tryParse(state.uri.queryParameters['cardId'] ?? ''),
-              ),
-            ),
+            GoRoute(path: '/ai', builder: (context, state) => const AiPage()),
           ],
         ),
         StatefulShellBranch(
@@ -73,6 +87,14 @@ final appRouter = GoRouter(
           ],
         ),
       ],
+    ),
+    GoRoute(
+      path: '/editor',
+      builder: (context, state) => ShelledPage(
+        child: EditorPage(
+          cardId: int.tryParse(state.uri.queryParameters['cardId'] ?? ''),
+        ),
+      ),
     ),
     GoRoute(
       path: '/decks',
