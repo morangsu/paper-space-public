@@ -52,8 +52,38 @@
 
 ## 5 本轮仍未覆盖
 
-- 平板断点（≥600 / ≥1024 dp）：需要 wm size/density 覆盖后重跑巡检，下一轮做。
+- 内容宽度上限、壳外路由在平板上的呈现（见 §6 的两个设计缺口），待定方案。
 - TalkBack 语义、predictive back、手势条安全区。
 - 真实 .apkg 端到端导入、导出后分享面板落盘（都依赖系统文件选择器点击）。
 - 深浅色对比度量化：深色统计卡里「0/20」在 1.3 倍下会折行（不溢出，但观感差），待收拾。
 - 万级 review_logs 的统计耗时。
+
+## 6 平板断点验收（wm size / wm density 覆盖）
+
+物理屏不变（1080×2408 @480dpi），只用 wm 覆盖逻辑尺寸，跑同一套巡检：
+
+| 断点 | 命令 | 逻辑尺寸 | 命中布局 |
+|---|---|---|---|
+| 手机（对照） | wm size reset; wm density reset | 360×802 dp | 底部 NavigationBar |
+| 中屏 | wm size 1600x2560; wm density 320 | 800×1280 dp | NavigationRail 72dp + 四项标签 |
+| 大屏 | wm size 1600x2560; wm density 240 | 1067×1706 dp | 侧栏 220dp + 内容区 |
+
+截图经 SHOT_DIR 写到 `.shots/tablet-rail/` 与 `.shots/tablet-sidebar/`，不覆盖手机基线 `.shots/device/`（driver 新增 SHOT_DIR 环境变量，默认仍是 device）。
+
+结果：两轮均 `All tests passed`、exit 0、0 条 RenderFlex overflow，各 14 张；浅色与深色 + 1.3 倍字号在两种断点下都不溢出，1067dp 下四档评分按钮均分四列。
+
+暴露的两个设计缺口（**未修**，需要先定方案）：
+
+1. **内容宽度无上限**：1067dp 下卡片与正文横向铺满（1600px 宽，约 60+ 汉字/行），超出舒适阅读宽度。建议正文/表单钳到 720–840dp 居中，列表可保持通栏。
+2. **壳外路由不带壳**：`/stats`、`/tags`、`/sync`、`/error`、`/about` 在 StatefulShellRoute 之外，≥600dp 时既无 rail 也无侧栏，只剩返回箭头。平板上导航被整页吃掉，与手机上「推入详情页」的观感不一致。
+
+复现：
+
+    adb shell wm size 1600x2560 && adb shell wm density 320
+    SHOT_DIR=E:/HarnessWorkspace/harness/paper_space/.shots/tablet-rail \
+      flutter drive --driver=test_driver/ui_tour_driver.dart \
+      --target=integration_test/ui_tour_test.dart -d <设备ID> --use-application-binary=build/app/outputs/flutter-apk/app-debug.apk
+    adb shell wm size reset && adb shell wm density reset
+
+验收结束后已复位到物理 1080×2408 / 480dpi，系统字号 1.0。
+

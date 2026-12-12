@@ -96,11 +96,12 @@ Gradle 仓库已按本机环境配置为「阿里云/腾讯镜像 → storage.go
 - 视觉真相源：`../design/prototypes/v1/index.html`（frozen-verified，14/14）
 - FSRS 实测与门禁：`../docs/spike/fsrs6-dart.md`、`../docs/spike/fixtures/`
 - 实现报告：`docs/M1a-实现报告.md`、`docs/M1b-实现报告.md`、`docs/M1c-实现报告.md`
-- 真机验收与基线：`docs/M1c-验收记录-真机.md`（截图在 `.shots/device/`，已 gitignore）
+- 真机验收与基线：`docs/M1c-验收记录-真机.md`（截图在 `.shots/device/`、平板断点 `.shots/tablet-rail/` 与 `.shots/tablet-sidebar/`，已 gitignore）
 - 实机验收（AVD）：`docs/M1b-验收记录.md`（截图在 `.shots/`，已 gitignore）
 - 设计文档附录：附录 A（M1a）、附录 B（M1b）、附录 C（/stats + cloze）、附录 D（复习历史）、
   附录 E（choice）、附录 F（标签管理 + 跨科目移动）、附录 G（/onboarding + bury/leech）、
-  附录 H（/error 故障页与诊断环）、附录 I（/sync 双向同步 + schema v3）、附录 J（同步介质扩展：文件夹 + WebDAV）
+  附录 H（/error 故障页与诊断环）、附录 I（/sync 双向同步 + schema v3）、附录 J（同步介质扩展：文件夹 + WebDAV）、
+  附录 K（真机验收与性能基线）
 
 ## 已知未验证项（如实标注）
 
@@ -108,7 +109,9 @@ Gradle 仓库已按本机环境配置为「阿里云/腾讯镜像 → storage.go
    恢复（SAF 选文件 → 预览 → 执行 → 报告）、浅色/深色均通过；记录见 `docs/M1b-验收记录.md`。
    **真机已跑（2026-12-12，vivo V2445EA / Android 16）**：主流程 5 页 + 故障页/关于的浅色截图、
    深色 + 1.3 倍字号截图，见 `docs/M1c-验收记录-真机.md` 与 `.shots/device/`。
-   仍未验证：平板断点（≥600/≥1024）、TalkBack、predictive back、手势条安全区。
+   平板断点已验（wm size 覆盖：800dp 命中 rail、1067dp 命中侧栏，各 14 张、0 overflow），
+   见 `docs/M1c-验收记录-真机.md` §6；遗留两个设计缺口（内容宽度无上限、壳外路由不带侧栏）。
+   仍未验证：TalkBack、predictive back、手势条安全区。
 2. **已执行 `flutter build apk --debug`（android-x64）并安装运行**；release 包与签名未验证。
 3. **真机性能基线已产出（2026-12-12，profile）**：评分事务 P95 **14.79 ms**（n=400）、取卡
    P95 13.53 ms、日配额 P95 2.05 ms、引擎单次 <0.01 ms；复现见 `integration_test/perf_test.dart`。
