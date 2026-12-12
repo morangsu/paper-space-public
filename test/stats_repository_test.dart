@@ -139,16 +139,22 @@ void main() {
     await cards.createBasicCard(deckId: deckId, front: 'a', back: 'b');
     final snapshot = await stats.load(deckId: deckId, now: todayDate);
     expect(snapshot.heatDays.length, 35);
-    // 最后一格必须是最新一天（今天），前面的空位在开头补。
-    expect(
-      localDateKey(snapshot.heatDays.last!.localDate),
-      localDateKey(todayDate),
-    );
-    // 首列是周一：索引 7 的格子（第二行第一节）工作日应该等于 DateTime.monday。
-    final firstReal = snapshot.heatDays.firstWhere((d) => d != null)!;
-    final leading = snapshot.heatDays.indexOf(firstReal);
-    expect(leading, lessThan(7));
-    expect(firstReal.localDate.weekday, isNot(DateTime.sunday));
+    // 今天必须在「最后一行 + 今天所在星期」那一格：7 列从周一起，所以列号 = weekday-1。
+    final todayIndex = 28 + (todayDate.weekday - 1);
+    final todayCell = snapshot.heatDays[todayIndex];
+    expect(todayCell != null, isTrue);
+    expect(localDateKey(todayCell!.localDate), localDateKey(todayDate));
+    // 今天之后的格子（未来）必须为 null，不能有数据。
+    for (var i = todayIndex + 1; i < 35; i++) {
+      expect(snapshot.heatDays[i] == null, isTrue, reason: '未来格子 $i 必须是空');
+    }
+    // 每个非空格子的列号必须等于它自己的星期（周一在第 0 列）。
+    for (var i = 0; i < 35; i++) {
+      final cell = snapshot.heatDays[i];
+      if (cell == null) continue;
+      expect(cell.localDate.weekday - 1, i % 7, reason: '格子 $i 列号错位');
+      expect(i <= todayIndex, isTrue, reason: '格子 $i 不该在今天之后还有数据');
+    }
   });
 
   test('各科待复习：按今天到期数排序，软删科目不计', () async {

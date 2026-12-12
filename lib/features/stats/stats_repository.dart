@@ -271,18 +271,14 @@ class DriftStatsRepository implements StatsRepository {
         ),
     ];
 
-    // 热力图固定 7×5：从「29 天前所在周的周一」起铺 35 格，两端补 null。
-    final heatDays = <DayStat?>[];
-    final firstDay = days.first.localDate;
-    final leading = (firstDay.weekday - DateTime.monday) % 7;
-    for (var i = 0; i < leading; i++) {
-      heatDays.add(null);
-    }
-    for (final day in days) {
-      heatDays.add(day);
-    }
-    while (heatDays.length < 35) {
-      heatDays.add(null);
+    // 热力图固定 7 列（周一起）× 5 行 = 35 格。
+    // 今天固定在「最后一行、今天所在星期的那一列」：index = 28 + (weekday - 1)，
+    // 之前的日期按天往前排，落不进网格的（今天在周一时的最早 1 天）与未来格子都是 null。
+    final todayIndex = 28 + (today.weekday - 1);
+    final heatDays = List<DayStat?>.filled(35, null);
+    for (var i = 0; i < days.length; i++) {
+      final index = todayIndex - (days.length - 1 - i);
+      if (index >= 0 && index < 35) heatDays[index] = days[i];
     }
 
     return StatsSnapshot(
