@@ -58,7 +58,9 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
                   actions: [
                     IconButton(
                       tooltip: AppStrings.historyTitle,
-                      onPressed: card == null ? null : () => context.push('/card/${card.id}/history'),
+                      onPressed: card == null
+                          ? null
+                          : () => context.push('/card/${card.id}/history'),
                       icon: const Icon(Icons.history),
                     ),
                     IconButton(
@@ -68,10 +70,12 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
                     ),
                     IconButton(
                       tooltip: '编辑',
-                      onPressed: card == null ? null : () async {
-                        await context.push('/editor?cardId=${card.id}');
-                        _load();
-                      },
+                      onPressed: card == null
+                          ? null
+                          : () async {
+                              await context.push('/editor?cardId=${card.id}');
+                              _load();
+                            },
                       icon: const Icon(Icons.edit_outlined),
                     ),
                     IconButton(
@@ -85,141 +89,220 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
                   child: _loading
                       ? const Center(child: CircularProgressIndicator())
                       : card == null
-                          ? const EmptyState(title: '卡片不存在或已删除')
-                          : ListView(
-                              padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
-                              children: [
-                                PaperCard(
-                                  elevated: true,
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      if (card.modelType == NoteModelType.choice) ...[
-                                        Text('题干', style: TextStyle(fontSize: 12, color: t.colors.hint)),
-                                        const SizedBox(height: 8),
-                                        Text(card.choiceQuestion,
-                                            style: const TextStyle(fontSize: 20, height: 1.6, fontWeight: FontWeight.w600)),
-                                        const SizedBox(height: 14),
-                                        for (var i = 0; i < card.choiceOptions.length; i++)
-                                          Padding(
-                                            padding: const EdgeInsets.symmetric(vertical: 4),
-                                            child: Row(
-                                              crossAxisAlignment: CrossAxisAlignment.start,
-                                              children: [
-                                                Icon(
-                                                  i == card.choiceAnswer
-                                                      ? Icons.check_circle
-                                                      : Icons.radio_button_unchecked,
-                                                  size: 16,
-                                                  color: i == card.choiceAnswer
-                                                      ? t.colors.success
-                                                      : t.colors.hint,
-                                                ),
-                                                const SizedBox(width: 8),
-                                                Expanded(
-                                                  child: Text(
-                                                    '${String.fromCharCode(65 + i)}. ${card.choiceOptions[i]}',
-                                                    style: TextStyle(
-                                                      fontSize: 14,
-                                                      height: 1.6,
-                                                      fontWeight: i == card.choiceAnswer
-                                                          ? FontWeight.w600
-                                                          : FontWeight.normal,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                      ] else ...[
-                                        Text(
-                                            card.modelType == NoteModelType.cloze ? '正面（隐藏当前空）' : '正面',
-                                            style: TextStyle(fontSize: 12, color: t.colors.hint)),
-                                        const SizedBox(height: 8),
-                                        ClozeAwareText(
-                                          card: card,
-                                          showAnswer: false,
-                                          style: const TextStyle(fontSize: 20, height: 1.6, fontWeight: FontWeight.w600),
+                      ? const EmptyState(title: '卡片不存在或已删除')
+                      : ListView(
+                          padding: contentPadding(context, bottom: 32),
+                          children: [
+                            PaperCard(
+                              elevated: true,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (card.modelType ==
+                                      NoteModelType.choice) ...[
+                                    Text(
+                                      '题干',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: t.colors.hint,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      card.choiceQuestion,
+                                      style: const TextStyle(
+                                        fontSize: 20,
+                                        height: 1.6,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 14),
+                                    for (
+                                      var i = 0;
+                                      i < card.choiceOptions.length;
+                                      i++
+                                    )
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 4,
                                         ),
-                                        const SizedBox(height: 20),
-                                        Divider(color: t.colors.border),
-                                        const SizedBox(height: 16),
-                                        Text('背面', style: TextStyle(fontSize: 12, color: t.colors.hint)),
-                                        const SizedBox(height: 8),
-                                        ClozeAwareText(
-                                          card: card,
-                                          showAnswer: true,
-                                          style: TextStyle(fontSize: 16, height: 1.8, color: t.colors.text2),
+                                        child: Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Icon(
+                                              i == card.choiceAnswer
+                                                  ? Icons.check_circle
+                                                  : Icons
+                                                        .radio_button_unchecked,
+                                              size: 16,
+                                              color: i == card.choiceAnswer
+                                                  ? t.colors.success
+                                                  : t.colors.hint,
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                '${String.fromCharCode(65 + i)}. ${card.choiceOptions[i]}',
+                                                style: TextStyle(
+                                                  fontSize: 14,
+                                                  height: 1.6,
+                                                  fontWeight:
+                                                      i == card.choiceAnswer
+                                                      ? FontWeight.w600
+                                                      : FontWeight.normal,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                  ] else ...[
+                                    Text(
+                                      card.modelType == NoteModelType.cloze
+                                          ? '正面（隐藏当前空）'
+                                          : '正面',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: t.colors.hint,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    ClozeAwareText(
+                                      card: card,
+                                      showAnswer: false,
+                                      style: const TextStyle(
+                                        fontSize: 20,
+                                        height: 1.6,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 20),
+                                    Divider(color: t.colors.border),
+                                    const SizedBox(height: 16),
+                                    Text(
+                                      '背面',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: t.colors.hint,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    ClozeAwareText(
+                                      card: card,
+                                      showAnswer: true,
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        height: 1.8,
+                                        color: t.colors.text2,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                            PaperCard(
+                              child: Column(
+                                children: [
+                                  _Row(
+                                    '类型',
+                                    card.modelType == NoteModelType.cloze
+                                        ? '${card.modelType.label} · 第 ${card.ord} 空'
+                                        : card.modelType.label,
+                                  ),
+                                  _Row('状态', card.state.label),
+                                  _Row(
+                                    '到期',
+                                    relativeDayLabel(card.due, DateTime.now()),
+                                  ),
+                                  _Row(
+                                    '稳定度 S',
+                                    card.stability.toStringAsFixed(4),
+                                  ),
+                                  _Row(
+                                    '难度 D',
+                                    card.difficulty.toStringAsFixed(4),
+                                  ),
+                                  _Row('复习次数', '${card.reps}'),
+                                  _Row('遗忘次数', '${card.lapses}'),
+                                  _Row(
+                                    '可提取性',
+                                    '${(card.retrievability * 100).toStringAsFixed(1)}%',
+                                  ),
+                                  _Row(
+                                    '标签',
+                                    card.tags.isEmpty
+                                        ? '—'
+                                        : card.tags.join('、'),
+                                  ),
+                                  _Row('埋藏', card.isBuried ? '已埋到明天' : '—'),
+                                  _Row(
+                                    'leech',
+                                    card.leech
+                                        ? (card.suspended ? '已标记并挂起' : '已标记')
+                                        : '—',
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: OutlinedButton.icon(
+                                          onPressed: () => card.isBuried
+                                              ? _unbury(card)
+                                              : _bury(card),
+                                          icon: const Icon(
+                                            Icons.bedtime_outlined,
+                                            size: 16,
+                                          ),
+                                          label: Text(
+                                            card.isBuried ? '解除埋藏' : '埋到明天',
+                                          ),
+                                        ),
+                                      ),
+                                      if (card.leech) ...[
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: OutlinedButton.icon(
+                                            onPressed: () => _clearLeech(card),
+                                            icon: const Icon(
+                                              Icons.restart_alt,
+                                              size: 16,
+                                            ),
+                                            label: const Text('清除 leech'),
+                                          ),
                                         ),
                                       ],
                                     ],
                                   ),
-                                ),
-                                const SizedBox(height: 16),
-                                PaperCard(
-                                  child: Column(
-                                    children: [
-                                      _Row('类型', card.modelType == NoteModelType.cloze ? '${card.modelType.label} · 第 ${card.ord} 空' : card.modelType.label),
-                                      _Row('状态', card.state.label),
-                                      _Row('到期', relativeDayLabel(card.due, DateTime.now())),
-                                      _Row('稳定度 S', card.stability.toStringAsFixed(4)),
-                                      _Row('难度 D', card.difficulty.toStringAsFixed(4)),
-                                      _Row('复习次数', '${card.reps}'),
-                                      _Row('遗忘次数', '${card.lapses}'),
-                                      _Row('可提取性', '${(card.retrievability * 100).toStringAsFixed(1)}%'),
-                                      _Row('标签', card.tags.isEmpty ? '—' : card.tags.join('、')),
-                                      _Row('埋藏', card.isBuried ? '已埋到明天' : '—'),
-                                      _Row(
-                                        'leech',
-                                        card.leech ? (card.suspended ? '已标记并挂起' : '已标记') : '—',
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Row(
-                                        children: [
-                                          Expanded(
-                                            child: OutlinedButton.icon(
-                                              onPressed: () => card.isBuried
-                                                  ? _unbury(card)
-                                                  : _bury(card),
-                                              icon: const Icon(Icons.bedtime_outlined, size: 16),
-                                              label: Text(card.isBuried ? '解除埋藏' : '埋到明天'),
-                                            ),
-                                          ),
-                                          if (card.leech) ...[
-                                            const SizedBox(width: 8),
-                                            Expanded(
-                                              child: OutlinedButton.icon(
-                                                onPressed: () => _clearLeech(card),
-                                                icon: const Icon(Icons.restart_alt, size: 16),
-                                                label: const Text('清除 leech'),
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(height: 16),
-                                PaperCard(
-                                  child: Row(
-                                    children: [
-                                      Icon(Icons.calculate_outlined, size: 18, color: t.colors.hint),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: Text(
-                                          '下一间隔（按当前 S 与目标记忆率）：${dayIntervalLabel(
-                                            FsrsV6Engine(ref.read(currentDeckProvider)?.config ?? DeckConfig.defaults)
-                                                .intervalFor(card.stability),
-                                          )}',
-                                          style: TextStyle(fontSize: 12, color: t.colors.hint, height: 1.6),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
+                            const SizedBox(height: 16),
+                            PaperCard(
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.calculate_outlined,
+                                    size: 18,
+                                    color: t.colors.hint,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      '下一间隔（按当前 S 与目标记忆率）：${dayIntervalLabel(FsrsV6Engine(ref.read(currentDeckProvider)?.config ?? DeckConfig.defaults).intervalFor(card.stability))}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: t.colors.hint,
+                                        height: 1.6,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                 ),
               ],
             ),
@@ -233,7 +316,8 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
     await ref.read(cardRepositoryProvider).buryNote(noteId: card.noteId);
     ref.read(dataRevisionProvider.notifier).bump();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已埋到明天')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('已埋到明天')));
     await _load();
   }
 
@@ -241,7 +325,8 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
     await ref.read(cardRepositoryProvider).unburyNote(noteId: card.noteId);
     ref.read(dataRevisionProvider.notifier).bump();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已解除埋藏')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('已解除埋藏')));
     await _load();
   }
 
@@ -249,7 +334,8 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
     await ref.read(cardRepositoryProvider).clearLeech(card.id);
     ref.read(dataRevisionProvider.notifier).bump();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已取消挂起并清除 leech')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('已取消挂起并清除 leech')));
     await _load();
   }
 
@@ -269,7 +355,10 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
           children: [
             const Padding(
               padding: EdgeInsets.all(16),
-              child: Text('移动到科目', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              child: Text(
+                '移动到科目',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
             ),
             for (final deck in others)
               ListTile(
@@ -305,12 +394,18 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(isCloze ? '删除这条填空笔记？' : '删除这张卡片？'),
-        content: Text(isCloze
-            ? '这条笔记派生的所有填空卡片都会进入回收站，复习日志保留。'
-            : '卡片会被软删除，复习日志保留。'),
+        content: Text(
+          isCloze ? '这条笔记派生的所有填空卡片都会进入回收站，复习日志保留。' : '卡片会被软删除，复习日志保留。',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('删除')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('删除'),
+          ),
         ],
       ),
     );
@@ -335,8 +430,19 @@ class _Row extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: [
-          SizedBox(width: 92, child: Text(label, style: TextStyle(fontSize: 12, color: t.colors.hint))),
-          Expanded(child: Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+          SizedBox(
+            width: 92,
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 12, color: t.colors.hint),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ),
         ],
       ),
     );

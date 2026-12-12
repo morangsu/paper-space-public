@@ -68,15 +68,36 @@ class _DeckDetailPageState extends ConsumerState<DeckDetailPage> {
                 ),
                 Expanded(
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                    padding: contentPadding(context, bottom: 32),
                     children: [
                       PaperCard(
                         child: Row(
                           children: [
-                            Expanded(child: StatBlock(value: '${_stats?.total ?? 0}', label: '总卡片')),
-                            Expanded(child: StatBlock(value: '${_stats?.due ?? 0}', label: '今天到期', color: t.colors.accentStrong)),
-                            Expanded(child: StatBlock(value: '${_stats?.newCards ?? 0}', label: '新卡')),
-                            Expanded(child: StatBlock(value: '${_stats?.learning ?? 0}', label: '学习中')),
+                            Expanded(
+                              child: StatBlock(
+                                value: '${_stats?.total ?? 0}',
+                                label: '总卡片',
+                              ),
+                            ),
+                            Expanded(
+                              child: StatBlock(
+                                value: '${_stats?.due ?? 0}',
+                                label: '今天到期',
+                                color: t.colors.accentStrong,
+                              ),
+                            ),
+                            Expanded(
+                              child: StatBlock(
+                                value: '${_stats?.newCards ?? 0}',
+                                label: '新卡',
+                              ),
+                            ),
+                            Expanded(
+                              child: StatBlock(
+                                value: '${_stats?.learning ?? 0}',
+                                label: '学习中',
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -85,14 +106,26 @@ class _DeckDetailPageState extends ConsumerState<DeckDetailPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text('学习参数', style: Theme.of(context).textTheme.titleMedium),
+                            Text(
+                              '学习参数',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
                             const SizedBox(height: 12),
-                            _kv('目标记忆率', '${(deck.config.desiredRetention * 100).round()}%'),
+                            _kv(
+                              '目标记忆率',
+                              '${(deck.config.desiredRetention * 100).round()}%',
+                            ),
                             _kv('每日新卡上限', '${deck.config.newPerDay}'),
                             _kv('每日复习上限', '${deck.config.reviewPerDay}'),
                             _kv('单次会话上限', '${deck.config.sessionCap}'),
-                            _kv('学习步骤', '${deck.config.learningStepsMin.join(' / ')} 分钟'),
-                            _kv('重学步骤', '${deck.config.relearnStepsMin.join(' / ')} 分钟'),
+                            _kv(
+                              '学习步骤',
+                              '${deck.config.learningStepsMin.join(' / ')} 分钟',
+                            ),
+                            _kv(
+                              '重学步骤',
+                              '${deck.config.relearnStepsMin.join(' / ')} 分钟',
+                            ),
                             _kv('FSRS 版本', deck.config.fsrsVersion),
                           ],
                         ),
@@ -103,7 +136,10 @@ class _DeckDetailPageState extends ConsumerState<DeckDetailPage> {
                           Expanded(
                             child: OutlinedButton.icon(
                               onPressed: () => context.push('/import'),
-                              icon: const Icon(Icons.file_download_outlined, size: 18),
+                              icon: const Icon(
+                                Icons.file_download_outlined,
+                                size: 18,
+                              ),
                               label: const Text(AppStrings.importAction),
                             ),
                           ),
@@ -111,11 +147,16 @@ class _DeckDetailPageState extends ConsumerState<DeckDetailPage> {
                           Expanded(
                             child: FilledButton.icon(
                               onPressed: () async {
-                                await ref.read(settingsProvider.notifier).selectDeck(deck.id);
+                                await ref
+                                    .read(settingsProvider.notifier)
+                                    .selectDeck(deck.id);
                                 if (!context.mounted) return;
                                 context.go('/review');
                               },
-                              icon: const Icon(Icons.play_arrow_outlined, size: 18),
+                              icon: const Icon(
+                                Icons.play_arrow_outlined,
+                                size: 18,
+                              ),
                               label: const Text('开始复习'),
                             ),
                           ),
@@ -138,8 +179,19 @@ class _DeckDetailPageState extends ConsumerState<DeckDetailPage> {
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
-          SizedBox(width: 108, child: Text(label, style: TextStyle(fontSize: 12, color: t.colors.hint))),
-          Expanded(child: Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+          SizedBox(
+            width: 108,
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 12, color: t.colors.hint),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ),
         ],
       ),
     );

@@ -20,7 +20,8 @@ class AppearancePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider).valueOrNull ?? const AppSettings();
+    final settings =
+        ref.watch(settingsProvider).valueOrNull ?? const AppSettings();
     final controller = ref.read(settingsProvider.notifier);
     return _SettingsScaffold(
       title: AppStrings.appearance,
@@ -29,7 +30,10 @@ class AppearancePage extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('主题', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const Text(
+                '主题',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
               const SizedBox(height: 8),
               RadioGroup<AppThemeMode>(
                 groupValue: settings.themeMode,
@@ -66,7 +70,8 @@ class A11yPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsProvider).valueOrNull ?? const AppSettings();
+    final settings =
+        ref.watch(settingsProvider).valueOrNull ?? const AppSettings();
     final controller = ref.read(settingsProvider.notifier);
     final t = PaperTheme.of(context);
     return _SettingsScaffold(
@@ -82,13 +87,29 @@ class A11yPage extends ConsumerWidget {
                 title: const Text(AppStrings.reducedMotion),
                 subtitle: const Text('关闭复习卡切换的过渡动画'),
                 value: settings.reducedMotion,
-                onChanged: (value) => controller.mutate((s) => s.copyWith(reducedMotion: value)),
+                onChanged: (value) =>
+                    controller.mutate((s) => s.copyWith(reducedMotion: value)),
               ),
               const Divider(),
               Row(
                 children: [
-                  const Expanded(child: Text(AppStrings.fontScale, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-                  Text('${(settings.fontScale * 100).round()}%', style: TextStyle(fontSize: 13, color: t.colors.accentStrong, fontWeight: FontWeight.w700)),
+                  const Expanded(
+                    child: Text(
+                      AppStrings.fontScale,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${(settings.fontScale * 100).round()}%',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: t.colors.accentStrong,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ],
               ),
               Slider(
@@ -96,11 +117,16 @@ class A11yPage extends ConsumerWidget {
                 min: 0.85,
                 max: 1.5,
                 divisions: 13,
-                onChanged: (value) => controller.mutate((s) => s.copyWith(fontScale: value)),
+                onChanged: (value) =>
+                    controller.mutate((s) => s.copyWith(fontScale: value)),
               ),
               Text(
                 'TalkBack 会朗读卡片正反面与四档按钮；触控区不小于 48dp，对比度按 WCAG AA 校验。',
-                style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.6,
+                  color: t.colors.hint,
+                ),
               ),
             ],
           ),
@@ -130,9 +156,21 @@ class SchedulerPage extends ConsumerWidget {
               ),
               const SizedBox(height: 12),
               if (deck != null) ...[
-                _kv(context, '目标记忆率', '${(deck.config.desiredRetention * 100).round()}%'),
-                _kv(context, '学习步骤', '${deck.config.learningStepsMin.join(' / ')} 分钟'),
-                _kv(context, '重学步骤', '${deck.config.relearnStepsMin.join(' / ')} 分钟'),
+                _kv(
+                  context,
+                  '目标记忆率',
+                  '${(deck.config.desiredRetention * 100).round()}%',
+                ),
+                _kv(
+                  context,
+                  '学习步骤',
+                  '${deck.config.learningStepsMin.join(' / ')} 分钟',
+                ),
+                _kv(
+                  context,
+                  '重学步骤',
+                  '${deck.config.relearnStepsMin.join(' / ')} 分钟',
+                ),
                 _kv(context, '每日新卡', '${deck.config.newPerDay}'),
                 _kv(context, '每日复习', '${deck.config.reviewPerDay}'),
                 _kv(context, '单次会话', '${deck.config.sessionCap} 张'),
@@ -155,8 +193,19 @@ class SchedulerPage extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
-          SizedBox(width: 108, child: Text(label, style: TextStyle(fontSize: 12, color: t.colors.hint))),
-          Expanded(child: Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+          SizedBox(
+            width: 108,
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 12, color: t.colors.hint),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ),
         ],
       ),
     );
@@ -192,7 +241,8 @@ class _DataPageState extends ConsumerState<DataPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('导出失败：$e')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('导出失败：$e')));
     }
   }
 
@@ -211,7 +261,9 @@ class _DataPageState extends ConsumerState<DataPage> {
       }
       final text = await File(path).readAsString();
       final decoded = jsonDecode(text);
-      if (decoded is! Map<String, dynamic>) throw const FormatException('备份文件不是 JSON 对象');
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('备份文件不是 JSON 对象');
+      }
       final service = ref.read(restoreServiceProvider);
       final preview = await service.preview(decoded);
       if (!mounted) return;
@@ -242,7 +294,8 @@ class _DataPageState extends ConsumerState<DataPage> {
       if (!mounted) return;
       setState(() => _busy = false);
       ref.read(restoreGateProvider.notifier).set(false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('恢复失败：$e')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('恢复失败：$e')));
     }
   }
 
@@ -251,7 +304,8 @@ class _DataPageState extends ConsumerState<DataPage> {
     await ref.read(decksProvider.notifier).refresh();
     ref.read(dataRevisionProvider.notifier).bump();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('已清除 $removed 条示例笔记')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('已清除 $removed 条示例笔记')));
   }
 
   @override
@@ -264,11 +318,18 @@ class _DataPageState extends ConsumerState<DataPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('导出', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const Text(
+                '导出',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
               const SizedBox(height: 6),
               Text(
                 '把科目、笔记、卡片、复习日志与设置导出为一份 JSON。不包含任何授权状态（V1 无云端授权）。',
-                style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.6,
+                  color: t.colors.hint,
+                ),
               ),
               const SizedBox(height: 12),
               FilledButton.icon(
@@ -292,12 +353,19 @@ class _DataPageState extends ConsumerState<DataPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('恢复', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const Text(
+                '恢复',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
               const SizedBox(height: 6),
               Text(
                 '合并式恢复：同名科目合并、冲突内容按去重键跳过、复习日志与计数器随包恢复；'
                 '恢复前会先归还本地未完成会话的名额。兼容 M1a 导出的 v1 文件。',
-                style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.6,
+                  color: t.colors.hint,
+                ),
               ),
               const SizedBox(height: 12),
               FilledButton.icon(
@@ -313,11 +381,18 @@ class _DataPageState extends ConsumerState<DataPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('统计', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const Text(
+                '统计',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
               const SizedBox(height: 6),
               Text(
                 '复习量、正确率、连续天数与未来 7 天到期，可按科目或全部科目查看。',
-                style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.6,
+                  color: t.colors.hint,
+                ),
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
@@ -333,11 +408,18 @@ class _DataPageState extends ConsumerState<DataPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('回收站', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const Text(
+                '回收站',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
               const SizedBox(height: 6),
               Text(
                 '软删除的科目与卡片会先进入回收站，可恢复或彻底删除（默认保留复习日志）。',
-                style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.6,
+                  color: t.colors.hint,
+                ),
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
@@ -353,11 +435,18 @@ class _DataPageState extends ConsumerState<DataPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('示例数据', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const Text(
+                '示例数据',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
               const SizedBox(height: 6),
               Text(
                 '调试构建首次启动会写入两个示例科目；正式包保持空库。',
-                style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.6,
+                  color: t.colors.hint,
+                ),
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
@@ -395,14 +484,24 @@ class AboutPage extends StatelessWidget {
                       color: t.colors.accent,
                       borderRadius: BorderRadius.circular(14),
                     ),
-                    child: Icon(Icons.auto_stories, color: t.colors.onAccent, size: 24),
+                    child: Icon(
+                      Icons.auto_stories,
+                      color: t.colors.onAccent,
+                      size: 24,
+                    ),
                   ),
                   const SizedBox(width: 14),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(AppStrings.appName, style: Theme.of(context).textTheme.titleLarge),
-                      Text(AppStrings.appTagline, style: TextStyle(fontSize: 12, color: t.colors.hint)),
+                      Text(
+                        AppStrings.appName,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      Text(
+                        AppStrings.appTagline,
+                        style: TextStyle(fontSize: 12, color: t.colors.hint),
+                      ),
                     ],
                   ),
                 ],
@@ -415,7 +514,11 @@ class AboutPage extends StatelessWidget {
               const SizedBox(height: 12),
               Text(
                 '图标素材来自 MIT 许可的 heroicons；界面令牌来自 design/prototypes/v1。',
-                style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.6,
+                  color: t.colors.hint,
+                ),
               ),
             ],
           ),
@@ -425,11 +528,18 @@ class AboutPage extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('入门引导', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const Text(
+                '入门引导',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
               const SizedBox(height: 6),
               Text(
                 '重新走一遍首启引导（不会修改数据，也不会重置“已看过”。）',
-                style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.6,
+                  color: t.colors.hint,
+                ),
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
@@ -446,18 +556,29 @@ class AboutPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('故障页（调试）', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                const Text(
+                  '故障页（调试）',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
                 const SizedBox(height: 6),
                 Text(
                   '只在 debug 构建出现，用于预览 /error 的版式与诊断信息。',
-                  style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.6,
+                    color: t.colors.hint,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   onPressed: () {
                     final message = Uri.encodeComponent('磁盘空间不足');
-                    final detail = Uri.encodeComponent('保存失败，草稿已保留。请清理出至少 50 MB 后重试。');
-                    context.push('/error?message=$message&detail=$detail&retry=/review');
+                    final detail = Uri.encodeComponent(
+                      '保存失败，草稿已保留。请清理出至少 50 MB 后重试。',
+                    );
+                    context.push(
+                      '/error?message=$message&detail=$detail&retry=/review',
+                    );
                   },
                   icon: const Icon(Icons.bug_report_outlined, size: 18),
                   label: const Text('预览故障页'),
@@ -476,8 +597,19 @@ class AboutPage extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
-          SizedBox(width: 88, child: Text(label, style: TextStyle(fontSize: 12, color: t.colors.hint))),
-          Expanded(child: Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+          SizedBox(
+            width: 88,
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 12, color: t.colors.hint),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+          ),
         ],
       ),
     );
@@ -503,7 +635,7 @@ class _SettingsScaffold extends StatelessWidget {
                 PageHeader(title: title, showBack: true),
                 Expanded(
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                    padding: contentPadding(context, bottom: 32),
                     children: children,
                   ),
                 ),
@@ -540,28 +672,54 @@ class _RestorePreviewDialog extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               _row('科目', '新建 ${preview.decksNew} · 合并 ${preview.decksMerged}'),
-              _row('笔记', '写入 ${preview.notesAccepted} · 跳过重复 ${preview.notesSkippedDuplicate}'),
+              _row(
+                '笔记',
+                '写入 ${preview.notesAccepted} · 跳过重复 ${preview.notesSkippedDuplicate}',
+              ),
               _row('卡片', '${preview.cardsAccepted}'),
-              _row('复习日志', '${preview.logsAccepted}（孤儿归档 ${preview.logsOrphaned}）'),
-              _row('计数器', '合并 ${preview.countersMerged} · 新增 ${preview.countersInserted}'),
+              _row(
+                '复习日志',
+                '${preview.logsAccepted}（孤儿归档 ${preview.logsOrphaned}）',
+              ),
+              _row(
+                '计数器',
+                '合并 ${preview.countersMerged} · 新增 ${preview.countersInserted}',
+              ),
               const SizedBox(height: 12),
               for (final warning in preview.warnings)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 4),
-                  child: Text('· $warning', style: TextStyle(fontSize: 11, height: 1.5, color: t.colors.hint)),
+                  child: Text(
+                    '· $warning',
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 1.5,
+                      color: t.colors.hint,
+                    ),
+                  ),
                 ),
               const SizedBox(height: 8),
               Text(
                 '恢复期间禁止开始复习；同日计数器按 max 合并，预留列归零。',
-                style: TextStyle(fontSize: 11, height: 1.5, color: t.colors.warning),
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.5,
+                  color: t.colors.warning,
+                ),
               ),
             ],
           ),
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('开始恢复')),
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('开始恢复'),
+        ),
       ],
     );
   }
@@ -572,7 +730,13 @@ class _RestorePreviewDialog extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(width: 72, child: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
+          SizedBox(
+            width: 72,
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ),
           Expanded(child: Text(value, style: const TextStyle(fontSize: 12))),
         ],
       ),
@@ -600,19 +764,33 @@ class _RestoreReportDialog extends StatelessWidget {
               for (final line in report.lines)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 4),
-                  child: Text('· $line', style: TextStyle(fontSize: 12, height: 1.5, color: t.colors.text2)),
+                  child: Text(
+                    '· $line',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.5,
+                      color: t.colors.text2,
+                    ),
+                  ),
                 ),
               const SizedBox(height: 8),
               Text(
                 '若恢复了多个同名科目，请到「科目管理」确认当前科目。',
-                style: TextStyle(fontSize: 11, height: 1.5, color: t.colors.hint),
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.5,
+                  color: t.colors.hint,
+                ),
               ),
             ],
           ),
         ),
       ),
       actions: [
-        FilledButton(onPressed: () => Navigator.pop(context), child: const Text('知道了')),
+        FilledButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('知道了'),
+        ),
       ],
     );
   }

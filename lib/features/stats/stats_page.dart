@@ -66,32 +66,34 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                         return const Center(child: CircularProgressIndicator());
                       }
                       final data = snapshot.data!;
-                      return ListView(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
-                        children: [
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: PaperPill(
-                              label: data.label,
-                              icon: Icons.filter_alt_outlined,
-                              selected: true,
-                              trailingArrow: true,
-                              onTap: _pickScope,
+                      return ContentWidth(
+                        child: ListView(
+                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                          children: [
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: PaperPill(
+                                label: data.label,
+                                icon: Icons.filter_alt_outlined,
+                                selected: true,
+                                trailingArrow: true,
+                                onTap: _pickScope,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 16),
-                          _todayCard(t, data),
-                          const SizedBox(height: 12),
-                          _streakCard(t, data),
-                          const SizedBox(height: 16),
-                          _volumeCard(t, data),
-                          const SizedBox(height: 12),
-                          _retentionCard(t, data),
-                          const SizedBox(height: 12),
-                          _dueCard(t, data),
-                          const SizedBox(height: 12),
-                          _stateCard(t, data),
-                        ],
+                            const SizedBox(height: 16),
+                            _todayCard(t, data),
+                            const SizedBox(height: 12),
+                            _streakCard(t, data),
+                            const SizedBox(height: 16),
+                            _volumeCard(t, data),
+                            const SizedBox(height: 12),
+                            _retentionCard(t, data),
+                            const SizedBox(height: 12),
+                            _dueCard(t, data),
+                            const SizedBox(height: 12),
+                            _stateCard(t, data),
+                          ],
+                        ),
                       );
                     },
                   ),
@@ -114,19 +116,26 @@ class _StatsPageState extends ConsumerState<StatsPage> {
           children: [
             const Padding(
               padding: EdgeInsets.all(16),
-              child: Text('统计范围', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              child: Text(
+                '统计范围',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
             ),
             ListTile(
               dense: true,
               title: const Text(AppStrings.statsAllDecks),
-              trailing: _deckId == null ? const Icon(Icons.check, size: 18) : null,
+              trailing: _deckId == null
+                  ? const Icon(Icons.check, size: 18)
+                  : null,
               onTap: () => Navigator.pop(context, -1),
             ),
             for (final deck in decks)
               ListTile(
                 dense: true,
                 title: Text(deck.name),
-                trailing: _deckId == deck.id ? const Icon(Icons.check, size: 18) : null,
+                trailing: _deckId == deck.id
+                    ? const Icon(Icons.check, size: 18)
+                    : null,
                 onTap: () => Navigator.pop(context, deck.id),
               ),
             const SizedBox(height: 8),
@@ -142,7 +151,9 @@ class _StatsPageState extends ConsumerState<StatsPage> {
   void _reload() {
     final now = DateTime.now();
     setState(() {
-      _future = ref.read(statsRepositoryProvider).load(deckId: _deckId, now: now);
+      _future = ref
+          .read(statsRepositoryProvider)
+          .load(deckId: _deckId, now: now);
     });
   }
 
@@ -154,7 +165,10 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(AppStrings.statsToday, style: TextStyle(fontSize: 12, color: t.colors.hint)),
+          Text(
+            AppStrings.statsToday,
+            style: TextStyle(fontSize: 12, color: t.colors.hint),
+          ),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -191,7 +205,11 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       child: Row(
         children: [
           Expanded(
-            child: StatBlock(value: '${data.streak} 天', label: AppStrings.statsStreak, color: t.colors.warning),
+            child: StatBlock(
+              value: '${data.streak} 天',
+              label: AppStrings.statsStreak,
+              color: t.colors.warning,
+            ),
           ),
           Container(width: 1, height: 34, color: t.colors.border),
           Expanded(
@@ -215,11 +233,19 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('近 30 天复习量', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+          Text(
+            '近 30 天复习量',
+            style: TextStyle(fontSize: 12, color: t.colors.hint),
+          ),
           const SizedBox(height: 12),
           _StackedBars(
             days: data.days,
-            colors: [t.colors.danger, t.colors.warning, t.colors.success, t.colors.accentStrong],
+            colors: [
+              t.colors.danger,
+              t.colors.warning,
+              t.colors.success,
+              t.colors.accentStrong,
+            ],
           ),
           const SizedBox(height: 8),
           // 1.3 倍字号下四段图例 + 右侧说明会横向溢出 19px，改成可换行的 Wrap。
@@ -232,7 +258,10 @@ class _StatsPageState extends ConsumerState<StatsPage> {
               _Legend(color: t.colors.warning, label: '困难'),
               _Legend(color: t.colors.success, label: '良好'),
               _Legend(color: t.colors.accentStrong, label: '简单'),
-              Text('30 天前 → 今天', style: TextStyle(fontSize: 11, color: t.colors.hint)),
+              Text(
+                '30 天前 → 今天',
+                style: TextStyle(fontSize: 11, color: t.colors.hint),
+              ),
             ],
           ),
         ],
@@ -247,16 +276,26 @@ class _StatsPageState extends ConsumerState<StatsPage> {
         children: [
           Row(
             children: [
-              Text('近 30 天正确率趋势', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+              Text(
+                '近 30 天正确率趋势',
+                style: TextStyle(fontSize: 12, color: t.colors.hint),
+              ),
               const Spacer(),
-              Text('基线 90%', style: TextStyle(fontSize: 11, color: t.colors.hint)),
+              Text(
+                '基线 90%',
+                style: TextStyle(fontSize: 11, color: t.colors.hint),
+              ),
             ],
           ),
           const SizedBox(height: 10),
           SizedBox(
             height: 88,
             child: CustomPaint(
-              painter: _RetentionPainter(days: data.days, line: t.colors.accent, baseline: t.colors.border),
+              painter: _RetentionPainter(
+                days: data.days,
+                line: t.colors.accent,
+                baseline: t.colors.border,
+              ),
               size: Size.infinite,
             ),
           ),
@@ -266,12 +305,18 @@ class _StatsPageState extends ConsumerState<StatsPage> {
   }
 
   Widget _dueCard(PaperTheme t, StatsSnapshot data) {
-    final maxCount = data.dueNext7.fold(1, (value, day) => math.max(value, day.count));
+    final maxCount = data.dueNext7.fold(
+      1,
+      (value, day) => math.max(value, day.count),
+    );
     return PaperCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('未来 7 天到期', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+          Text(
+            '未来 7 天到期',
+            style: TextStyle(fontSize: 12, color: t.colors.hint),
+          ),
           const SizedBox(height: 12),
           SizedBox(
             // 列内容 = 计数 14 + 间距 4 + 柱 64 + 间距 6 + 标签 14，留 26 余量避免字体度量差异溢出。
@@ -286,18 +331,34 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
-                          Text('${data.dueNext7[i].count}', style: TextStyle(fontSize: 10, color: t.colors.hint)),
+                          Text(
+                            '${data.dueNext7[i].count}',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: t.colors.hint,
+                            ),
+                          ),
                           const SizedBox(height: 4),
                           Container(
-                            height: math.max(2, 64 * data.dueNext7[i].count / maxCount),
+                            height: math.max(
+                              2,
+                              64 * data.dueNext7[i].count / maxCount,
+                            ),
                             decoration: BoxDecoration(
-                              color: i == 0 ? t.colors.accent : t.colors.accentSoft,
+                              color: i == 0
+                                  ? t.colors.accent
+                                  : t.colors.accentSoft,
                               borderRadius: BorderRadius.circular(3),
                             ),
                           ),
                           const SizedBox(height: 6),
-                          Text(i == 0 ? '今天' : (i == 1 ? '明天' : '+$i'),
-                              style: TextStyle(fontSize: 10, color: t.colors.hint)),
+                          Text(
+                            i == 0 ? '今天' : (i == 1 ? '明天' : '+$i'),
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: t.colors.hint,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -319,21 +380,50 @@ class _StatsPageState extends ConsumerState<StatsPage> {
           const SizedBox(height: 12),
           Row(
             children: [
-              Expanded(child: StatBlock(value: '${data.total}', label: '总卡片')),
-              Expanded(child: StatBlock(value: '${data.newCards}', label: '新卡', color: t.colors.accentStrong)),
-              Expanded(child: StatBlock(value: '${data.learning}', label: '学习中', color: t.colors.warning)),
-              Expanded(child: StatBlock(value: '${data.reviewCards}', label: '复习', color: t.colors.success)),
-              Expanded(child: StatBlock(value: '${data.relearning}', label: '重学', color: t.colors.danger)),
+              Expanded(
+                child: StatBlock(value: '${data.total}', label: '总卡片'),
+              ),
+              Expanded(
+                child: StatBlock(
+                  value: '${data.newCards}',
+                  label: '新卡',
+                  color: t.colors.accentStrong,
+                ),
+              ),
+              Expanded(
+                child: StatBlock(
+                  value: '${data.learning}',
+                  label: '学习中',
+                  color: t.colors.warning,
+                ),
+              ),
+              Expanded(
+                child: StatBlock(
+                  value: '${data.reviewCards}',
+                  label: '复习',
+                  color: t.colors.success,
+                ),
+              ),
+              Expanded(
+                child: StatBlock(
+                  value: '${data.relearning}',
+                  label: '重学',
+                  color: t.colors.danger,
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 6),
-          Text('按 ${data.label} 统计；回收站与挂起的卡片不计入。',
-              style: TextStyle(fontSize: 11, color: t.colors.hint)),
+          Text(
+            '按 ${data.label} 统计；回收站与挂起的卡片不计入。',
+            style: TextStyle(fontSize: 11, color: t.colors.hint),
+          ),
         ],
       ),
     );
   }
 }
+
 class _Legend extends StatelessWidget {
   const _Legend({required this.color, required this.label});
 
@@ -349,7 +439,10 @@ class _Legend extends StatelessWidget {
         Container(
           width: 8,
           height: 8,
-          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(2),
+          ),
         ),
         const SizedBox(width: 4),
         Text(label, style: TextStyle(fontSize: 11, color: t.colors.hint)),
@@ -383,10 +476,14 @@ class _StackedBars extends StatelessWidget {
                     for (var grade = 0; grade < 4; grade++)
                       if (_count(day, grade) > 0)
                         Container(
-                          height: math.max(1.5, 96 * _count(day, grade) / maxTotal),
+                          height: math.max(
+                            1.5,
+                            96 * _count(day, grade) / maxTotal,
+                          ),
                           color: colors[grade],
                         ),
-                    if (day.total == 0) Container(height: 2, color: t.colors.border),
+                    if (day.total == 0)
+                      Container(height: 2, color: t.colors.border),
                   ],
                 ),
               ),
@@ -405,7 +502,11 @@ class _StackedBars extends StatelessWidget {
 }
 
 class _RetentionPainter extends CustomPainter {
-  _RetentionPainter({required this.days, required this.line, required this.baseline});
+  _RetentionPainter({
+    required this.days,
+    required this.line,
+    required this.baseline,
+  });
 
   final List<DayStat> days;
   final Color line;
@@ -454,7 +555,11 @@ class _RetentionPainter extends CustomPainter {
     for (var i = 0; i < days.length; i++) {
       final day = days[i];
       if (day.total == 0) continue;
-      canvas.drawCircle(Offset(i * step, yFor(1 - day.again / day.total)), 1.8, dot);
+      canvas.drawCircle(
+        Offset(i * step, yFor(1 - day.again / day.total)),
+        1.8,
+        dot,
+      );
     }
   }
 

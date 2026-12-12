@@ -46,12 +46,17 @@ class _CardHistoryPageState extends ConsumerState<CardHistoryPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                PageHeader(title: AppStrings.historyTitle, subtitle: '这张卡的全部评分记录', showBack: true),
+                PageHeader(
+                  title: AppStrings.historyTitle,
+                  subtitle: '这张卡的全部评分记录',
+                  showBack: true,
+                ),
                 Expanded(
                   child: FutureBuilder<CardHistory?>(
                     future: _future,
                     builder: (context, snapshot) {
-                      if (!snapshot.hasData && snapshot.connectionState != ConnectionState.done) {
+                      if (!snapshot.hasData &&
+                          snapshot.connectionState != ConnectionState.done) {
                         return const Center(child: CircularProgressIndicator());
                       }
                       final history = snapshot.data;
@@ -59,7 +64,7 @@ class _CardHistoryPageState extends ConsumerState<CardHistoryPage> {
                         return const EmptyState(title: '卡片不存在或已删除');
                       }
                       return ListView(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                        padding: contentPadding(context, bottom: 32),
                         children: [
                           _summary(t, history),
                           const SizedBox(height: 16),
@@ -70,7 +75,13 @@ class _CardHistoryPageState extends ConsumerState<CardHistoryPage> {
                               hint: '回到复习页评一次分，这里就会出现记录。',
                             )
                           else ...[
-                            Text('时间线（最近在前）', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+                            Text(
+                              '时间线（最近在前）',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: t.colors.hint,
+                              ),
+                            ),
                             const SizedBox(height: 10),
                             for (final entry in history.entries) ...[
                               _HistoryTile(entry: entry),
@@ -81,7 +92,10 @@ class _CardHistoryPageState extends ConsumerState<CardHistoryPage> {
                                 padding: const EdgeInsets.only(top: 4),
                                 child: Text(
                                   '只显示最近 ${history.entries.length} 条，共 ${history.total} 条。',
-                                  style: TextStyle(fontSize: 11, color: t.colors.hint),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: t.colors.hint,
+                                  ),
                                 ),
                               ),
                           ],
@@ -100,7 +114,9 @@ class _CardHistoryPageState extends ConsumerState<CardHistoryPage> {
 
   Widget _summary(PaperTheme t, CardHistory history) {
     final card = history.card;
-    final last = history.entries.isEmpty ? null : history.entries.first.reviewedAt;
+    final last = history.entries.isEmpty
+        ? null
+        : history.entries.first.reviewedAt;
     final rate = history.lapseRate;
     return PaperCard(
       child: Column(
@@ -110,12 +126,18 @@ class _CardHistoryPageState extends ConsumerState<CardHistoryPage> {
             card.front,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 15, height: 1.5, fontWeight: FontWeight.w600),
+            style: const TextStyle(
+              fontSize: 15,
+              height: 1.5,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           const SizedBox(height: 12),
           Row(
             children: [
-              Expanded(child: StatBlock(value: '${history.total}', label: '复习次数')),
+              Expanded(
+                child: StatBlock(value: '${history.total}', label: '复习次数'),
+              ),
               Expanded(
                 child: StatBlock(
                   value: rate == null ? '—' : '${(rate * 100).round()}%',
@@ -125,14 +147,18 @@ class _CardHistoryPageState extends ConsumerState<CardHistoryPage> {
               ),
               Expanded(
                 child: StatBlock(
-                  value: card.stability <= 0 ? '—' : card.stability.toStringAsFixed(2),
+                  value: card.stability <= 0
+                      ? '—'
+                      : card.stability.toStringAsFixed(2),
                   label: '当前 S',
                   color: t.colors.accentStrong,
                 ),
               ),
               Expanded(
                 child: StatBlock(
-                  value: card.difficulty <= 0 ? '—' : card.difficulty.toStringAsFixed(2),
+                  value: card.difficulty <= 0
+                      ? '—'
+                      : card.difficulty.toStringAsFixed(2),
                   label: '当前 D',
                 ),
               ),
@@ -182,7 +208,10 @@ class _HistoryTile extends StatelessWidget {
 
   /// 今天/昨天只显示时刻，更早显示「月-日 时:分 · N 天前」，避免「今天 12-12」这种重复。
   String get _timeLabel {
-    final diff = localCalendarDaysBetween(entry.reviewedAt, DateTime.now()).round();
+    final diff = localCalendarDaysBetween(
+      entry.reviewedAt,
+      DateTime.now(),
+    ).round();
     final time = DateFormat('HH:mm').format(entry.reviewedAt.toLocal());
     if (diff == 0) return '今天 $time';
     if (diff == -1) return '昨天 $time';
@@ -219,7 +248,11 @@ class _HistoryTile extends StatelessWidget {
                   children: [
                     Text(
                       entry.grade.label,
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: color,
+                      ),
                     ),
                     const SizedBox(width: 8),
                     Text(
@@ -229,7 +262,10 @@ class _HistoryTile extends StatelessWidget {
                     const Spacer(),
                     Text(
                       _intervalLabel,
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ],
                 ),

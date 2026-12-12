@@ -59,7 +59,8 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
     final steps = _parseSteps(_steps.text);
     final relearn = _parseSteps(_relearn.text);
     if (steps == null || relearn == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('步骤必须是正整数分钟，用逗号分隔')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('步骤必须是正整数分钟，用逗号分隔')));
       return;
     }
     final config = _config!.copyWith(
@@ -71,7 +72,8 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
     );
     await ref.read(decksProvider.notifier).updateConfig(widget.deckId, config);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已保存')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('已保存')));
     context.pop();
   }
 
@@ -79,7 +81,9 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
   Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
     final config = _config;
-    if (config == null) return const Scaffold(body: EmptyState(title: '配置加载失败'));
+    if (config == null) {
+      return const Scaffold(body: EmptyState(title: '配置加载失败'));
+    }
     return Scaffold(
       body: Stack(
         children: [
@@ -91,30 +95,61 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
                 PageHeader(title: '学习参数', subtitle: '只影响这一个科目', showBack: true),
                 Expanded(
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                    padding: contentPadding(context, bottom: 32),
                     children: [
                       PaperCard(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            _label('目标记忆率', '${(config.desiredRetention * 100).round()}%', t),
+                            _label(
+                              '目标记忆率',
+                              '${(config.desiredRetention * 100).round()}%',
+                              t,
+                            ),
                             Slider(
                               value: config.desiredRetention,
                               min: 0.70,
                               max: 0.98,
                               divisions: 28,
-                              label: '${(config.desiredRetention * 100).round()}%',
-                              onChanged: (value) => setState(() => _config = config.copyWith(desiredRetention: value)),
+                              label:
+                                  '${(config.desiredRetention * 100).round()}%',
+                              onChanged: (value) => setState(
+                                () => _config = config.copyWith(
+                                  desiredRetention: value,
+                                ),
+                              ),
                             ),
                             const Divider(),
-                            _stepper('每日新卡上限', config.newPerDay, 0, 200, t, (value) {
-                              setState(() => _config = config.copyWith(newPerDay: value));
+                            _stepper('每日新卡上限', config.newPerDay, 0, 200, t, (
+                              value,
+                            ) {
+                              setState(
+                                () =>
+                                    _config = config.copyWith(newPerDay: value),
+                              );
                             }),
-                            _stepper('每日复习上限', config.reviewPerDay, 20, 2000, t, (value) {
-                              setState(() => _config = config.copyWith(reviewPerDay: value));
-                            }),
-                            _stepper('单次会话上限', config.sessionCap, 5, 100, t, (value) {
-                              setState(() => _config = config.copyWith(sessionCap: value));
+                            _stepper(
+                              '每日复习上限',
+                              config.reviewPerDay,
+                              20,
+                              2000,
+                              t,
+                              (value) {
+                                setState(
+                                  () => _config = config.copyWith(
+                                    reviewPerDay: value,
+                                  ),
+                                );
+                              },
+                            ),
+                            _stepper('单次会话上限', config.sessionCap, 5, 100, t, (
+                              value,
+                            ) {
+                              setState(
+                                () => _config = config.copyWith(
+                                  sessionCap: value,
+                                ),
+                              );
                             }),
                           ],
                         ),
@@ -124,17 +159,33 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text('学习步骤（分钟，逗号分隔）', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+                            Text(
+                              '学习步骤（分钟，逗号分隔）',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: t.colors.hint,
+                              ),
+                            ),
                             const SizedBox(height: 8),
                             TextField(controller: _steps),
                             const SizedBox(height: 16),
-                            Text('重学步骤（分钟）', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+                            Text(
+                              '重学步骤（分钟）',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: t.colors.hint,
+                              ),
+                            ),
                             const SizedBox(height: 8),
                             TextField(controller: _relearn),
                             const SizedBox(height: 12),
                             Text(
                               'FSRS 版本固定为 6；步骤内每次评分都会更新 S/D，同一天 Hard 不降低 S。',
-                              style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+                              style: TextStyle(
+                                fontSize: 11,
+                                height: 1.6,
+                                color: t.colors.hint,
+                              ),
                             ),
                           ],
                         ),
@@ -144,41 +195,86 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text('埋藏与 leech（V1.1）', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+                            Text(
+                              '埋藏与 leech（V1.1）',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: t.colors.hint,
+                              ),
+                            ),
                             const SizedBox(height: 8),
                             SwitchListTile(
                               contentPadding: EdgeInsets.zero,
                               value: _autoBury,
-                              onChanged: (value) => setState(() => _autoBury = value),
-                              title: const Text('评分后自动埋藏兄弟卡', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                              onChanged: (value) =>
+                                  setState(() => _autoBury = value),
+                              title: const Text(
+                                '评分后自动埋藏兄弟卡',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                               subtitle: Text(
                                 '同一条笔记的其它卡埋到明天 0 点（次日自动解除）。',
-                                style: TextStyle(fontSize: 11, color: t.colors.hint),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: t.colors.hint,
+                                ),
                               ),
                             ),
                             const Divider(),
                             Row(
                               children: [
-                                Expanded(child: Text('leech 阈值（0 = 关闭）', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                                Expanded(
+                                  child: Text(
+                                    'leech 阈值（0 = 关闭）',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
                                 IconButton(
                                   onPressed: _leechThreshold > 0
-                                      ? () => setState(() => _leechThreshold = _leechThreshold - 1)
+                                      ? () => setState(
+                                          () => _leechThreshold =
+                                              _leechThreshold - 1,
+                                        )
                                       : null,
-                                  icon: const Icon(Icons.remove_circle_outline, size: 20),
+                                  icon: const Icon(
+                                    Icons.remove_circle_outline,
+                                    size: 20,
+                                  ),
                                 ),
-                                Text('$_leechThreshold',
-                                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: t.colors.accentStrong)),
+                                Text(
+                                  '$_leechThreshold',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: t.colors.accentStrong,
+                                  ),
+                                ),
                                 IconButton(
                                   onPressed: _leechThreshold < 100
-                                      ? () => setState(() => _leechThreshold = _leechThreshold + 1)
+                                      ? () => setState(
+                                          () => _leechThreshold =
+                                              _leechThreshold + 1,
+                                        )
                                       : null,
-                                  icon: const Icon(Icons.add_circle_outline, size: 20),
+                                  icon: const Icon(
+                                    Icons.add_circle_outline,
+                                    size: 20,
+                                  ),
                                 ),
                               ],
                             ),
                             Text(
                               '累计遗忘（lapses）达到阈值即永久标记 leech。',
-                              style: TextStyle(fontSize: 11, color: t.colors.hint),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: t.colors.hint,
+                              ),
                             ),
                             const SizedBox(height: 8),
                             RadioGroup<LeechAction>(
@@ -193,7 +289,11 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
                                     RadioListTile<LeechAction>(
                                       dense: true,
                                       contentPadding: EdgeInsets.zero,
-                                      title: Text(action == LeechAction.suspend ? '达到阈值后挂起卡片' : '只打标记，不挂起'),
+                                      title: Text(
+                                        action == LeechAction.suspend
+                                            ? '达到阈值后挂起卡片'
+                                            : '只打标记，不挂起',
+                                      ),
                                       value: action,
                                     ),
                                 ],
@@ -217,19 +317,60 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
 
   Widget _label(String label, String value, PaperTheme t) => Row(
     children: [
-      Expanded(child: Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-      Text(value, style: TextStyle(fontSize: 13, color: t.colors.accentStrong, fontWeight: FontWeight.w600)),
+      Expanded(
+        child: Text(
+          label,
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        ),
+      ),
+      Text(
+        value,
+        style: TextStyle(
+          fontSize: 13,
+          color: t.colors.accentStrong,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
     ],
   );
 
-  Widget _stepper(String label, int value, int min, int max, PaperTheme t, void Function(int) onChanged) => Padding(
+  Widget _stepper(
+    String label,
+    int value,
+    int min,
+    int max,
+    PaperTheme t,
+    void Function(int) onChanged,
+  ) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 6),
     child: Row(
       children: [
-        Expanded(child: Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-        IconButton(onPressed: value > min ? () => onChanged(value - (label.contains('新卡') ? 5 : 10)) : null, icon: const Icon(Icons.remove_circle_outline, size: 20)),
-        Text('$value', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: t.colors.accentStrong)),
-        IconButton(onPressed: value < max ? () => onChanged(value + (label.contains('新卡') ? 5 : 10)) : null, icon: const Icon(Icons.add_circle_outline, size: 20)),
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+        ),
+        IconButton(
+          onPressed: value > min
+              ? () => onChanged(value - (label.contains('新卡') ? 5 : 10))
+              : null,
+          icon: const Icon(Icons.remove_circle_outline, size: 20),
+        ),
+        Text(
+          '$value',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: t.colors.accentStrong,
+          ),
+        ),
+        IconButton(
+          onPressed: value < max
+              ? () => onChanged(value + (label.contains('新卡') ? 5 : 10))
+              : null,
+          icon: const Icon(Icons.add_circle_outline, size: 20),
+        ),
       ],
     ),
   );

@@ -110,7 +110,8 @@ Gradle 仓库已按本机环境配置为「阿里云/腾讯镜像 → storage.go
    **真机已跑（2026-12-12，vivo V2445EA / Android 16）**：主流程 5 页 + 故障页/关于的浅色截图、
    深色 + 1.3 倍字号截图，见 `docs/M1c-验收记录-真机.md` 与 `.shots/device/`。
    平板断点已验（wm size 覆盖：800dp 命中 rail、1067dp 命中侧栏，各 14 张、0 overflow），
-   见 `docs/M1c-验收记录-真机.md` §6；遗留两个设计缺口（内容宽度无上限、壳外路由不带侧栏）。
+   见 `docs/M1c-验收记录-真机.md` §6；内容宽度上限已补（840dp 居中，设计文档附录 L），
+   遗留一个设计缺口：壳外路由（/stats、/tags、/sync、/error、/about）在宽屏不带 rail/侧栏。
    仍未验证：TalkBack、predictive back、手势条安全区。
 2. **已执行 `flutter build apk --debug`（android-x64）并安装运行**；release 包与签名未验证。
 3. **真机性能基线已产出（2026-12-12，profile）**：评分事务 P95 **14.79 ms**（n=400）、取卡

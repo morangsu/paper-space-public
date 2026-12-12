@@ -102,7 +102,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                 ),
                 Expanded(
                   child: ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                    padding: contentPadding(context, bottom: 32),
                     children: [
                       if (_report != null)
                         _ReportCard(report: _report!)
@@ -120,20 +120,35 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                             children: [
                               Text(
                                 '支持 Anki 导出包（.apkg，兼容 anki2/anki21/anki21b 与新旧库结构）与 UTF-8 CSV。',
-                                style: TextStyle(fontSize: 12, height: 1.7, color: t.colors.hint),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.7,
+                                  color: t.colors.hint,
+                                ),
                               ),
                               const SizedBox(height: 8),
                               Text(
                                 '· 映射「两字段正反面卡」与 Anki 填空卡；多字段/含媒体的条目会跳过并逐条报告\n'
                                 '· 不导入媒体文件与复习历史\n'
                                 '· 同科目内重复内容会按去重键跳过（填空卡按展开后的答案文本比对）',
-                                style: TextStyle(fontSize: 12, height: 1.7, color: t.colors.hint),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.7,
+                                  color: t.colors.hint,
+                                ),
                               ),
                               const SizedBox(height: 20),
                               FilledButton.icon(
                                 onPressed: _busy ? null : _pick,
-                                icon: const Icon(Icons.file_open_outlined, size: 18),
-                                label: Text(_busy ? AppStrings.importParsing : AppStrings.importPickFile),
+                                icon: const Icon(
+                                  Icons.file_open_outlined,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  _busy
+                                      ? AppStrings.importParsing
+                                      : AppStrings.importPickFile,
+                                ),
                               ),
                             ],
                           ),
@@ -145,10 +160,20 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                             color: t.colors.danger.withValues(alpha: 0.06),
                             child: Row(
                               children: [
-                                Icon(Icons.error_outline, color: t.colors.danger, size: 18),
+                                Icon(
+                                  Icons.error_outline,
+                                  color: t.colors.danger,
+                                  size: 18,
+                                ),
                                 const SizedBox(width: 10),
                                 Expanded(
-                                  child: Text(_error!, style: TextStyle(fontSize: 12, color: t.colors.danger)),
+                                  child: Text(
+                                    _error!,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: t.colors.danger,
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),
@@ -189,20 +214,48 @@ class _PreviewCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(preview.fileName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              Text(
+                preview.fileName,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               const SizedBox(height: 4),
-              Text('格式 ${preview.format} · 共解析 ${preview.total} 条', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+              Text(
+                '格式 ${preview.format} · 共解析 ${preview.total} 条',
+                style: TextStyle(fontSize: 12, color: t.colors.hint),
+              ),
               const SizedBox(height: 16),
               Row(
                 children: [
-                  Expanded(child: StatBlock(value: '${preview.accepted.length}', label: AppStrings.importSuccess, color: t.colors.success)),
-                  Expanded(child: StatBlock(value: '${preview.skipped.length}', label: AppStrings.importSkipped, color: t.colors.warning)),
+                  Expanded(
+                    child: StatBlock(
+                      value: '${preview.accepted.length}',
+                      label: AppStrings.importSuccess,
+                      color: t.colors.success,
+                    ),
+                  ),
+                  Expanded(
+                    child: StatBlock(
+                      value: '${preview.skipped.length}',
+                      label: AppStrings.importSkipped,
+                      color: t.colors.warning,
+                    ),
+                  ),
                 ],
               ),
               if (preview.warnings.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 for (final warning in preview.warnings)
-                  Text('· $warning', style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint)),
+                  Text(
+                    '· $warning',
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 1.6,
+                      color: t.colors.hint,
+                    ),
+                  ),
               ],
             ],
           ),
@@ -213,15 +266,28 @@ class _PreviewCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('跳过明细（最多显示 30 条）', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.colors.text2)),
+                Text(
+                  '跳过明细（最多显示 30 条）',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: t.colors.text2,
+                  ),
+                ),
                 const SizedBox(height: 8),
                 for (final skip in preview.skipped.take(30))
                   Padding(
                     padding: const EdgeInsets.only(bottom: 4),
-                    child: Text('#${skip.index} · ${skip.label}', style: TextStyle(fontSize: 11, color: t.colors.hint)),
+                    child: Text(
+                      '#${skip.index} · ${skip.label}',
+                      style: TextStyle(fontSize: 11, color: t.colors.hint),
+                    ),
                   ),
                 if (preview.skipped.length > 30)
-                  Text('…另有 ${preview.skipped.length - 30} 条', style: TextStyle(fontSize: 11, color: t.colors.hint)),
+                  Text(
+                    '…另有 ${preview.skipped.length - 30} 条',
+                    style: TextStyle(fontSize: 11, color: t.colors.hint),
+                  ),
               ],
             ),
           ),
@@ -232,7 +298,14 @@ class _PreviewCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('预览（前 5 条）', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.colors.text2)),
+                Text(
+                  '预览（前 5 条）',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: t.colors.text2,
+                  ),
+                ),
                 const SizedBox(height: 8),
                 for (final row in preview.accepted.take(5))
                   Padding(
@@ -240,8 +313,26 @@ class _PreviewCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(row.front, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, height: 1.5)),
-                        Text(row.back, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: t.colors.text3, height: 1.5)),
+                        Text(
+                          row.front,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            height: 1.5,
+                          ),
+                        ),
+                        Text(
+                          row.back,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: t.colors.text3,
+                            height: 1.5,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -252,12 +343,21 @@ class _PreviewCard extends StatelessWidget {
         const SizedBox(height: 20),
         Row(
           children: [
-            Expanded(child: OutlinedButton(onPressed: busy ? null : onCancel, child: const Text(AppStrings.cancel))),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: busy ? null : onCancel,
+                child: const Text(AppStrings.cancel),
+              ),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: FilledButton(
                 onPressed: busy || preview.accepted.isEmpty ? null : onConfirm,
-                child: Text(busy ? '写入中…' : '${AppStrings.importConfirm}（${preview.accepted.length}）'),
+                child: Text(
+                  busy
+                      ? '写入中…'
+                      : '${AppStrings.importConfirm}（${preview.accepted.length}）',
+                ),
               ),
             ),
           ],
@@ -284,22 +384,54 @@ class _ReportCard extends ConsumerWidget {
             children: [
               Row(
                 children: [
-                  Icon(Icons.check_circle_outline, color: t.colors.success, size: 20),
+                  Icon(
+                    Icons.check_circle_outline,
+                    color: t.colors.success,
+                    size: 20,
+                  ),
                   const SizedBox(width: 8),
-                  Text(AppStrings.importReport, style: Theme.of(context).textTheme.titleMedium),
+                  Text(
+                    AppStrings.importReport,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
               Row(
                 children: [
-                  Expanded(child: StatBlock(value: '${report.inserted}', label: AppStrings.importSuccess, color: t.colors.success)),
-                  Expanded(child: StatBlock(value: '${report.skipped}', label: AppStrings.importSkipped, color: t.colors.warning)),
-                  Expanded(child: StatBlock(value: '${report.failed}', label: AppStrings.importFailed, color: t.colors.danger)),
+                  Expanded(
+                    child: StatBlock(
+                      value: '${report.inserted}',
+                      label: AppStrings.importSuccess,
+                      color: t.colors.success,
+                    ),
+                  ),
+                  Expanded(
+                    child: StatBlock(
+                      value: '${report.skipped}',
+                      label: AppStrings.importSkipped,
+                      color: t.colors.warning,
+                    ),
+                  ),
+                  Expanded(
+                    child: StatBlock(
+                      value: '${report.failed}',
+                      label: AppStrings.importFailed,
+                      color: t.colors.danger,
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
               for (final detail in report.details)
-                Text('· $detail', style: TextStyle(fontSize: 11, height: 1.7, color: t.colors.hint)),
+                Text(
+                  '· $detail',
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.7,
+                    color: t.colors.hint,
+                  ),
+                ),
             ],
           ),
         ),

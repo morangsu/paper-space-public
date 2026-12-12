@@ -50,7 +50,10 @@ class _TagsPageState extends ConsumerState<TagsPage> {
   Future<void> _rename(Deck deck, TagUsage usage) async {
     _renameController
       ..text = usage.tag
-      ..selection = TextSelection(baseOffset: 0, extentOffset: usage.tag.length);
+      ..selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: usage.tag.length,
+      );
     final target = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -61,9 +64,13 @@ class _TagsPageState extends ConsumerState<TagsPage> {
           decoration: const InputDecoration(hintText: '新的标签名'),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text(AppStrings.cancel)),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text(AppStrings.cancel),
+          ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, _renameController.text.trim()),
+            onPressed: () =>
+                Navigator.pop(context, _renameController.text.trim()),
             child: const Text(AppStrings.save),
           ),
         ],
@@ -71,16 +78,16 @@ class _TagsPageState extends ConsumerState<TagsPage> {
     );
     if (target == null) return;
     try {
-      final affected = await ref.read(tagRepositoryProvider).rename(
-        deckId: deck.id,
-        from: usage.tag,
-        to: target,
-      );
+      final affected = await ref
+          .read(tagRepositoryProvider)
+          .rename(deckId: deck.id, from: usage.tag, to: target);
       ref.read(dataRevisionProvider.notifier).bump();
       if (!mounted) return;
       _reload();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(affected == 0 ? '没有变化' : '已更新 $affected 篇笔记的标签')),
+        SnackBar(
+          content: Text(affected == 0 ? '没有变化' : '已更新 $affected 篇笔记的标签'),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
@@ -95,14 +102,22 @@ class _TagsPageState extends ConsumerState<TagsPage> {
         title: Text('删除标签「${usage.tag}」？'),
         content: Text('会从 ${usage.noteCount} 篇笔记中移除该标签，卡片不会被删除。'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text(AppStrings.cancel)),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('删除')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text(AppStrings.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('删除'),
+          ),
         ],
       ),
     );
     if (confirmed != true) return;
     try {
-      final affected = await ref.read(tagRepositoryProvider).remove(deckId: deck.id, tag: usage.tag);
+      final affected = await ref
+          .read(tagRepositoryProvider)
+          .remove(deckId: deck.id, tag: usage.tag);
       ref.read(dataRevisionProvider.notifier).bump();
       if (!mounted) return;
       _reload();
@@ -148,11 +163,14 @@ class _TagsPageState extends ConsumerState<TagsPage> {
                         );
                       }
                       return ListView(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                        padding: contentPadding(context, bottom: 32),
                         children: [
                           Text(
                             '共 ${tags.length} 个标签；计数为「笔记数 / 派生卡片数」。',
-                            style: TextStyle(fontSize: 11, color: t.colors.hint),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: t.colors.hint,
+                            ),
                           ),
                           const SizedBox(height: 10),
                           for (final usage in tags) ...[
@@ -162,16 +180,23 @@ class _TagsPageState extends ConsumerState<TagsPage> {
                                 children: [
                                   Expanded(
                                     child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
                                         Text(
                                           usage.tag,
-                                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                                          style: const TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w600,
+                                          ),
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
                                           '${usage.noteCount} 篇笔记 · ${usage.cardCount} 张卡片',
-                                          style: TextStyle(fontSize: 11, color: t.colors.hint),
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: t.colors.hint,
+                                          ),
                                         ),
                                       ],
                                     ),
@@ -179,12 +204,18 @@ class _TagsPageState extends ConsumerState<TagsPage> {
                                   IconButton(
                                     tooltip: '重命名',
                                     onPressed: () => _rename(deck, usage),
-                                    icon: const Icon(Icons.edit_outlined, size: 18),
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 18,
+                                    ),
                                   ),
                                   IconButton(
                                     tooltip: '删除标签',
                                     onPressed: () => _remove(deck, usage),
-                                    icon: const Icon(Icons.delete_outline, size: 18),
+                                    icon: const Icon(
+                                      Icons.delete_outline,
+                                      size: 18,
+                                    ),
                                   ),
                                 ],
                               ),

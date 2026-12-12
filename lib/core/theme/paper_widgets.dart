@@ -188,7 +188,9 @@ class PaperPill extends StatelessWidget {
             color: selected ? t.colors.accentSoft : t.colors.surface,
             borderRadius: BorderRadius.circular(999),
             border: Border.all(
-              color: selected ? t.colors.accent.withValues(alpha: 0.45) : t.colors.border,
+              color: selected
+                  ? t.colors.accent.withValues(alpha: 0.45)
+                  : t.colors.border,
             ),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
@@ -196,7 +198,11 @@ class PaperPill extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (icon != null) ...[
-                Icon(icon, size: 16, color: selected ? t.colors.accentStrong : t.colors.text3),
+                Icon(
+                  icon,
+                  size: 16,
+                  color: selected ? t.colors.accentStrong : t.colors.text3,
+                ),
                 const SizedBox(width: 6),
               ],
               Text(
@@ -209,7 +215,11 @@ class PaperPill extends StatelessWidget {
               ),
               if (trailingArrow) ...[
                 const SizedBox(width: 4),
-                Icon(Icons.keyboard_arrow_down, size: 16, color: t.colors.text3),
+                Icon(
+                  Icons.keyboard_arrow_down,
+                  size: 16,
+                  color: t.colors.text3,
+                ),
               ],
             ],
           ),
@@ -260,10 +270,15 @@ class EmptyState extends StatelessWidget {
                 child: Text(
                   hint!,
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, height: 1.7, color: t.colors.hint),
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.7,
+                    color: t.colors.hint,
+                  ),
                 ),
               ),
-            if (action != null) Padding(padding: const EdgeInsets.only(top: 20), child: action),
+            if (action != null)
+              Padding(padding: const EdgeInsets.only(top: 20), child: action),
           ],
         ),
       ),
@@ -298,7 +313,11 @@ class SessionProgress extends StatelessWidget {
         const SizedBox(width: 12),
         Text(
           '$done / $total',
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.colors.text3),
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: t.colors.text3,
+          ),
         ),
       ],
     );
@@ -357,7 +376,11 @@ class GradeButton extends StatelessWidget {
                   children: [
                     Text(
                       label,
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: color),
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: color,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
@@ -380,7 +403,12 @@ class GradeButton extends StatelessWidget {
 
 /// 统计数字块（卡库/科目详情页顶部）。
 class StatBlock extends StatelessWidget {
-  const StatBlock({super.key, required this.value, required this.label, this.color});
+  const StatBlock({
+    super.key,
+    required this.value,
+    required this.label,
+    this.color,
+  });
 
   final String value;
   final String label;
@@ -406,4 +434,56 @@ class StatBlock extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 宽屏下的正文宽度上限：可用宽度超过 [maxWidth] 时把左右留白加宽，让正文/表单居中。
+///
+/// 用 [Padding] 收窄而不是 Center + ConstrainedBox：滚动视图要保持有界的高度约束，
+/// Center 会把高度也变成 loose，ListView 视口尺寸就不可控了。手机竖屏完全不受影响。
+const double kContentMaxWidth = 840;
+
+class ContentWidth extends StatelessWidget {
+  const ContentWidth({
+    super.key,
+    required this.child,
+    this.maxWidth = kContentMaxWidth,
+  }) : assert(maxWidth > 0, 'maxWidth 必须为正数');
+
+  final Widget child;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final available = constraints.maxWidth;
+        if (!available.isFinite || available <= maxWidth) {
+          return child;
+        }
+        final side = (available - maxWidth) / 2;
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: side),
+          child: child,
+        );
+      },
+    );
+  }
+}
+
+/// 整屏页面（不经 AppShell）的整页留白：窗口宽过 [kContentMaxWidth] 时两侧对称加宽，
+/// 让正文/表单居中；窄屏保持 [horizontal]。
+///
+/// 嵌在 AppShell 里的页面（设置、编辑器）不要用这个——那里 MediaQuery 拿到的是窗口宽，
+/// 而可用宽度已经扣掉了 rail/侧栏，会算出过窄的正文；那种页面用 [ContentWidth]。
+EdgeInsets contentPadding(
+  BuildContext context, {
+  double horizontal = 20,
+  double top = 0,
+  double bottom = 32,
+}) {
+  final width = MediaQuery.sizeOf(context).width;
+  final side = width > kContentMaxWidth
+      ? (width - kContentMaxWidth) / 2
+      : horizontal;
+  return EdgeInsets.fromLTRB(side, top, side, bottom);
 }

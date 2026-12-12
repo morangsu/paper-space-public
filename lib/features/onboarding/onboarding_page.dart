@@ -9,7 +9,12 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 
 class _Slide {
-  const _Slide({required this.icon, required this.title, required this.body, this.bullets});
+  const _Slide({
+    required this.icon,
+    required this.title,
+    required this.body,
+    this.bullets,
+  });
 
   final IconData icon;
   final String title;
@@ -22,7 +27,11 @@ const _slides = <_Slide>[
     icon: Icons.auto_stories_outlined,
     title: '欢迎使用纸间',
     body: '把今天的记忆留到明天。所有数据都在本机，不联网、不上传。',
-    bullets: ['科目 = 一本册子，复习、统计、参数都按科目生效', '支持正反面、填空、选择题三种卡片', '可从 Anki（.apkg）或 CSV 导入'],
+    bullets: [
+      '科目 = 一本册子，复习、统计、参数都按科目生效',
+      '支持正反面、填空、选择题三种卡片',
+      '可从 Anki（.apkg）或 CSV 导入',
+    ],
   ),
   _Slide(
     icon: Icons.insights_outlined,
@@ -34,7 +43,11 @@ const _slides = <_Slide>[
     icon: Icons.dashboard_customize_outlined,
     title: '三种卡片',
     body: '一条笔记可以派生多张卡；填空卡每个空一张卡，选择题一张卡。',
-    bullets: ['正反面：一个问题一个答案', '填空：{{c1::答案}}，每个编号一张卡', '选择：题干 + 2–6 个选项，选完自动判对错'],
+    bullets: [
+      '正反面：一个问题一个答案',
+      '填空：{{c1::答案}}，每个编号一张卡',
+      '选择：题干 + 2–6 个选项，选完自动判对错',
+    ],
   ),
   _Slide(
     icon: Icons.shield_outlined,
@@ -72,7 +85,9 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
       return;
     }
     setState(() => _finishing = true);
-    await ref.read(settingsProvider.notifier).mutate((s) => s.copyWith(onboardingDone: true));
+    await ref
+        .read(settingsProvider.notifier)
+        .mutate((s) => s.copyWith(onboardingDone: true));
     onboardingRequired = false;
     if (!mounted) return;
     context.go('/review');
@@ -83,7 +98,10 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
       _finish();
       return;
     }
-    _controller.nextPage(duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
+    _controller.nextPage(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
   }
 
   @override
@@ -101,7 +119,9 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
-                    onPressed: _finishing ? null : (widget.replay ? () => context.pop() : _finish),
+                    onPressed: _finishing
+                        ? null
+                        : (widget.replay ? () => context.pop() : _finish),
                     child: Text(widget.replay ? AppStrings.close : '跳过'),
                   ),
                 ),
@@ -110,7 +130,8 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                     controller: _controller,
                     itemCount: _slides.length,
                     onPageChanged: (index) => setState(() => _index = index),
-                    itemBuilder: (context, index) => _slideView(t, _slides[index]),
+                    itemBuilder: (context, index) =>
+                        _slideView(t, _slides[index]),
                   ),
                 ),
                 Row(
@@ -122,7 +143,9 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                         height: 8,
                         margin: const EdgeInsets.symmetric(horizontal: 3),
                         decoration: BoxDecoration(
-                          color: i == _index ? t.colors.accent : t.colors.borderStrong,
+                          color: i == _index
+                              ? t.colors.accent
+                              : t.colors.borderStrong,
                           borderRadius: BorderRadius.circular(4),
                         ),
                       ),
@@ -144,7 +167,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   }
 
   Widget _slideView(PaperTheme t, _Slide slide) => SingleChildScrollView(
-    padding: const EdgeInsets.fromLTRB(28, 8, 28, 16),
+    padding: contentPadding(context, horizontal: 28, top: 8, bottom: 16),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -159,9 +182,19 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
           child: Icon(slide.icon, size: 30, color: t.colors.accentStrong),
         ),
         const SizedBox(height: 24),
-        Text(slide.title, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700, height: 1.3)),
+        Text(
+          slide.title,
+          style: const TextStyle(
+            fontSize: 26,
+            fontWeight: FontWeight.w700,
+            height: 1.3,
+          ),
+        ),
         const SizedBox(height: 12),
-        Text(slide.body, style: TextStyle(fontSize: 15, height: 1.8, color: t.colors.text2)),
+        Text(
+          slide.body,
+          style: TextStyle(fontSize: 15, height: 1.8, color: t.colors.text2),
+        ),
         if (slide.bullets != null) ...[
           const SizedBox(height: 18),
           for (final bullet in slide.bullets!)
@@ -175,11 +208,23 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                     child: Container(
                       width: 5,
                       height: 5,
-                      decoration: BoxDecoration(color: t.colors.accent, shape: BoxShape.circle),
+                      decoration: BoxDecoration(
+                        color: t.colors.accent,
+                        shape: BoxShape.circle,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
-                  Expanded(child: Text(bullet, style: TextStyle(fontSize: 13, height: 1.7, color: t.colors.text2))),
+                  Expanded(
+                    child: Text(
+                      bullet,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.7,
+                        color: t.colors.text2,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),

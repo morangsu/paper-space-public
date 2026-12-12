@@ -92,7 +92,7 @@ class ErrorPage extends StatelessWidget {
                     builder: (context, _) {
                       final records = _store.records;
                       return ListView(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                        padding: contentPadding(context, bottom: 32),
                         children: [
                           _FaultCard(
                             message: text.isEmpty

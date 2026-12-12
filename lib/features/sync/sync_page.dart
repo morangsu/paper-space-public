@@ -58,7 +58,9 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     await repo.ensureDeviceId();
     final settings = await repo.load();
     final provider = await providerFor(settings);
-    final folder = settings.medium == mediumFolder ? (await syncFolderDirectory()).path : null;
+    final folder = settings.medium == mediumFolder
+        ? (await syncFolderDirectory()).path
+        : null;
     if (!mounted) return;
     setState(() {
       _settings = settings;
@@ -92,11 +94,9 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       _toast('账号与应用密码都要填');
       return;
     }
-    await ref.read(syncSettingsRepositoryProvider).saveWebDav(
-          url: url,
-          user: _user.text,
-          password: _password.text,
-        );
+    await ref
+        .read(syncSettingsRepositoryProvider)
+        .saveWebDav(url: url, user: _user.text, password: _password.text);
     await _load();
     _toast('已保存到本机（明文，不上传）');
   }
@@ -144,10 +144,9 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       _pullResult = null;
     });
     try {
-      final result = await ref.read(syncServiceProvider).pullNow(
-            passphrase: _passphrase.text,
-            provider: provider,
-          );
+      final result = await ref
+          .read(syncServiceProvider)
+          .pullNow(passphrase: _passphrase.text, provider: provider);
       ref.read(dataRevisionProvider.notifier).bump();
       if (!mounted) return;
       setState(() => _pullResult = result);
@@ -172,10 +171,9 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       _pushResult = null;
     });
     try {
-      final result = await ref.read(syncServiceProvider).pushNow(
-            passphrase: _passphrase.text,
-            provider: provider,
-          );
+      final result = await ref
+          .read(syncServiceProvider)
+          .pushNow(passphrase: _passphrase.text, provider: provider);
       if (!mounted) return;
       setState(() => _pushResult = result);
       await _load();
@@ -189,7 +187,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -211,27 +210,29 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                   showBack: true,
                 ),
                 Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
-                    children: [
-                      _statusCard(t, settings),
-                      const SizedBox(height: 16),
-                      _mediumCard(t, settings),
-                      const SizedBox(height: 16),
-                      _passphraseCard(t),
-                      const SizedBox(height: 16),
-                      _actionsCard(t),
-                      if (_pullResult != null) ...[
+                  child: ContentWidth(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                      children: [
+                        _statusCard(t, settings),
                         const SizedBox(height: 16),
-                        _pullCard(t, _pullResult!),
-                      ],
-                      if (_pushResult != null) ...[
+                        _mediumCard(t, settings),
                         const SizedBox(height: 16),
-                        _pushCard(t, _pushResult!),
+                        _passphraseCard(t),
+                        const SizedBox(height: 16),
+                        _actionsCard(t),
+                        if (_pullResult != null) ...[
+                          const SizedBox(height: 16),
+                          _pullCard(t, _pullResult!),
+                        ],
+                        if (_pushResult != null) ...[
+                          const SizedBox(height: 16),
+                          _pushCard(t, _pushResult!),
+                        ],
+                        const SizedBox(height: 16),
+                        _rulesCard(t),
                       ],
-                      const SizedBox(height: 16),
-                      _rulesCard(t),
-                    ],
+                    ),
                   ),
                 ),
               ],
@@ -252,7 +253,10 @@ class _SyncPageState extends ConsumerState<SyncPage> {
             children: [
               Icon(Icons.sync_outlined, size: 20, color: t.colors.accentStrong),
               const SizedBox(width: 8),
-              const Text('同步状态', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const Text(
+                '同步状态',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
               const Spacer(),
               Text(
                 settings == null ? '读取中…' : '本机：${settings.deviceName}',
@@ -261,7 +265,11 @@ class _SyncPageState extends ConsumerState<SyncPage> {
             ],
           ),
           const SizedBox(height: 10),
-          _line(t, '上次同步', last == null ? '还没有同步过' : formatStamp(last.toLocal())),
+          _line(
+            t,
+            '上次同步',
+            last == null ? '还没有同步过' : formatStamp(last.toLocal()),
+          ),
           _line(t, '上次对端', settings?.lastPeerName ?? '—'),
           _line(t, '介质', _provider?.label ?? '—'),
         ],
@@ -275,7 +283,10 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('同步介质', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          const Text(
+            '同步介质',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
           const SizedBox(height: 10),
           // 不用 SegmentedButton：字号放大到 1.3 倍时三段文字会换行并溢出（真机巡检抓到的）。
           Wrap(
@@ -283,9 +294,21 @@ class _SyncPageState extends ConsumerState<SyncPage> {
             runSpacing: 8,
             children: [
               for (final option in const [
-                (value: mediumSaf, label: '同步文件', icon: Icons.description_outlined),
-                (value: mediumFolder, label: '文件夹', icon: Icons.folder_outlined),
-                (value: mediumWebDav, label: 'WebDAV', icon: Icons.cloud_outlined),
+                (
+                  value: mediumSaf,
+                  label: '同步文件',
+                  icon: Icons.description_outlined,
+                ),
+                (
+                  value: mediumFolder,
+                  label: '文件夹',
+                  icon: Icons.folder_outlined,
+                ),
+                (
+                  value: mediumWebDav,
+                  label: 'WebDAV',
+                  icon: Icons.cloud_outlined,
+                ),
               ])
                 ChoiceChip(
                   avatar: Icon(option.icon, size: 16),
@@ -325,7 +348,9 @@ class _SyncPageState extends ConsumerState<SyncPage> {
             TextField(
               controller: _url,
               keyboardType: TextInputType.url,
-              decoration: const InputDecoration(hintText: 'https://dav.example.com/dav/'),
+              decoration: const InputDecoration(
+                hintText: 'https://dav.example.com/dav/',
+              ),
             ),
             const SizedBox(height: 8),
             TextField(
@@ -340,8 +365,13 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                 hintText: '应用密码',
                 suffixIcon: IconButton(
                   tooltip: _obscurePassword ? '显示密码' : '隐藏密码',
-                  icon: Icon(_obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                  icon: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
                 ),
               ),
             ),
@@ -371,7 +401,11 @@ class _SyncPageState extends ConsumerState<SyncPage> {
               const SizedBox(height: 6),
               Text(
                 '当前已配置：${settings!.webdavUser} @ ${settings.webdavUrl}（密码 ${settings.maskedWebDavPassword}）',
-                style: TextStyle(fontSize: 11, height: 1.5, color: t.colors.hint),
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.5,
+                  color: t.colors.hint,
+                ),
               ),
             ],
           ],
@@ -385,7 +419,10 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('同步口令', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          const Text(
+            '同步口令',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
           const SizedBox(height: 6),
           Text(
             '两台设备用同一个口令。口令只在内存里，不保存、不上传、不写日志。',
@@ -400,8 +437,13 @@ class _SyncPageState extends ConsumerState<SyncPage> {
               hintText: '至少 6 位',
               suffixIcon: IconButton(
                 tooltip: _obscurePassphrase ? '显示口令' : '隐藏口令',
-                icon: Icon(_obscurePassphrase ? Icons.visibility_outlined : Icons.visibility_off_outlined),
-                onPressed: () => setState(() => _obscurePassphrase = !_obscurePassphrase),
+                icon: Icon(
+                  _obscurePassphrase
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                ),
+                onPressed: () =>
+                    setState(() => _obscurePassphrase = !_obscurePassphrase),
               ),
             ),
           ),
@@ -415,7 +457,10 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('同步动作', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          const Text(
+            '同步动作',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
           const SizedBox(height: 6),
           Text(
             '建议顺序：先合并对端，再保存本机——这样推出去的包里已经包含刚合并的内容。',
@@ -457,21 +502,39 @@ class _SyncPageState extends ConsumerState<SyncPage> {
         children: [
           Row(
             children: [
-              Icon(Icons.check_circle_outline, size: 20, color: t.colors.success),
+              Icon(
+                Icons.check_circle_outline,
+                size: 20,
+                color: t.colors.success,
+              ),
               const SizedBox(width: 8),
-              const Text('合并完成', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const Text(
+                '合并完成',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
               const Spacer(),
-              Text(formatStamp(result.at.toLocal()), style: TextStyle(fontSize: 11, color: t.colors.hint)),
+              Text(
+                formatStamp(result.at.toLocal()),
+                style: TextStyle(fontSize: 11, color: t.colors.hint),
+              ),
             ],
           ),
           const SizedBox(height: 10),
           _line(t, '对端', '${result.peer.deviceName}（${result.peer.summary}）'),
           _line(t, '结果', report.summary),
-          if (result.otherPeers > 0) _line(t, '其他对端', '还有 ${result.otherPeers} 份未合并'),
+          if (result.otherPeers > 0)
+            _line(t, '其他对端', '还有 ${result.otherPeers} 份未合并'),
           for (final warning in result.warnings)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Text('· $warning', style: TextStyle(fontSize: 11, height: 1.5, color: t.colors.hint)),
+              child: Text(
+                '· $warning',
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.5,
+                  color: t.colors.hint,
+                ),
+              ),
             ),
         ],
       ),
@@ -485,9 +548,16 @@ class _SyncPageState extends ConsumerState<SyncPage> {
         children: [
           Row(
             children: [
-              Icon(Icons.check_circle_outline, size: 20, color: t.colors.success),
+              Icon(
+                Icons.check_circle_outline,
+                size: 20,
+                color: t.colors.success,
+              ),
               const SizedBox(width: 8),
-              const Text('已保存本机包', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const Text(
+                '已保存本机包',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
               const Spacer(),
               Text(
                 '${(result.bytes / 1024).toStringAsFixed(1)} KB',
@@ -515,12 +585,22 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('同步规则', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          const Text(
+            '同步规则',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
           const SizedBox(height: 8),
           for (final rule in rules)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
-              child: Text('· $rule', style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint)),
+              child: Text(
+                '· $rule',
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.6,
+                  color: t.colors.hint,
+                ),
+              ),
             ),
         ],
       ),
@@ -533,11 +613,21 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(width: 84, child: Text(label, style: TextStyle(fontSize: 12, color: t.colors.hint))),
+          SizedBox(
+            width: 84,
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 12, color: t.colors.hint),
+            ),
+          ),
           Expanded(
             child: Text(
               value,
-              style: const TextStyle(fontSize: 12, height: 1.5, fontWeight: FontWeight.w600),
+              style: const TextStyle(
+                fontSize: 12,
+                height: 1.5,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],

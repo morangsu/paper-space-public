@@ -62,7 +62,11 @@ class _EditorPageState extends ConsumerState<EditorPage> {
             }
             _options
               ..clear()
-              ..addAll(card.choiceOptions.map((option) => TextEditingController(text: option)));
+              ..addAll(
+                card.choiceOptions.map(
+                  (option) => TextEditingController(text: option),
+                ),
+              );
           }
         }
       }
@@ -113,11 +117,14 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     final text = _cloze.text;
     final start = selection.start;
     final end = selection.end;
-    final wrapped = '${text.substring(0, start)}{{c$next::${text.substring(start, end)}}}${text.substring(end)}';
+    final wrapped =
+        '${text.substring(0, start)}{{c$next::${text.substring(start, end)}}}${text.substring(end)}';
     setState(() {
       _cloze.value = TextEditingValue(
         text: wrapped,
-        selection: TextSelection.collapsed(offset: start + '{{c$next::'.length + (end - start)),
+        selection: TextSelection.collapsed(
+          offset: start + '{{c$next::'.length + (end - start),
+        ),
       );
     });
   }
@@ -125,7 +132,8 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   Future<void> _save() async {
     final deck = ref.read(currentDeckProvider);
     if (deck == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请先创建科目')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请先创建科目')));
       return;
     }
 
@@ -136,7 +144,8 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     if (isChoice) {
       options = _options.map((controller) => controller.text.trim()).toList();
       if (_question.text.trim().isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('题干不能为空')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('题干不能为空')));
         return;
       }
       if (options.length < 2 || options.any((option) => option.isEmpty)) {
@@ -153,12 +162,14 @@ class _EditorPageState extends ConsumerState<EditorPage> {
       try {
         template = ClozeTemplate.parse(_cloze.text);
       } on ClozeParseException catch (e) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
         return;
       }
       if (template.ords.isEmpty) return;
     } else if (_front.text.trim().isEmpty || _back.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('正面和背面都不能为空')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('正面和背面都不能为空')));
       return;
     }
 
@@ -171,7 +182,11 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     final repo = ref.read(cardRepositoryProvider);
     if (!_isEditing) {
       if (isCloze) {
-        await repo.createClozeNote(deckId: deck.id, text: _cloze.text.trim(), tags: tags);
+        await repo.createClozeNote(
+          deckId: deck.id,
+          text: _cloze.text.trim(),
+          tags: tags,
+        );
       } else if (isChoice) {
         await repo.createChoiceNote(
           deckId: deck.id,
@@ -189,7 +204,11 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         );
       }
     } else if (isCloze) {
-      await repo.updateClozeNote(cardId: widget.cardId!, text: _cloze.text.trim(), tags: tags);
+      await repo.updateClozeNote(
+        cardId: widget.cardId!,
+        text: _cloze.text.trim(),
+        tags: tags,
+      );
     } else if (isChoice) {
       await repo.updateChoiceNote(
         cardId: widget.cardId!,
@@ -209,7 +228,8 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     if (!mounted) return;
     setState(() => _saving = false);
     ref.read(dataRevisionProvider.notifier).bump();
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(AppStrings.cardSaved)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text(AppStrings.cardSaved)));
     // /editor 是 shell 的一个 tab（没有可 pop 的栈），保存后统一回卡库，避免停在空表单上。
     if (context.canPop()) {
       context.pop();
@@ -236,76 +256,96 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                 Expanded(
                   child: _loading
                       ? const Center(child: CircularProgressIndicator())
-                      : ListView(
-                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                          children: [
-                            if (!_isEditing) ...[
-                              const _FieldLabel(AppStrings.cardTypeLabel),
-                              SegmentedButton<NoteModelType>(
-                                segments: const [
-                                  ButtonSegment(
-                                    value: NoteModelType.basic,
-                                    label: Text('正反面'),
-                                    icon: Icon(Icons.crop_16_9_outlined, size: 16),
+                      : ContentWidth(
+                          child: ListView(
+                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                            children: [
+                              if (!_isEditing) ...[
+                                const _FieldLabel(AppStrings.cardTypeLabel),
+                                SegmentedButton<NoteModelType>(
+                                  segments: const [
+                                    ButtonSegment(
+                                      value: NoteModelType.basic,
+                                      label: Text('正反面'),
+                                      icon: Icon(
+                                        Icons.crop_16_9_outlined,
+                                        size: 16,
+                                      ),
+                                    ),
+                                    ButtonSegment(
+                                      value: NoteModelType.cloze,
+                                      label: Text('填空'),
+                                      icon: Icon(
+                                        Icons.format_color_text,
+                                        size: 16,
+                                      ),
+                                    ),
+                                    ButtonSegment(
+                                      value: NoteModelType.choice,
+                                      label: Text('选择'),
+                                      icon: Icon(Icons.checklist, size: 16),
+                                    ),
+                                  ],
+                                  selected: {_modelType},
+                                  showSelectedIcon: false,
+                                  onSelectionChanged: (value) =>
+                                      setState(() => _modelType = value.first),
+                                ),
+                                const SizedBox(height: 20),
+                              ],
+                              if (_modelType == NoteModelType.basic)
+                                ..._basicFields()
+                              else if (_modelType == NoteModelType.cloze)
+                                ..._clozeFields(t)
+                              else
+                                ..._choiceFields(t),
+                              const SizedBox(height: 20),
+                              const _FieldLabel('标签（逗号分隔，可选）'),
+                              TextField(
+                                controller: _tags,
+                                decoration: const InputDecoration(
+                                  hintText: '例：语法, 易错',
+                                ),
+                              ),
+                              const SizedBox(height: 24),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton(
+                                      onPressed: _saving
+                                          ? null
+                                          : () => context.pop(),
+                                      child: const Text(AppStrings.cancel),
+                                    ),
                                   ),
-                                  ButtonSegment(
-                                    value: NoteModelType.cloze,
-                                    label: Text('填空'),
-                                    icon: Icon(Icons.format_color_text, size: 16),
-                                  ),
-                                  ButtonSegment(
-                                    value: NoteModelType.choice,
-                                    label: Text('选择'),
-                                    icon: Icon(Icons.checklist, size: 16),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: FilledButton(
+                                      onPressed: _saving ? null : _save,
+                                      child: Text(
+                                        _saving ? '保存中…' : AppStrings.saveCard,
+                                      ),
+                                    ),
                                   ),
                                 ],
-                                selected: {_modelType},
-                                showSelectedIcon: false,
-                                onSelectionChanged: (value) => setState(() => _modelType = value.first),
                               ),
-                              const SizedBox(height: 20),
+                              const SizedBox(height: 12),
+                              Text(
+                                switch (_modelType) {
+                                  NoteModelType.cloze =>
+                                    '每个 {{cN::答案}} 会派生一张卡片；填空卡不支持嵌套挖空。',
+                                  NoteModelType.choice =>
+                                    '每个选项一行；正确项只影响判分，不改调度。',
+                                  NoteModelType.basic =>
+                                    '正反面卡片一张一行；填空/选择请切到对应类型。',
+                                },
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: t.colors.hint,
+                                ),
+                              ),
                             ],
-                            if (_modelType == NoteModelType.basic)
-                              ..._basicFields()
-                            else if (_modelType == NoteModelType.cloze)
-                              ..._clozeFields(t)
-                            else
-                              ..._choiceFields(t),
-                            const SizedBox(height: 20),
-                            const _FieldLabel('标签（逗号分隔，可选）'),
-                            TextField(
-                              controller: _tags,
-                              decoration: const InputDecoration(hintText: '例：语法, 易错'),
-                            ),
-                            const SizedBox(height: 24),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: OutlinedButton(
-                                    onPressed: _saving ? null : () => context.pop(),
-                                    child: const Text(AppStrings.cancel),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: FilledButton(
-                                    onPressed: _saving ? null : _save,
-                                    child: Text(_saving ? '保存中…' : AppStrings.saveCard),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              switch (_modelType) {
-                                NoteModelType.cloze =>
-                                  '每个 {{cN::答案}} 会派生一张卡片；填空卡不支持嵌套挖空。',
-                                NoteModelType.choice => '每个选项一行；正确项只影响判分，不改调度。',
-                                NoteModelType.basic => '正反面卡片一张一行；填空/选择请切到对应类型。',
-                              },
-                              style: TextStyle(fontSize: 12, color: t.colors.hint),
-                            ),
-                          ],
+                          ),
                         ),
                 ),
               ],
@@ -377,7 +417,9 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                   ),
                   IconButton(
                     tooltip: '删除选项',
-                    onPressed: _options.length > 2 ? () => _removeOption(i) : null,
+                    onPressed: _options.length > 2
+                        ? () => _removeOption(i)
+                        : null,
                     icon: const Icon(Icons.close, size: 18),
                   ),
                 ],
@@ -434,9 +476,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              template == null
-                  ? '格式还不合法（缺答案 / 未闭合 / 嵌套）'
-                  : '将生成 $count 张卡片',
+              template == null ? '格式还不合法（缺答案 / 未闭合 / 嵌套）' : '将生成 $count 张卡片',
               style: TextStyle(
                 fontSize: 12,
                 color: template == null ? t.colors.warning : t.colors.text3,
@@ -451,13 +491,20 @@ class _EditorPageState extends ConsumerState<EditorPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('第 1 张卡的正面预览', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+              Text(
+                '第 1 张卡的正面预览',
+                style: TextStyle(fontSize: 12, color: t.colors.hint),
+              ),
               const SizedBox(height: 8),
               ClozeRichText(
                 template: template,
                 targetOrd: template.ords.first,
                 showAnswer: false,
-                baseStyle: const TextStyle(fontSize: 16, height: 1.7, fontWeight: FontWeight.w600),
+                baseStyle: const TextStyle(
+                  fontSize: 16,
+                  height: 1.7,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ],
           ),
@@ -478,7 +525,11 @@ class _FieldLabel extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(
         text,
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: t.colors.text3),
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: t.colors.text3,
+        ),
       ),
     );
   }

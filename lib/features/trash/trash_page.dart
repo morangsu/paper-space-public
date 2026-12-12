@@ -36,7 +36,9 @@ class _TrashPageState extends ConsumerState<TrashPage> {
 
   Future<void> _restoreSelected() async {
     final repo = ref.read(trashRepositoryProvider);
-    final items = (_items ?? const <TrashItem>[]).where((item) => _selected.contains(item.key)).toList();
+    final items = (_items ?? const <TrashItem>[])
+        .where((item) => _selected.contains(item.key))
+        .toList();
     if (items.isEmpty) return;
     setState(() => _busy = true);
     final failures = <String>[];
@@ -59,12 +61,20 @@ class _TrashPageState extends ConsumerState<TrashPage> {
       _selected.clear();
     });
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(failures.isEmpty ? '已恢复 ${items.length} 项' : '部分恢复失败：${failures.join('；')}')),
+      SnackBar(
+        content: Text(
+          failures.isEmpty
+              ? '已恢复 ${items.length} 项'
+              : '部分恢复失败：${failures.join('；')}',
+        ),
+      ),
     );
   }
 
   Future<void> _purgeSelected() async {
-    final items = (_items ?? const <TrashItem>[]).where((item) => _selected.contains(item.key)).toList();
+    final items = (_items ?? const <TrashItem>[])
+        .where((item) => _selected.contains(item.key))
+        .toList();
     if (items.isEmpty) return;
     var deleteLogs = false;
     final confirmed = await showDialog<bool>(
@@ -76,21 +86,34 @@ class _TrashPageState extends ConsumerState<TrashPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('将物理删除 ${items.length} 项，不可恢复。', style: const TextStyle(fontSize: 13)),
+              Text(
+                '将物理删除 ${items.length} 项，不可恢复。',
+                style: const TextStyle(fontSize: 13),
+              ),
               const SizedBox(height: 8),
               CheckboxListTile(
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 value: deleteLogs,
-                onChanged: (value) => setDialogState(() => deleteLogs = value ?? false),
+                onChanged: (value) =>
+                    setDialogState(() => deleteLogs = value ?? false),
                 title: const Text('同时清除复习日志', style: TextStyle(fontSize: 13)),
-                subtitle: const Text('默认保留日志并把 card_id 置 NULL（归档，供后续调参）', style: TextStyle(fontSize: 11)),
+                subtitle: const Text(
+                  '默认保留日志并把 card_id 置 NULL（归档，供后续调参）',
+                  style: TextStyle(fontSize: 11),
+                ),
               ),
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('彻底删除')),
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('彻底删除'),
+            ),
           ],
         ),
       ),
@@ -113,7 +136,8 @@ class _TrashPageState extends ConsumerState<TrashPage> {
       _busy = false;
       _selected.clear();
     });
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('已彻底删除 ${items.length} 项')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('已彻底删除 ${items.length} 项')));
   }
 
   @override
@@ -144,32 +168,32 @@ class _TrashPageState extends ConsumerState<TrashPage> {
                   child: items == null
                       ? const Center(child: CircularProgressIndicator())
                       : items.isEmpty
-                          ? const EmptyState(
-                              icon: Icons.delete_outline,
-                              title: '回收站是空的',
-                              hint: '在卡库或科目管理里删除的内容会先进入这里。',
-                            )
-                          : ListView(
-                              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                              children: [
-                                for (final item in items) ...[
-                                  _TrashTile(
-                                    item: item,
-                                    selected: _selected.contains(item.key),
-                                    onChanged: (value) {
-                                      setState(() {
-                                        if (value == true) {
-                                          _selected.add(item.key);
-                                        } else {
-                                          _selected.remove(item.key);
-                                        }
-                                      });
-                                    },
-                                  ),
-                                  const SizedBox(height: 10),
-                                ],
-                              ],
-                            ),
+                      ? const EmptyState(
+                          icon: Icons.delete_outline,
+                          title: '回收站是空的',
+                          hint: '在卡库或科目管理里删除的内容会先进入这里。',
+                        )
+                      : ListView(
+                          padding: contentPadding(context, bottom: 24),
+                          children: [
+                            for (final item in items) ...[
+                              _TrashTile(
+                                item: item,
+                                selected: _selected.contains(item.key),
+                                onChanged: (value) {
+                                  setState(() {
+                                    if (value == true) {
+                                      _selected.add(item.key);
+                                    } else {
+                                      _selected.remove(item.key);
+                                    }
+                                  });
+                                },
+                              ),
+                              const SizedBox(height: 10),
+                            ],
+                          ],
+                        ),
                 ),
                 if (_selected.isNotEmpty)
                   Container(
@@ -180,7 +204,10 @@ class _TrashPageState extends ConsumerState<TrashPage> {
                     ),
                     child: Row(
                       children: [
-                        Text('已选 ${_selected.length} 项', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+                        Text(
+                          '已选 ${_selected.length} 项',
+                          style: TextStyle(fontSize: 12, color: t.colors.hint),
+                        ),
                         const Spacer(),
                         OutlinedButton(
                           onPressed: _busy ? null : _restoreSelected,
@@ -188,7 +215,9 @@ class _TrashPageState extends ConsumerState<TrashPage> {
                         ),
                         const SizedBox(width: 8),
                         FilledButton(
-                          style: FilledButton.styleFrom(backgroundColor: t.colors.danger),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: t.colors.danger,
+                          ),
                           onPressed: _busy ? null : _purgeSelected,
                           child: const Text('彻底删除'),
                         ),
@@ -205,7 +234,11 @@ class _TrashPageState extends ConsumerState<TrashPage> {
 }
 
 class _TrashTile extends StatelessWidget {
-  const _TrashTile({required this.item, required this.selected, required this.onChanged});
+  const _TrashTile({
+    required this.item,
+    required this.selected,
+    required this.onChanged,
+  });
 
   final TrashItem item;
   final bool selected;
@@ -231,10 +264,15 @@ class _TrashTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isDeck ? item.title : (item.title.isEmpty ? '（无正面内容）' : item.title),
+                  isDeck
+                      ? item.title
+                      : (item.title.isEmpty ? '（无正面内容）' : item.title),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(

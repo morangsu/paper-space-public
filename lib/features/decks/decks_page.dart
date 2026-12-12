@@ -36,7 +36,8 @@ class DecksPage extends ConsumerWidget {
                 ),
                 Expanded(
                   child: decks.when(
-                    loading: () => const Center(child: CircularProgressIndicator()),
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
                     error: (e, _) => Center(child: Text('加载失败：$e')),
                     data: (list) => list.isEmpty
                         ? EmptyState(
@@ -49,7 +50,7 @@ class DecksPage extends ConsumerWidget {
                             ),
                           )
                         : ListView(
-                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                            padding: contentPadding(context, bottom: 32),
                             children: [
                               for (final deck in list) ...[
                                 PaperCard(
@@ -61,39 +62,67 @@ class DecksPage extends ConsumerWidget {
                                         height: 40,
                                         decoration: BoxDecoration(
                                           color: t.colors.accentSoft,
-                                          borderRadius: BorderRadius.circular(12),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
                                         ),
-                                        child: Icon(Icons.menu_book_outlined, size: 18, color: t.colors.accentStrong),
+                                        child: Icon(
+                                          Icons.menu_book_outlined,
+                                          size: 18,
+                                          color: t.colors.accentStrong,
+                                        ),
                                       ),
                                       const SizedBox(width: 14),
                                       Expanded(
                                         child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
                                           children: [
-                                            Text(deck.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                                            Text(
+                                              deck.name,
+                                              style: const TextStyle(
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
                                             const SizedBox(height: 2),
                                             Text(
                                               '每日新卡 ${deck.config.newPerDay} · 复习 ${deck.config.reviewPerDay} · 记忆率 ${(deck.config.desiredRetention * 100).round()}%',
-                                              style: TextStyle(fontSize: 11, color: t.colors.hint),
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: t.colors.hint,
+                                              ),
                                             ),
                                             if (deck.configProblems.isNotEmpty)
                                               Text(
                                                 '配置已回退默认值：${deck.configProblems.join('；')}',
-                                                style: TextStyle(fontSize: 11, color: t.colors.warning),
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: t.colors.warning,
+                                                ),
                                               ),
                                           ],
                                         ),
                                       ),
                                       if (current?.id == deck.id)
                                         Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 3,
+                                          ),
                                           decoration: BoxDecoration(
                                             color: t.colors.accentSoft,
-                                            borderRadius: BorderRadius.circular(999),
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
                                           ),
                                           child: Text(
                                             '当前',
-                                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: t.colors.accentStrong),
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              color: t.colors.accentStrong,
+                                            ),
                                           ),
                                         ),
                                     ],
@@ -125,7 +154,10 @@ class DecksPage extends ConsumerWidget {
           decoration: const InputDecoration(hintText: AppStrings.deckName),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text(AppStrings.cancel)),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text(AppStrings.cancel),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(context, controller.text.trim()),
             child: const Text(AppStrings.save),

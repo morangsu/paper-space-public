@@ -17,12 +17,20 @@ import 'package:paper_space/core/providers.dart';
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<void> seed(AppDatabase db, {String theme = 'light', double fontScale = 1.0}) async {
+  Future<void> seed(
+    AppDatabase db, {
+    String theme = 'light',
+    double fontScale = 1.0,
+  }) async {
     final now = DateTime.now().toUtc();
-    final deckId = await db.into(db.decks).insert(
+    final deckId = await db
+        .into(db.decks)
+        .insert(
           DecksCompanion.insert(
             name: '日语 N2',
-            configJson: const Value('{"desired_retention":0.9,"new_per_day":20,"review_per_day":200,"session_cap":20}'),
+            configJson: const Value(
+              '{"desired_retention":0.9,"new_per_day":20,"review_per_day":200,"session_cap":20}',
+            ),
             createdAt: 1,
           ),
         );
@@ -32,7 +40,9 @@ void main() {
       ('「打ち合わせ」是什么意思？', '碰头商量'),
     ];
     for (var i = 0; i < rows.length; i++) {
-      final noteId = await db.into(db.notes).insert(
+      final noteId = await db
+          .into(db.notes)
+          .insert(
             NotesCompanion.insert(
               deckId: deckId,
               modelType: 'basic',
@@ -43,20 +53,28 @@ void main() {
               updatedAt: 1,
             ),
           );
-      await db.into(db.cards).insert(
+      await db
+          .into(db.cards)
+          .insert(
             CardsCompanion.insert(
               noteId: noteId,
               deckId: deckId,
               ord: i,
               state: 2,
-              due: now.subtract(const Duration(hours: 1)).millisecondsSinceEpoch,
+              due: now
+                  .subtract(const Duration(hours: 1))
+                  .millisecondsSinceEpoch,
               stability: const Value(5),
               difficulty: const Value(5),
               reps: const Value(3),
             ),
           );
     }
-    for (final entry in {'theme_mode': theme, 'font_scale': '$fontScale', 'current_deck_id': '$deckId'}.entries) {
+    for (final entry in {
+      'theme_mode': theme,
+      'font_scale': '$fontScale',
+      'current_deck_id': '$deckId',
+    }.entries) {
       await db.customStatement(
         'INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)',
         [entry.key, entry.value],
@@ -142,5 +160,32 @@ void main() {
     await shot('13-dark-stats');
     await go(tester, '/sync');
     await shot('14-dark-sync');
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
+  testWidgets('断点巡检：宽屏全页面', (tester) async {
+    await binding.convertFlutterSurfaceToImage();
+    final db = AppDatabase.inMemory();
+    addTearDown(() async => db.close());
+    await seed(db);
+    await boot(tester, db);
+
+    final deck = (await db.select(db.decks).get()).first;
+    final card = (await db.select(db.cards).get()).first;
+    final pages = <(String, String)>[
+      ('20-wide-settings', '/settings'),
+      ('21-wide-decks', '/decks'),
+      ('22-wide-deck-detail', '/deck/${deck.id}'),
+      ('23-wide-deck-settings', '/deck/${deck.id}/settings'),
+      ('24-wide-card-detail', '/card/${card.id}'),
+      ('25-wide-card-history', '/card/${card.id}/history'),
+      ('26-wide-import', '/import'),
+      ('27-wide-trash', '/trash'),
+      ('28-wide-editor', '/editor'),
+      ('29-wide-tags', '/tags'),
+    ];
+    for (final page in pages) {
+      await go(tester, page.$2);
+      await shot(page.$1);
+    }
   }, timeout: const Timeout(Duration(minutes: 5)));
 }
