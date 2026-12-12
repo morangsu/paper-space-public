@@ -30,6 +30,12 @@ class PaperColors {
     required this.glassBorder,
     required this.accentGradientStart,
     required this.accentGradientEnd,
+    required this.heat,
+    required this.heatCellBorder,
+    required this.bubbleUserBg,
+    required this.bubbleUserFg,
+    required this.bubbleAiBg,
+    required this.bubbleAiBorder,
   });
 
   final Color bg;
@@ -59,7 +65,24 @@ class PaperColors {
   final Color accentGradientStart;
   final Color accentGradientEnd;
 
+  /// 热力图 5 档色阶（v2 新增，索引 0–4；heat[1] 同时被四档评分的「良好」复用）。
+  final List<Color> heat;
+
+  /// 热力格描边。
+  final Color heatCellBorder;
+
+  /// AI 对话气泡（v2 新增）。
+  final Color bubbleUserBg;
+  final Color bubbleUserFg;
+  final Color bubbleAiBg;
+  final Color bubbleAiBorder;
+
   static Color _lerp(Color a, Color b, double t) => Color.lerp(a, b, t)!;
+
+  List<Color> _lerpHeat(List<Color> o, double t) => [
+    for (var i = 0; i < heat.length && i < o.length; i++)
+      _lerp(heat[i], o[i], t),
+  ];
 
   PaperColors lerpTo(PaperColors o, double t) => PaperColors(
     bg: _lerp(bg, o.bg, t),
@@ -88,6 +111,12 @@ class PaperColors {
     glassBorder: _lerp(glassBorder, o.glassBorder, t),
     accentGradientStart: _lerp(accentGradientStart, o.accentGradientStart, t),
     accentGradientEnd: _lerp(accentGradientEnd, o.accentGradientEnd, t),
+    heat: _lerpHeat(o.heat, t),
+    heatCellBorder: _lerp(heatCellBorder, o.heatCellBorder, t),
+    bubbleUserBg: _lerp(bubbleUserBg, o.bubbleUserBg, t),
+    bubbleUserFg: _lerp(bubbleUserFg, o.bubbleUserFg, t),
+    bubbleAiBg: _lerp(bubbleAiBg, o.bubbleAiBg, t),
+    bubbleAiBorder: _lerp(bubbleAiBorder, o.bubbleAiBorder, t),
   );
 }
 
@@ -118,6 +147,18 @@ const paperLight = PaperColors(
   glassBorder: Color(0xCCFFFFFF),
   accentGradientStart: Color(0xFFFFA07A),
   accentGradientEnd: Color(0xFFFF7F50),
+  heat: [
+    Color(0xFFF1ECE2),
+    Color(0xFFFFE3D3),
+    Color(0xFFFFB089),
+    Color(0xFFF07A45),
+    Color(0xFFB5451C),
+  ],
+  heatCellBorder: Color(0x0F8B5A2B),
+  bubbleUserBg: Color(0xFFFFF0E6),
+  bubbleUserFg: Color(0xFFB4520F),
+  bubbleAiBg: Color(0xFFFFFCF6),
+  bubbleAiBorder: Color(0x298B5A2B),
 );
 
 const paperDark = PaperColors(
@@ -147,6 +188,18 @@ const paperDark = PaperColors(
   glassBorder: Color(0x14FFFFFF),
   accentGradientStart: Color(0xFFE8825F),
   accentGradientEnd: Color(0xFFD9653B),
+  heat: [
+    Color(0xFF2A2724),
+    Color(0xFF3E2A20),
+    Color(0xFF6B3A22),
+    Color(0xFFA4522A),
+    Color(0xFFD07846),
+  ],
+  heatCellBorder: Color(0x0DFFFFFF),
+  bubbleUserBg: Color(0xFF3A2419),
+  bubbleUserFg: Color(0xFFFFB08A),
+  bubbleAiBg: Color(0xFF26231F),
+  bubbleAiBorder: Color(0x12FFFFFF),
 );
 
 const paperRadii = PaperRadii(sm: 10, md: 14, lg: 20, xl: 28, review: 12);
@@ -217,7 +270,10 @@ class PaperTheme extends ThemeExtension<PaperTheme> {
       Theme.of(context).extension<PaperTheme>()!;
 }
 
-ThemeData buildPaperTheme({required PaperColors c, required Brightness brightness}) {
+ThemeData buildPaperTheme({
+  required PaperColors c,
+  required Brightness brightness,
+}) {
   final isDark = brightness == Brightness.dark;
   final scheme = ColorScheme(
     brightness: brightness,
@@ -265,15 +321,42 @@ ThemeData buildPaperTheme({required PaperColors c, required Brightness brightnes
 
   return base.copyWith(
     textTheme: textTheme.copyWith(
-      displaySmall: textTheme.displaySmall?.copyWith(fontSize: 40, height: 1.2, fontWeight: FontWeight.w600),
-      headlineMedium: textTheme.headlineMedium?.copyWith(fontSize: 32, height: 1.25, fontWeight: FontWeight.w600),
-      headlineSmall: textTheme.headlineSmall?.copyWith(fontSize: 24, height: 1.3, fontWeight: FontWeight.w600),
-      titleLarge: textTheme.titleLarge?.copyWith(fontSize: 20, height: 1.4, fontWeight: FontWeight.w600),
-      titleMedium: textTheme.titleMedium?.copyWith(fontSize: 16, height: 1.5, fontWeight: FontWeight.w600),
+      displaySmall: textTheme.displaySmall?.copyWith(
+        fontSize: 40,
+        height: 1.2,
+        fontWeight: FontWeight.w600,
+      ),
+      headlineMedium: textTheme.headlineMedium?.copyWith(
+        fontSize: 32,
+        height: 1.25,
+        fontWeight: FontWeight.w600,
+      ),
+      headlineSmall: textTheme.headlineSmall?.copyWith(
+        fontSize: 24,
+        height: 1.3,
+        fontWeight: FontWeight.w600,
+      ),
+      titleLarge: textTheme.titleLarge?.copyWith(
+        fontSize: 20,
+        height: 1.4,
+        fontWeight: FontWeight.w600,
+      ),
+      titleMedium: textTheme.titleMedium?.copyWith(
+        fontSize: 16,
+        height: 1.5,
+        fontWeight: FontWeight.w600,
+      ),
       bodyLarge: textTheme.bodyLarge?.copyWith(fontSize: 16, height: 1.7),
       bodyMedium: textTheme.bodyMedium?.copyWith(fontSize: 14, height: 1.7),
-      bodySmall: textTheme.bodySmall?.copyWith(fontSize: 12, height: 1.6, color: c.hint),
-      labelLarge: textTheme.labelLarge?.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
+      bodySmall: textTheme.bodySmall?.copyWith(
+        fontSize: 12,
+        height: 1.6,
+        color: c.hint,
+      ),
+      labelLarge: textTheme.labelLarge?.copyWith(
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+      ),
     ),
     cardTheme: CardThemeData(
       color: c.surface,
@@ -295,8 +378,14 @@ ThemeData buildPaperTheme({required PaperColors c, required Brightness brightnes
     dialogTheme: DialogThemeData(
       backgroundColor: c.surface,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(paperRadii.xl)),
-      titleTextStyle: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: c.text),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(paperRadii.xl),
+      ),
+      titleTextStyle: TextStyle(
+        fontSize: 20,
+        fontWeight: FontWeight.w600,
+        color: c.text,
+      ),
       contentTextStyle: TextStyle(fontSize: 14, height: 1.7, color: c.text2),
     ),
     bottomSheetTheme: BottomSheetThemeData(
@@ -304,7 +393,9 @@ ThemeData buildPaperTheme({required PaperColors c, required Brightness brightnes
       surfaceTintColor: Colors.transparent,
       modalBackgroundColor: c.surface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(paperRadii.xl)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(paperRadii.xl),
+        ),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
@@ -367,7 +458,10 @@ ThemeData buildPaperTheme({required PaperColors c, required Brightness brightnes
       }),
       iconTheme: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
-        return IconThemeData(size: 22, color: selected ? c.accentStrong : c.text3);
+        return IconThemeData(
+          size: 22,
+          color: selected ? c.accentStrong : c.text3,
+        );
       }),
     ),
     navigationRailTheme: NavigationRailThemeData(
@@ -375,7 +469,11 @@ ThemeData buildPaperTheme({required PaperColors c, required Brightness brightnes
       indicatorColor: c.accentSoft,
       selectedIconTheme: IconThemeData(color: c.accentStrong, size: 22),
       unselectedIconTheme: IconThemeData(color: c.text3, size: 22),
-      selectedLabelTextStyle: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: c.accentStrong),
+      selectedLabelTextStyle: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        color: c.accentStrong,
+      ),
       unselectedLabelTextStyle: TextStyle(fontSize: 11, color: c.text3),
       elevation: 0,
     ),
@@ -383,7 +481,9 @@ ThemeData buildPaperTheme({required PaperColors c, required Brightness brightnes
       backgroundColor: c.text,
       contentTextStyle: TextStyle(color: c.bg, fontSize: 14),
       behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(paperRadii.md)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(paperRadii.md),
+      ),
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(
       color: c.accent,

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../app/app_shell.dart';
 import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
@@ -23,6 +24,7 @@ class AppearancePage extends ConsumerWidget {
     final settings =
         ref.watch(settingsProvider).valueOrNull ?? const AppSettings();
     final controller = ref.read(settingsProvider.notifier);
+    final t = PaperTheme.of(context);
     return _SettingsScaffold(
       title: AppStrings.appearance,
       children: [
@@ -60,9 +62,146 @@ class AppearancePage extends ConsumerWidget {
             ],
           ),
         ),
+        const SizedBox(height: 16),
+        PaperCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                '启动页',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '打开 App 先落到哪一页（v2 契约 §7.4）。',
+                style: TextStyle(fontSize: 11, color: t.colors.hint),
+              ),
+              const SizedBox(height: 8),
+              RadioGroup<String>(
+                groupValue: settings.startPage,
+                onChanged: (value) {
+                  if (value == null) return;
+                  controller.mutate((s) => s.copyWith(startPage: value));
+                },
+                child: Column(
+                  children: [
+                    for (final option in kStartPageOptions)
+                      RadioListTile<String>(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(option.label),
+                        subtitle: Text(
+                          option.hint,
+                          style: TextStyle(fontSize: 11, color: t.colors.hint),
+                        ),
+                        value: option.id,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        PaperCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                '底部导航顺序',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '只影响手机（<640dp）；侧栏与图标轨顺序固定（v2 契约 §7.3）。',
+                style: TextStyle(fontSize: 11, color: t.colors.hint),
+              ),
+              const SizedBox(height: 8),
+              for (var i = 0; i < settings.navOrder.length; i++)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: Text(
+                    '${i + 1}',
+                    style: TextStyle(fontSize: 12, color: t.colors.hint),
+                  ),
+                  title: Text(
+                    kNavDestinations
+                        .firstWhere(
+                          (d) => d.id == settings.navOrder[i],
+                          orElse: () => kNavDestinations.first,
+                        )
+                        .label,
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: '上移',
+                        onPressed: i == 0
+                            ? null
+                            : () => controller.mutate(
+                                (s) => s.copyWith(
+                                  navOrder: _swappedNavOrder(
+                                    s.navOrder,
+                                    i,
+                                    i - 1,
+                                  ),
+                                ),
+                              ),
+                        icon: const Icon(Icons.arrow_upward, size: 18),
+                      ),
+                      IconButton(
+                        tooltip: '下移',
+                        onPressed: i == settings.navOrder.length - 1
+                            ? null
+                            : () => controller.mutate(
+                                (s) => s.copyWith(
+                                  navOrder: _swappedNavOrder(
+                                    s.navOrder,
+                                    i,
+                                    i + 1,
+                                  ),
+                                ),
+                              ),
+                        icon: const Icon(Icons.arrow_downward, size: 18),
+                      ),
+                    ],
+                  ),
+                ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () => controller.mutate(
+                    (s) => s.copyWith(navOrder: kDefaultMobileNavOrder),
+                  ),
+                  child: const Text('恢复默认'),
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
+}
+
+/// 启动页选项（v2 契约 §7.4）。
+const List<({String id, String label, String hint})> kStartPageOptions = [
+  (id: 'overview', label: '总览', hint: '今天要做什么一眼看到'),
+  (id: 'review', label: '复习', hint: '打开就直接开始'),
+  (id: 'library', label: '卡库', hint: '先看卡片'),
+  (id: 'ai', label: 'AI', hint: '先和 AI 对话'),
+  (id: 'settings', label: '设置', hint: '先调设置'),
+];
+
+List<String> _swappedNavOrder(List<String> order, int a, int b) {
+  if (a < 0 || b < 0 || a >= order.length || b >= order.length) return order;
+  final next = [...order];
+  final tmp = next[a];
+  next[a] = next[b];
+  next[b] = tmp;
+  return next;
 }
 
 class A11yPage extends ConsumerWidget {

@@ -5,7 +5,7 @@ import 'package:paper_space/core/db/database.dart';
 import 'package:paper_space/core/providers.dart';
 
 void main() {
-  testWidgets('应用能启动并显示复习页空态', (tester) async {
+  testWidgets('应用能启动并落在总览（v2 默认页）', (tester) async {
     final db = AppDatabase.inMemory();
     addTearDown(() async => db.close());
 
@@ -18,8 +18,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('今日队列已清空'), findsWidgets);
-    expect(find.text('复习'), findsWidgets);
+    // v2：启动默认落在总览，不再是复习。
+    expect(find.text('总览'), findsWidgets);
+    expect(find.text('今天要做什么，一眼看到'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 }

@@ -90,7 +90,8 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
         .mutate((s) => s.copyWith(onboardingDone: true));
     onboardingRequired = false;
     if (!mounted) return;
-    context.go('/review');
+    // v2：引导结束后落在总览（默认页）。
+    context.go('/overview');
   }
 
   void _next() {

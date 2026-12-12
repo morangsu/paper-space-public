@@ -1,47 +1,103 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/providers.dart';
 import '../core/strings.dart';
 import '../core/theme/tokens.dart';
+import '../features/settings/settings_repository.dart';
 
-typedef NavDest = ({String label, IconData icon, IconData active});
+typedef NavDest = ({String id, String label, IconData icon, IconData active});
 
-/// 四个一级入口：主壳（StatefulShellRoute）与「壳外页面」共用这一份。
+/// 五个一级入口（v2：总览 / 复习 / 卡库 / AI / 设置）。
+///
+/// 主壳、壳外页面、以及「外观页可调顺序」共用这一份；顺序调整只影响 <640 的底部导航。
 const List<NavDest> kNavDestinations = [
   (
+    id: 'overview',
+    label: AppStrings.navOverview,
+    icon: Icons.dashboard_outlined,
+    active: Icons.dashboard,
+  ),
+  (
+    id: 'review',
     label: AppStrings.navReview,
     icon: Icons.style_outlined,
     active: Icons.style,
   ),
   (
+    id: 'library',
     label: AppStrings.navLibrary,
     icon: Icons.library_books_outlined,
     active: Icons.library_books,
   ),
   (
-    label: AppStrings.navEditor,
-    icon: Icons.add_circle_outline,
-    active: Icons.add_circle,
+    id: 'ai',
+    label: AppStrings.navAi,
+    icon: Icons.auto_awesome_outlined,
+    active: Icons.auto_awesome,
   ),
   (
+    id: 'settings',
     label: AppStrings.navSettings,
     icon: Icons.settings_outlined,
     active: Icons.settings,
   ),
 ];
 
-/// 与 [kNavDestinations] 一一对应的一级路由，供壳外页面的导航跳转使用。
+/// 与 [kNavDestinations] 一一对应的一级路由。
 const List<String> kNavBranchPaths = [
+  '/overview',
   '/review',
   '/library',
-  '/editor',
+  '/ai',
   '/settings',
 ];
 
-/// 宽屏导航壳：≥1024 侧栏、≥600 rail；更窄时由调用方决定要不要底部导航。
+/// 手机端默认底部导航顺序（v2 契约 §7.3）：设置 · AI · 总览 · 复习 · 卡库。
+const List<String> kDefaultMobileNavOrder = [
+  'settings',
+  'ai',
+  'overview',
+  'review',
+  'library',
+];
+
+/// 断点（v2 契约 §1 / §7.21）：640 以下底部导航、641–1023 图标轨、≥1024 侧栏。
+const double kNavRailBreakpoint = 640;
+const double kNavSideBarBreakpoint = 1024;
+const double kNavRailWidth = 88;
+const double kNavSideBarWidth = 220;
+
+/// 按 [order] 排序后的导航项；[order] 缺项时按默认顺序补齐。
+List<NavDest> orderedNavDestinations(List<String> order) {
+  if (order.isEmpty) {
+    return [for (final id in kDefaultMobileNavOrder) _byId(id)!];
+  }
+  final result = <NavDest>[];
+  for (final id in order) {
+    final dest = _byId(id);
+    if (dest != null && !result.contains(dest)) result.add(dest);
+  }
+  for (final dest in kNavDestinations) {
+    if (!result.contains(dest)) result.add(dest);
+  }
+  return result;
+}
+
+NavDest? _byId(String id) {
+  for (final dest in kNavDestinations) {
+    if (dest.id == id) return dest;
+  }
+  return null;
+}
+
+int navIndexById(String id) => kNavDestinations.indexWhere((d) => d.id == id);
+
+/// 宽屏导航壳：≥1024 侧栏、≥640 图标轨；更窄时由调用方决定要不要底部导航。
 ///
-/// [currentIndex] 为 null 表示当前页不属于四个一级入口（壳外页面），
-/// 此时 rail/侧栏照常展示、只是没有选中项——比直接抹掉导航更符合宽屏预期。
+/// [currentIndex] 为 null 表示当前页不属于一级入口（壳外页面），
+/// 此时 rail/侧栏照常展示、只是没有选中项。
 class AppNavChrome extends StatelessWidget {
   const AppNavChrome({
     super.key,
@@ -49,6 +105,7 @@ class AppNavChrome extends StatelessWidget {
     required this.currentIndex,
     required this.onSelect,
     this.showBottomBar = true,
+    this.mobileOrder = kDefaultMobileNavOrder,
   });
 
   final Widget child;
@@ -56,19 +113,22 @@ class AppNavChrome extends StatelessWidget {
   final ValueChanged<int> onSelect;
   final bool showBottomBar;
 
+  /// 底部导航顺序（只影响 <640）。
+  final List<String> mobileOrder;
+
   @override
   Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
     final width = MediaQuery.sizeOf(context).width;
 
-    if (width >= 1024) {
+    if (width >= kNavSideBarBreakpoint) {
       return _SideBarLayout(
         currentIndex: currentIndex,
         onSelect: onSelect,
         child: child,
       );
     }
-    if (width >= 600) {
+    if (width >= kNavRailBreakpoint) {
       return _RailLayout(
         currentIndex: currentIndex,
         onSelect: onSelect,
@@ -78,6 +138,15 @@ class AppNavChrome extends StatelessWidget {
     if (!showBottomBar) {
       return child;
     }
+
+    final destinations = orderedNavDestinations(mobileOrder);
+    final selectedId = currentIndex == null
+        ? null
+        : kNavDestinations[currentIndex!].id;
+    final mobileIndex = selectedId == null
+        ? null
+        : destinations.indexWhere((d) => d.id == selectedId);
+
     return Scaffold(
       extendBody: true,
       body: child,
@@ -88,10 +157,16 @@ class AppNavChrome extends StatelessWidget {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(24),
             child: NavigationBar(
-              selectedIndex: currentIndex ?? 0,
-              onDestinationSelected: onSelect,
+              selectedIndex: mobileIndex == null || mobileIndex < 0
+                  ? 0
+                  : mobileIndex,
+              onDestinationSelected: (index) {
+                final dest = destinations[index];
+                final target = navIndexById(dest.id);
+                if (target >= 0) onSelect(target);
+              },
               destinations: [
-                for (final d in kNavDestinations)
+                for (final d in destinations)
                   NavigationDestination(
                     icon: Icon(d.icon),
                     selectedIcon: Icon(d.active),
@@ -109,40 +184,50 @@ class AppNavChrome extends StatelessWidget {
 
 /// 壳外页面（/stats、/sync、/card/:id 等）的宽屏包装。
 ///
-/// ≥600dp 时补上与主壳同款的 rail/侧栏，内容仍由各页面自己的 Scaffold 负责；
-/// 窄屏原样返回——手机上继续是「整屏推入 + 返回箭头」，行为不变。
+/// ≥640 时补上与主壳同款的 rail/侧栏，内容仍由各页面自己的 Scaffold 负责；
+/// 窄屏原样返回——手机上继续是「整屏推入 + 系统返回」。
 class ShelledPage extends StatelessWidget {
-  const ShelledPage({super.key, required this.child});
+  const ShelledPage({
+    super.key,
+    required this.child,
+    this.mobileOrder = kDefaultMobileNavOrder,
+  });
 
   final Widget child;
+  final List<String> mobileOrder;
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.sizeOf(context).width < 600) {
+    if (MediaQuery.sizeOf(context).width < kNavRailBreakpoint) {
       return child;
     }
     return AppNavChrome(
       currentIndex: null,
       onSelect: (index) => context.go(kNavBranchPaths[index]),
       showBottomBar: false,
+      mobileOrder: mobileOrder,
       child: child,
     );
   }
 }
 
-class AppShell extends StatelessWidget {
+class AppShell extends ConsumerWidget {
   const AppShell({super.key, required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // v2 契约 §7.3：底部导航顺序可在「外观」里调，只影响 <640。
+    final settings =
+        ref.watch(settingsProvider).valueOrNull ?? const AppSettings();
     return AppNavChrome(
       currentIndex: navigationShell.currentIndex,
       onSelect: (index) => navigationShell.goBranch(
         index,
         initialLocation: index == navigationShell.currentIndex,
       ),
+      mobileOrder: settings.navOrder,
       child: navigationShell,
     );
   }
@@ -167,19 +252,25 @@ class _RailLayout extends StatelessWidget {
       body: SafeArea(
         child: Row(
           children: [
-            NavigationRail(
-              minWidth: 72,
-              selectedIndex: currentIndex,
-              onDestinationSelected: onSelect,
-              labelType: NavigationRailLabelType.all,
-              destinations: [
-                for (final d in kNavDestinations)
-                  NavigationRailDestination(
-                    icon: Icon(d.icon),
-                    selectedIcon: Icon(d.active),
-                    label: Text(d.label),
-                  ),
-              ],
+            SizedBox(
+              width: kNavRailWidth,
+              child: NavigationRail(
+                minWidth: kNavRailWidth,
+                selectedIndex: currentIndex,
+                onDestinationSelected: onSelect,
+                labelType: NavigationRailLabelType.all,
+                destinations: [
+                  for (final d in kNavDestinations)
+                    NavigationRailDestination(
+                      icon: Icon(d.icon),
+                      selectedIcon: Icon(d.active),
+                      label: Text(
+                        d.label,
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                ],
+              ),
             ),
             VerticalDivider(width: 1, color: t.colors.border),
             Expanded(child: child),
@@ -201,8 +292,6 @@ class _SideBarLayout extends StatelessWidget {
   final int? currentIndex;
   final ValueChanged<int> onSelect;
 
-  static const double _width = 220;
-
   @override
   Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
@@ -212,7 +301,7 @@ class _SideBarLayout extends StatelessWidget {
         child: Row(
           children: [
             Container(
-              width: _width,
+              width: kNavSideBarWidth,
               color: t.colors.rail,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 20),
               child: Column(
@@ -274,34 +363,45 @@ class _SideBarItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
+    // v2 契约 §7.24：深色/浅色统一「圆点 + 橙字加粗」，不用整块底色。
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
-      child: Material(
-        color: selected ? t.colors.accentSoft : Colors.transparent,
+      child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            child: Row(
-              children: [
-                Icon(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 20,
+                child: Icon(
                   selected ? dest.active : dest.icon,
                   size: 20,
                   color: selected ? t.colors.accentStrong : t.colors.text3,
                 ),
-                const SizedBox(width: 12),
-                Text(
-                  dest.label,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected ? t.colors.accentStrong : t.colors.text2,
+              ),
+              const SizedBox(width: 12),
+              if (selected) ...[
+                Container(
+                  width: 5,
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: t.colors.accent,
+                    shape: BoxShape.circle,
                   ),
                 ),
+                const SizedBox(width: 6),
               ],
-            ),
+              Text(
+                dest.label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? t.colors.accentStrong : t.colors.text2,
+                ),
+              ),
+            ],
           ),
         ),
       ),
