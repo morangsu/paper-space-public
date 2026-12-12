@@ -104,6 +104,23 @@
     note 2 model=cloze  fields={"text":"{{c1::东京}}是日本的首都，最高峰是{{c2::富士山}}。"}
     card 1 note=1 ord=0 · card 2 note=2 ord=1 · card 3 note=2 ord=2
 
-**本节仍未做**：release 包上的「恢复（合并）」全流程、同步 pull/push 真机、TalkBack / predictive back / 手势条安全区、万级 review_logs 压测。
+
+**7.1 恢复（合并）在 release 上**
+
+用户实际执行「设置 → 数据与隐私 → 从备份恢复」并截图：
+预览报告 `格式 v2 · schema 3 · 来自 1.0.0+1`，科目 新建 0 / 合并 1，笔记 写入 0 / 跳过重复 2，
+卡片 0，计数器 合并 1；并提示「同名科目『测试』已合并到现有科目（保留本地参数）」。
+完成报告：笔记 跳过重复 2、卡片 写入 0 / 跳过 3、计数器 合并写入 1、设置 补入 0 项。
+即同一份备份恢复回同一个库是**幂等**的，不产生重复行。
+
+**7.2 复习闭环与持久化（release）**
+
+用户评了 3 张里的 2 张；杀进程后 14:29 冷启动（`FATAL EXCEPTION` 计数 0），科目仍停在「测试」，
+数据未丢。队列此时为 0/0 —— **预期行为**：填空卡的两个空属于同一条笔记，
+「评分后自动埋藏兄弟卡」（`DeckConfig.autoBurySiblings` 默认 true）把同笔记的另一个空埋到次日 0 点，
+取卡语句 `AND (buried_until IS NULL OR buried_until <= ?)` 会跳过它（review_repository_impl.dart:40/56/243）。
+要当天复习可在「科目 → 学习参数」关掉该开关。
+
+**本节仍未做**：同步 pull/push 在 release 上、TalkBack / predictive back / 手势条安全区、万级 review_logs 压测。
 
 
