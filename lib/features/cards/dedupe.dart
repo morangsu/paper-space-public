@@ -30,6 +30,23 @@ String choiceDedupeKey({required String question, required List<String> options}
   return dedupeKey(front: question, back: options.join('\u0001'));
 }
 
+/// 按字段内容选一条去重键（basic / cloze / choice），供恢复与同步共用。
+String noteDedupeKey(Map<String, dynamic> fields) {
+  if (fields.containsKey('text')) {
+    return clozeDedupeKey((fields['text'] as String?) ?? '');
+  }
+  if (fields.containsKey('question')) {
+    return choiceDedupeKey(
+      question: (fields['question'] as String?) ?? '',
+      options: ((fields['options'] as List?) ?? const []).cast<String>(),
+    );
+  }
+  return dedupeKey(
+    front: (fields['front'] as String?) ?? '',
+    back: (fields['back'] as String?) ?? '',
+  );
+}
+
 String _normalize(String input) {
   final plain = stripHtml(input);
   final nfc = unorm.nfc(plain);

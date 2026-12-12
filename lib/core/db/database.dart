@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:uuid/uuid.dart';
 
 import 'tables.dart';
 
@@ -18,7 +19,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.inMemory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -43,12 +44,35 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(cards, cards.buriedUntil);
         await m.addColumn(cards, cards.leech);
       }
+      // v3（附录 I）：notes.uid —— 跨设备稳定标识，供双向同步认「同一篇笔记」。
+      // 旧行 uid 为 NULL，由 beforeOpen 里的 backfillNoteUids 补写。
+      if (from < 3) {
+        await m.addColumn(notes, notes.uid);
+        await customStatement(
+          'CREATE UNIQUE INDEX IF NOT EXISTS idx_notes_uid ON notes(uid) WHERE uid IS NOT NULL',
+        );
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
       await customStatement('PRAGMA journal_mode = WAL');
+      await backfillNoteUids(this);
     },
   );
+}
+
+/// 给缺 uid 的笔记补上稳定标识（schema v3）。幂等：没有待补行时不做任何写入。
+///
+/// 打开数据库时跑一次，导出/同步前也会再跑一次，保证包里的笔记都能按 uid 对上。
+/// 因为要在 SQL 与 Dart 之间来回，不能塞进 onUpgrade 的纯 SQL 迁移里。
+Future<int> backfillNoteUids(AppDatabase db) async {
+  final pending = await db.customSelect('SELECT id FROM notes WHERE uid IS NULL').get();
+  if (pending.isEmpty) return 0;
+  const uuid = Uuid();
+  for (final row in pending) {
+    await db.customStatement('UPDATE notes SET uid = ? WHERE id = ?', [uuid.v4(), row.read<int>('id')]);
+  }
+  return pending.length;
 }
 
 /// 打开持久化数据库（后台 isolate 执行查询，符合 §7 的 DriftIsolate 口径）。

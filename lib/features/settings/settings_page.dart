@@ -40,6 +40,7 @@ class SettingsPage extends ConsumerWidget {
                       _Tile(icon: Icons.palette_outlined, title: AppStrings.appearance, onTap: () => context.push('/settings/appearance')),
                       _Tile(icon: Icons.accessibility_new_outlined, title: AppStrings.a11y, onTap: () => context.push('/settings/a11y')),
                       _Tile(icon: Icons.lock_outline, title: AppStrings.data, onTap: () => context.push('/settings/data')),
+                      _Tile(icon: Icons.sync_outlined, title: AppStrings.syncTitle, onTap: () => context.push('/sync')),
                       _Tile(icon: Icons.info_outline, title: AppStrings.about, onTap: () => context.push('/settings/about'), last: true),
                     ],
                   ),

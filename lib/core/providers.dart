@@ -13,6 +13,8 @@ import '../features/settings/restore_service.dart';
 import '../features/settings/seed_service.dart';
 import '../features/tags/tag_repository.dart';
 import '../features/stats/stats_repository.dart';
+import '../features/sync/sync_service.dart';
+import '../features/sync/sync_settings.dart';
 import '../features/trash/trash_repository.dart';
 import '../features/settings/settings_repository.dart';
 import 'db/database.dart';
@@ -76,6 +78,14 @@ final tagRepositoryProvider = Provider<TagRepository>(
 
 final statsRepositoryProvider = Provider<StatsRepository>(
   (ref) => DriftStatsRepository(ref.watch(databaseProvider)),
+);
+
+final syncSettingsRepositoryProvider = Provider<SyncSettingsRepository>(
+  (ref) => SyncSettingsRepository(ref.watch(databaseProvider)),
+);
+
+final syncServiceProvider = Provider<SyncService>(
+  (ref) => SyncService(ref.watch(databaseProvider)),
 );
 
 /// 数据变更版本号：写操作（建卡/删卡/导入/恢复/回收站）自增，

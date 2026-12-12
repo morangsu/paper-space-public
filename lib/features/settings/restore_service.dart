@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/db/database.dart';
 import '../../core/format.dart';
@@ -238,6 +239,7 @@ class RestoreService {
           fieldsJson: _str(row, 'fields_json') ?? '{}',
           tagsJson: Value(_str(row, 'tags_json') ?? '[]'),
           source: _str(row, 'source') ?? 'restore',
+          uid: Value(_str(row, 'uid') ?? const Uuid().v4()),
           deletedAt: const Value(null),
           createdAt: _int(row, 'created_at') ?? now.millisecondsSinceEpoch,
           updatedAt: _int(row, 'updated_at') ?? now.millisecondsSinceEpoch,

@@ -475,6 +475,15 @@ class $NotesTable extends Notes with TableInfo<$NotesTable, NoteRow> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _uidMeta = const VerificationMeta('uid');
+  @override
+  late final GeneratedColumn<String> uid = GeneratedColumn<String>(
+    'uid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _deletedAtMeta = const VerificationMeta(
     'deletedAt',
   );
@@ -516,6 +525,7 @@ class $NotesTable extends Notes with TableInfo<$NotesTable, NoteRow> {
     fieldsJson,
     tagsJson,
     source,
+    uid,
     deletedAt,
     createdAt,
     updatedAt,
@@ -573,6 +583,12 @@ class $NotesTable extends Notes with TableInfo<$NotesTable, NoteRow> {
     } else if (isInserting) {
       context.missing(_sourceMeta);
     }
+    if (data.containsKey('uid')) {
+      context.handle(
+        _uidMeta,
+        uid.isAcceptableOrUnknown(data['uid']!, _uidMeta),
+      );
+    }
     if (data.containsKey('deleted_at')) {
       context.handle(
         _deletedAtMeta,
@@ -628,6 +644,10 @@ class $NotesTable extends Notes with TableInfo<$NotesTable, NoteRow> {
         DriftSqlType.string,
         data['${effectivePrefix}source'],
       )!,
+      uid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}uid'],
+      ),
       deletedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}deleted_at'],
@@ -656,6 +676,10 @@ class NoteRow extends DataClass implements Insertable<NoteRow> {
   final String fieldsJson;
   final String tagsJson;
   final String source;
+
+  /// schema v3：跨设备稳定标识（UUID v4）。双向同步按它认「同一篇笔记」，
+  /// 旧行在打开数据库时由 backfillNoteUids 补写。
+  final String? uid;
   final int? deletedAt;
   final int createdAt;
   final int updatedAt;
@@ -666,6 +690,7 @@ class NoteRow extends DataClass implements Insertable<NoteRow> {
     required this.fieldsJson,
     required this.tagsJson,
     required this.source,
+    this.uid,
     this.deletedAt,
     required this.createdAt,
     required this.updatedAt,
@@ -679,6 +704,9 @@ class NoteRow extends DataClass implements Insertable<NoteRow> {
     map['fields_json'] = Variable<String>(fieldsJson);
     map['tags_json'] = Variable<String>(tagsJson);
     map['source'] = Variable<String>(source);
+    if (!nullToAbsent || uid != null) {
+      map['uid'] = Variable<String>(uid);
+    }
     if (!nullToAbsent || deletedAt != null) {
       map['deleted_at'] = Variable<int>(deletedAt);
     }
@@ -695,6 +723,7 @@ class NoteRow extends DataClass implements Insertable<NoteRow> {
       fieldsJson: Value(fieldsJson),
       tagsJson: Value(tagsJson),
       source: Value(source),
+      uid: uid == null && nullToAbsent ? const Value.absent() : Value(uid),
       deletedAt: deletedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(deletedAt),
@@ -715,6 +744,7 @@ class NoteRow extends DataClass implements Insertable<NoteRow> {
       fieldsJson: serializer.fromJson<String>(json['fieldsJson']),
       tagsJson: serializer.fromJson<String>(json['tagsJson']),
       source: serializer.fromJson<String>(json['source']),
+      uid: serializer.fromJson<String?>(json['uid']),
       deletedAt: serializer.fromJson<int?>(json['deletedAt']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
       updatedAt: serializer.fromJson<int>(json['updatedAt']),
@@ -730,6 +760,7 @@ class NoteRow extends DataClass implements Insertable<NoteRow> {
       'fieldsJson': serializer.toJson<String>(fieldsJson),
       'tagsJson': serializer.toJson<String>(tagsJson),
       'source': serializer.toJson<String>(source),
+      'uid': serializer.toJson<String?>(uid),
       'deletedAt': serializer.toJson<int?>(deletedAt),
       'createdAt': serializer.toJson<int>(createdAt),
       'updatedAt': serializer.toJson<int>(updatedAt),
@@ -743,6 +774,7 @@ class NoteRow extends DataClass implements Insertable<NoteRow> {
     String? fieldsJson,
     String? tagsJson,
     String? source,
+    Value<String?> uid = const Value.absent(),
     Value<int?> deletedAt = const Value.absent(),
     int? createdAt,
     int? updatedAt,
@@ -753,6 +785,7 @@ class NoteRow extends DataClass implements Insertable<NoteRow> {
     fieldsJson: fieldsJson ?? this.fieldsJson,
     tagsJson: tagsJson ?? this.tagsJson,
     source: source ?? this.source,
+    uid: uid.present ? uid.value : this.uid,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -767,6 +800,7 @@ class NoteRow extends DataClass implements Insertable<NoteRow> {
           : this.fieldsJson,
       tagsJson: data.tagsJson.present ? data.tagsJson.value : this.tagsJson,
       source: data.source.present ? data.source.value : this.source,
+      uid: data.uid.present ? data.uid.value : this.uid,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
@@ -782,6 +816,7 @@ class NoteRow extends DataClass implements Insertable<NoteRow> {
           ..write('fieldsJson: $fieldsJson, ')
           ..write('tagsJson: $tagsJson, ')
           ..write('source: $source, ')
+          ..write('uid: $uid, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
@@ -797,6 +832,7 @@ class NoteRow extends DataClass implements Insertable<NoteRow> {
     fieldsJson,
     tagsJson,
     source,
+    uid,
     deletedAt,
     createdAt,
     updatedAt,
@@ -811,6 +847,7 @@ class NoteRow extends DataClass implements Insertable<NoteRow> {
           other.fieldsJson == this.fieldsJson &&
           other.tagsJson == this.tagsJson &&
           other.source == this.source &&
+          other.uid == this.uid &&
           other.deletedAt == this.deletedAt &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
@@ -823,6 +860,7 @@ class NotesCompanion extends UpdateCompanion<NoteRow> {
   final Value<String> fieldsJson;
   final Value<String> tagsJson;
   final Value<String> source;
+  final Value<String?> uid;
   final Value<int?> deletedAt;
   final Value<int> createdAt;
   final Value<int> updatedAt;
@@ -833,6 +871,7 @@ class NotesCompanion extends UpdateCompanion<NoteRow> {
     this.fieldsJson = const Value.absent(),
     this.tagsJson = const Value.absent(),
     this.source = const Value.absent(),
+    this.uid = const Value.absent(),
     this.deletedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -844,6 +883,7 @@ class NotesCompanion extends UpdateCompanion<NoteRow> {
     required String fieldsJson,
     this.tagsJson = const Value.absent(),
     required String source,
+    this.uid = const Value.absent(),
     this.deletedAt = const Value.absent(),
     required int createdAt,
     required int updatedAt,
@@ -860,6 +900,7 @@ class NotesCompanion extends UpdateCompanion<NoteRow> {
     Expression<String>? fieldsJson,
     Expression<String>? tagsJson,
     Expression<String>? source,
+    Expression<String>? uid,
     Expression<int>? deletedAt,
     Expression<int>? createdAt,
     Expression<int>? updatedAt,
@@ -871,6 +912,7 @@ class NotesCompanion extends UpdateCompanion<NoteRow> {
       if (fieldsJson != null) 'fields_json': fieldsJson,
       if (tagsJson != null) 'tags_json': tagsJson,
       if (source != null) 'source': source,
+      if (uid != null) 'uid': uid,
       if (deletedAt != null) 'deleted_at': deletedAt,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -884,6 +926,7 @@ class NotesCompanion extends UpdateCompanion<NoteRow> {
     Value<String>? fieldsJson,
     Value<String>? tagsJson,
     Value<String>? source,
+    Value<String?>? uid,
     Value<int?>? deletedAt,
     Value<int>? createdAt,
     Value<int>? updatedAt,
@@ -895,6 +938,7 @@ class NotesCompanion extends UpdateCompanion<NoteRow> {
       fieldsJson: fieldsJson ?? this.fieldsJson,
       tagsJson: tagsJson ?? this.tagsJson,
       source: source ?? this.source,
+      uid: uid ?? this.uid,
       deletedAt: deletedAt ?? this.deletedAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -922,6 +966,9 @@ class NotesCompanion extends UpdateCompanion<NoteRow> {
     if (source.present) {
       map['source'] = Variable<String>(source.value);
     }
+    if (uid.present) {
+      map['uid'] = Variable<String>(uid.value);
+    }
     if (deletedAt.present) {
       map['deleted_at'] = Variable<int>(deletedAt.value);
     }
@@ -943,6 +990,7 @@ class NotesCompanion extends UpdateCompanion<NoteRow> {
           ..write('fieldsJson: $fieldsJson, ')
           ..write('tagsJson: $tagsJson, ')
           ..write('source: $source, ')
+          ..write('uid: $uid, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
@@ -4664,6 +4712,7 @@ typedef $$NotesTableCreateCompanionBuilder = NotesCompanion Function({
   required String fieldsJson,
   Value<String> tagsJson,
   required String source,
+  Value<String?> uid,
   Value<int?> deletedAt,
   required int createdAt,
   required int updatedAt,
@@ -4675,6 +4724,7 @@ typedef $$NotesTableUpdateCompanionBuilder = NotesCompanion Function({
   Value<String> fieldsJson,
   Value<String> tagsJson,
   Value<String> source,
+  Value<String?> uid,
   Value<int?> deletedAt,
   Value<int> createdAt,
   Value<int> updatedAt,
@@ -4751,6 +4801,11 @@ class $$NotesTableFilterComposer extends Composer<_$AppDatabase, $NotesTable> {
 
   ColumnFilters<String> get source => $composableBuilder(
     column: $table.source,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get uid => $composableBuilder(
+    column: $table.uid,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4852,6 +4907,11 @@ class $$NotesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get uid => $composableBuilder(
+    column: $table.uid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get deletedAt => $composableBuilder(
     column: $table.deletedAt,
     builder: (column) => ColumnOrderings(column),
@@ -4916,6 +4976,9 @@ class $$NotesTableAnnotationComposer
 
   GeneratedColumn<String> get source =>
       $composableBuilder(column: $table.source, builder: (column) => column);
+
+  GeneratedColumn<String> get uid =>
+      $composableBuilder(column: $table.uid, builder: (column) => column);
 
   GeneratedColumn<int> get deletedAt =>
       $composableBuilder(column: $table.deletedAt, builder: (column) => column);
@@ -5009,6 +5072,7 @@ class $$NotesTableTableManager
                 Value<String> fieldsJson = const Value.absent(),
                 Value<String> tagsJson = const Value.absent(),
                 Value<String> source = const Value.absent(),
+                Value<String?> uid = const Value.absent(),
                 Value<int?> deletedAt = const Value.absent(),
                 Value<int> createdAt = const Value.absent(),
                 Value<int> updatedAt = const Value.absent(),
@@ -5019,6 +5083,7 @@ class $$NotesTableTableManager
                 fieldsJson: fieldsJson,
                 tagsJson: tagsJson,
                 source: source,
+                uid: uid,
                 deletedAt: deletedAt,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -5031,6 +5096,7 @@ class $$NotesTableTableManager
                 required String fieldsJson,
                 Value<String> tagsJson = const Value.absent(),
                 required String source,
+                Value<String?> uid = const Value.absent(),
                 Value<int?> deletedAt = const Value.absent(),
                 required int createdAt,
                 required int updatedAt,
@@ -5041,6 +5107,7 @@ class $$NotesTableTableManager
                 fieldsJson: fieldsJson,
                 tagsJson: tagsJson,
                 source: source,
+                uid: uid,
                 deletedAt: deletedAt,
                 createdAt: createdAt,
                 updatedAt: updatedAt,

@@ -16,13 +16,14 @@ import '../features/review/session_page.dart';
 import '../features/settings/settings_detail_pages.dart';
 import '../features/settings/settings_page.dart';
 import '../features/stats/stats_page.dart';
+import '../features/sync/sync_page.dart';
 import '../features/tags/tags_page.dart';
 import '../features/trash/trash_page.dart';
 import 'app_shell.dart';
 
-/// 21 条上线路由：14 条来自 design/handoff/flutter-mapping.md §4，
+/// 22 条上线路由：14 条来自 design/handoff/flutter-mapping.md §4，
 /// 外加 /import、/trash（M1b）、/stats（附录 C）、/card/:id/history（附录 D）、
-/// /tags（附录 F）、/onboarding（附录 G）与 /error（附录 H）。
+/// /tags（附录 F）、/onboarding（附录 G）、/error（附录 H）与 /sync（附录 I）。
 final appRouter = GoRouter(
   initialLocation: '/review',
   // 首启引导门（附录 G）：main 依 app_settings.onboarding_done 设置，完成后置 false。
@@ -78,6 +79,7 @@ final appRouter = GoRouter(
     GoRoute(path: '/trash', builder: (context, state) => const TrashPage()),
     GoRoute(path: '/stats', builder: (context, state) => const StatsPage()),
     GoRoute(path: '/tags', builder: (context, state) => const TagsPage()),
+    GoRoute(path: '/sync', builder: (context, state) => const SyncPage()),
     GoRoute(
       path: '/error',
       builder: (context, state) {

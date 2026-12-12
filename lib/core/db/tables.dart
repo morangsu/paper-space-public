@@ -20,6 +20,9 @@ class Notes extends Table {
   TextColumn get fieldsJson => text()();
   TextColumn get tagsJson => text().withDefault(const Constant('[]'))();
   TextColumn get source => text()();
+  /// schema v3：跨设备稳定标识（UUID v4）。双向同步按它认「同一篇笔记」，
+  /// 旧行在打开数据库时由 backfillNoteUids 补写。
+  TextColumn get uid => text().nullable()();
   IntColumn get deletedAt => integer().nullable()();
   IntColumn get createdAt => integer()();
   IntColumn get updatedAt => integer()();

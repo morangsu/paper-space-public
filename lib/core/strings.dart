@@ -83,6 +83,10 @@ abstract final class AppStrings {
   static const newPerDay = '每日新卡上限';
   static const reviewPerDay = '每日复习上限';
 
+  // 同步（/sync，附录 I）
+  static const syncTitle = '同步';
+  static const syncSubtitle = '两台设备，一个同步文件，口令加密';
+
   // 故障态（/error，附录 H）
   static const errorTitle = '出错了';
   static const errorSubtitle = '出问题的是这次操作，不是你的数据';

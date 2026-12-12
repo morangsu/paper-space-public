@@ -128,3 +128,19 @@
 - 调试入口：设置 → 关于 →「故障页（调试）」（仅 kDebugMode）。
 - 验证：analyze 0 issue；flutter test **141 passed**（新增诊断 12、组件 5）；AVD 截图 .shots/80–85。
 - 未验证：release 包占位与真实崩溃采集、未知路由的真机深链（Manifest 无 VIEW filter）、平板/字体/TalkBack。
+
+## 15. 追加：/sync 双向同步（schema v3，2026-12-12）
+
+- 第 22 条路由 /sync（设置入口）。**首次真实引入 notes.uid（schema v3）**：跨设备认同一篇笔记，
+  打开库时 backfillNoteUids 补 UUID；备份 schema_version 升 3，恢复兼容 1/2。
+- 加密：口令 → PBKDF2-HMAC-SHA256（210000 次）→ AES-256-GCM；明文头只有设备/时间/行数与 KDF 参数。
+  口令不保存、不落盘、不进日志与诊断环。
+- 介质：SyncProvider 抽象（readAll/writeLocal）；默认为 SAF 选文件（Android 分区存储下唯一不需额外权限
+  落盘到网盘目录的路径），文件夹实现留给桌面与测试，WebDAV 留待 V2 接同一接口。
+- 合并：科目同名合并保留本机参数；笔记按 uid→去重键认，updated_at 新者胜（删除随 updated_at 传播）；
+  卡片 FSRS 取 reps 多/last_review 晚；日志 (card,time,grade) 去重；计数器 max。单事务 + 先归还 active 会话。
+- 验证：analyze 0 issue；flutter test **159 passed**（新增加密 5、合并 9、端到端 4）；AVD 截图 .shots/87–97
+  （设置入口、同步页、口令门槛、SAF 另存/选取、已保存 15.8 KB、本机包被拒、合并「旧手机 12 篇/12 卡 → 保留本机 12 篇」、
+  口令错提示、重装后状态仍在）。
+- 设备上同时验证了 v2→v3 迁移：装新包直接启动，数据未丢，notes.uid 自动补齐。
+- 未验证：两台真机往返（端到端由双库单测覆盖）、万级库的包体积与耗时、各家网盘 SAF 行为差异。
