@@ -33,6 +33,19 @@ class DayDue {
   final int count;
 }
 
+/// 各科待复习（统计第 6 块 / 总览待办）。
+class DeckDue {
+  const DeckDue({
+    required this.deckId,
+    required this.name,
+    required this.count,
+  });
+
+  final int deckId;
+  final String name;
+  final int count;
+}
+
 class StatsSnapshot {
   const StatsSnapshot({
     required this.label,
@@ -48,6 +61,7 @@ class StatsSnapshot {
     required this.relearning,
     required this.days,
     required this.dueNext7,
+    required this.heatDays,
   });
 
   /// 「全部科目」或科目名。
@@ -73,6 +87,10 @@ class StatsSnapshot {
   /// 今天起未来 7 天（含今天），固定 7 条。
   final List<DayDue> dueNext7;
 
+  /// 热力图用：7 列（周一起）× 5 行 = 35 格，按行铺开；
+  /// 两端不足一个整周的位置是 null（画成空格子）。
+  final List<DayStat?> heatDays;
+
   int get reviewTotal30 => days.fold(0, (sum, d) => sum + d.total);
 
   int get reviewAgain30 => days.fold(0, (sum, d) => sum + d.again);
@@ -88,6 +106,9 @@ class StatsSnapshot {
 abstract interface class StatsRepository {
   /// [deckId] 为 null 表示全部科目。
   Future<StatsSnapshot> load({int? deckId, required DateTime now});
+
+  /// 各科目「今天到期」的数量，按从多到少排序（统计第 6 块）。
+  Future<List<DeckDue>> dueByDeck({required DateTime now});
 }
 
 class DriftStatsRepository implements StatsRepository {
@@ -101,33 +122,41 @@ class DriftStatsRepository implements StatsRepository {
     final today = DateTime(localNow.year, localNow.month, localNow.day);
     final todayKey = localDateKey(today);
     final deckFilter = deckId == null ? '' : ' AND deck_id = ?';
-    final deckVars = deckId == null ? const <Variable<Object>>[] : [Variable.withInt(deckId)];
+    final deckVars = deckId == null
+        ? const <Variable<Object>>[]
+        : [Variable.withInt(deckId)];
 
     DeckRow? deck;
     DeckConfig? config;
     if (deckId != null) {
-      final rows = await (_db.select(_db.decks)..where((t) => t.id.equals(deckId))).get();
+      final rows = await (_db.select(
+        _db.decks,
+      )..where((t) => t.id.equals(deckId))).get();
       if (rows.isNotEmpty) {
         deck = rows.first;
         config = DeckConfig.parse(deck.configJson).config;
       }
     }
 
-    final counters = await _db.customSelect(
-      'SELECT COALESCE(SUM(new_count), 0) AS n, COALESCE(SUM(review_count), 0) AS r '
-      'FROM daily_counters WHERE date_local = ?$deckFilter',
-      variables: [Variable.withString(todayKey), ...deckVars],
-      readsFrom: {_db.dailyCounters},
-    ).get();
+    final counters = await _db
+        .customSelect(
+          'SELECT COALESCE(SUM(new_count), 0) AS n, COALESCE(SUM(review_count), 0) AS r '
+          'FROM daily_counters WHERE date_local = ?$deckFilter',
+          variables: [Variable.withString(todayKey), ...deckVars],
+          readsFrom: {_db.dailyCounters},
+        )
+        .get();
     final todayNew = counters.first.read<int>('n');
     final todayReview = counters.first.read<int>('r');
 
-    final states = await _db.customSelect(
-      'SELECT state, COUNT(*) AS cnt FROM cards '
-      'WHERE deleted_at IS NULL AND suspended = 0$deckFilter GROUP BY state',
-      variables: deckVars,
-      readsFrom: {_db.cards},
-    ).get();
+    final states = await _db
+        .customSelect(
+          'SELECT state, COUNT(*) AS cnt FROM cards '
+          'WHERE deleted_at IS NULL AND suspended = 0$deckFilter GROUP BY state',
+          variables: deckVars,
+          readsFrom: {_db.cards},
+        )
+        .get();
     var newCards = 0;
     var learning = 0;
     var reviewCards = 0;
@@ -151,18 +180,20 @@ class DriftStatsRepository implements StatsRepository {
     final logDeckFilter = deckId == null ? '' : ' AND c2.deck_id = ?';
     final fromKey = localDateKey(today.subtract(const Duration(days: 29)));
 
-    final logRows = await _db.customSelect(
-      'SELECT l.reviewed_local_date AS d, l.grade AS g, COUNT(*) AS cnt '
-      'FROM review_logs l $logJoin '
-      'WHERE l.reviewed_local_date >= ? AND l.reviewed_local_date <= ?$logDeckFilter '
-      'GROUP BY d, g',
-      variables: [
-        Variable.withString(fromKey),
-        Variable.withString(todayKey),
-        ...deckVars,
-      ],
-      readsFrom: {_db.reviewLogs},
-    ).get();
+    final logRows = await _db
+        .customSelect(
+          'SELECT l.reviewed_local_date AS d, l.grade AS g, COUNT(*) AS cnt '
+          'FROM review_logs l $logJoin '
+          'WHERE l.reviewed_local_date >= ? AND l.reviewed_local_date <= ?$logDeckFilter '
+          'GROUP BY d, g',
+          variables: [
+            Variable.withString(fromKey),
+            Variable.withString(todayKey),
+            ...deckVars,
+          ],
+          readsFrom: {_db.reviewLogs},
+        )
+        .get();
 
     final byDay = <String, List<int>>{};
     for (final row in logRows) {
@@ -175,49 +206,59 @@ class DriftStatsRepository implements StatsRepository {
     for (var i = 29; i >= 0; i--) {
       final date = today.subtract(Duration(days: i));
       final bucket = byDay[localDateKey(date)] ?? const [0, 0, 0, 0];
-      days.add(DayStat(
-        localDate: date,
-        again: bucket[0],
-        hard: bucket[1],
-        good: bucket[2],
-        easy: bucket[3],
-      ));
+      days.add(
+        DayStat(
+          localDate: date,
+          again: bucket[0],
+          hard: bucket[1],
+          good: bucket[2],
+          easy: bucket[3],
+        ),
+      );
     }
 
     // 连续天数：从今天往回数；今天还没复习就从昨天起算，避免早上打开时显示 0。
-    final streakRows = await _db.customSelect(
-      'SELECT DISTINCT l.reviewed_local_date AS d FROM review_logs l $logJoin '
-      'WHERE l.reviewed_local_date <= ?$logDeckFilter ORDER BY d DESC LIMIT 400',
-      variables: [Variable.withString(todayKey), ...deckVars],
-      readsFrom: {_db.reviewLogs},
-    ).get();
+    final streakRows = await _db
+        .customSelect(
+          'SELECT DISTINCT l.reviewed_local_date AS d FROM review_logs l $logJoin '
+          'WHERE l.reviewed_local_date <= ?$logDeckFilter ORDER BY d DESC LIMIT 400',
+          variables: [Variable.withString(todayKey), ...deckVars],
+          readsFrom: {_db.reviewLogs},
+        )
+        .get();
     final activeDays = <DateTime>{
       for (final row in streakRows) ?DateTime.tryParse(row.read<String>('d')),
     };
     var streak = 0;
     var cursor = today;
-    if (!activeDays.contains(cursor)) cursor = today.subtract(const Duration(days: 1));
+    if (!activeDays.contains(cursor))
+      cursor = today.subtract(const Duration(days: 1));
     while (activeDays.contains(cursor)) {
       streak++;
       cursor = cursor.subtract(const Duration(days: 1));
     }
 
     final startMs = today.toUtc().millisecondsSinceEpoch;
-    final endMs = today.add(const Duration(days: 7)).toUtc().millisecondsSinceEpoch;
-    final dueRows = await _db.customSelect(
-      "SELECT CAST(strftime('%Y-%m-%d', due / 1000, 'unixepoch', 'localtime') AS TEXT) AS d, "
-      'COUNT(*) AS cnt FROM cards '
-      'WHERE deleted_at IS NULL AND suspended = 0 '
-      'AND (buried_until IS NULL OR buried_until <= ?) AND due >= ? AND due < ?$deckFilter '
-      'GROUP BY d',
-      variables: [
-        Variable.withInt(startMs),
-        Variable.withInt(startMs),
-        Variable.withInt(endMs),
-        ...deckVars,
-      ],
-      readsFrom: {_db.cards},
-    ).get();
+    final endMs = today
+        .add(const Duration(days: 7))
+        .toUtc()
+        .millisecondsSinceEpoch;
+    final dueRows = await _db
+        .customSelect(
+          "SELECT CAST(strftime('%Y-%m-%d', due / 1000, 'unixepoch', 'localtime') AS TEXT) AS d, "
+          'COUNT(*) AS cnt FROM cards '
+          'WHERE deleted_at IS NULL AND suspended = 0 '
+          'AND (buried_until IS NULL OR buried_until <= ?) AND due >= ? AND due < ?$deckFilter '
+          'GROUP BY d',
+          variables: [
+            Variable.withInt(startMs),
+            Variable.withInt(startMs),
+            Variable.withInt(endMs),
+            ...deckVars,
+          ],
+          readsFrom: {_db.cards},
+        )
+        .get();
     final dueByDay = {
       for (final row in dueRows) row.read<String>('d'): row.read<int>('cnt'),
     };
@@ -228,6 +269,20 @@ class DriftStatsRepository implements StatsRepository {
           count: dueByDay[localDateKey(today.add(Duration(days: i)))] ?? 0,
         ),
     ];
+
+    // 热力图固定 7×5：从「29 天前所在周的周一」起铺 35 格，两端补 null。
+    final heatDays = <DayStat?>[];
+    final firstDay = days.first.localDate;
+    final leading = (firstDay.weekday - DateTime.monday) % 7;
+    for (var i = 0; i < leading; i++) {
+      heatDays.add(null);
+    }
+    for (final day in days) {
+      heatDays.add(day);
+    }
+    while (heatDays.length < 35) {
+      heatDays.add(null);
+    }
 
     return StatsSnapshot(
       label: deck?.name ?? '全部科目',
@@ -243,6 +298,40 @@ class DriftStatsRepository implements StatsRepository {
       relearning: relearning,
       days: days,
       dueNext7: dueNext7,
+      heatDays: heatDays,
     );
+  }
+
+  @override
+  Future<List<DeckDue>> dueByDeck({required DateTime now}) async {
+    final localNow = now.toLocal();
+    final today = DateTime(localNow.year, localNow.month, localNow.day);
+    final endMs = today
+        .add(const Duration(days: 1))
+        .toUtc()
+        .millisecondsSinceEpoch;
+    final rows = await _db
+        .customSelect(
+          'SELECT d.id AS deck_id, d.name AS name, COUNT(c.id) AS cnt '
+          'FROM decks d LEFT JOIN cards c ON c.deck_id = d.id '
+          'AND c.deleted_at IS NULL AND c.suspended = 0 '
+          'AND (c.buried_until IS NULL OR c.buried_until <= ?) AND c.due < ? '
+          'WHERE d.deleted_at IS NULL '
+          'GROUP BY d.id, d.name ORDER BY cnt DESC, d.name ASC',
+          variables: [
+            Variable.withInt(today.toUtc().millisecondsSinceEpoch),
+            Variable.withInt(endMs),
+          ],
+          readsFrom: {_db.decks, _db.cards},
+        )
+        .get();
+    return [
+      for (final row in rows)
+        DeckDue(
+          deckId: row.read<int>('deck_id'),
+          name: row.read<String>('name'),
+          count: row.read<int>('cnt'),
+        ),
+    ];
   }
 }

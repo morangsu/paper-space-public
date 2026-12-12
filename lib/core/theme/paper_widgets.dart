@@ -333,21 +333,28 @@ class SessionProgress extends StatelessWidget {
   }
 }
 
-/// 四档评分按钮：大字标签 + 下一间隔小字。
+/// 四档评分按钮：只显示档位词，**不再带预计间隔**（v2 契约 §7.9：减少干扰）。
+///
+/// 配色统一「浅底 + 同色系深字」；「良好」用热力 1 档浅桃底 + accentStrong 深字，
+/// 需要时用 [background] 单独指定底色。
 class GradeButton extends StatelessWidget {
   const GradeButton({
     super.key,
     required this.label,
-    required this.interval,
     required this.color,
     required this.onPressed,
+    this.background,
     this.enabled = true,
     this.highlighted = false,
   });
 
   final String label;
-  final String interval;
+
+  /// 文字与描边颜色。
   final Color color;
+
+  /// 底色；为空时用 [color] 的 10% 透明度。
+  final Color? background;
   final VoidCallback onPressed;
   final bool enabled;
 
@@ -370,7 +377,7 @@ class GradeButton extends StatelessWidget {
               // 改成最小高度 + 内边距，让文字放大时按钮跟着长。
               padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
               decoration: BoxDecoration(
-                color: color.withValues(alpha: highlighted ? 0.22 : 0.10),
+                color: background ?? color.withValues(alpha: 0.10),
                 borderRadius: BorderRadius.circular(t.radii.md),
                 border: Border.all(
                   color: color.withValues(alpha: highlighted ? 0.95 : 0.42),
@@ -379,27 +386,15 @@ class GradeButton extends StatelessWidget {
               ),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 40),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: color,
-                      ),
+                child: Center(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: color,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      interval,
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: color.withValues(alpha: 0.85),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),

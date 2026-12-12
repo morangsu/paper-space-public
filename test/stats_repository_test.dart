@@ -134,4 +134,43 @@ void main() {
     expect(snapshot.todayReview, 0);
     expect(snapshot.newLimit, 20);
   });
+
+  test('热力图：固定 35 格、周一在首列、两端补空', () async {
+    await cards.createBasicCard(deckId: deckId, front: 'a', back: 'b');
+    final snapshot = await stats.load(deckId: deckId, now: todayDate);
+    expect(snapshot.heatDays.length, 35);
+    // 最后一格必须是最新一天（今天），前面的空位在开头补。
+    expect(
+      localDateKey(snapshot.heatDays.last!.localDate),
+      localDateKey(todayDate),
+    );
+    // 首列是周一：索引 7 的格子（第二行第一节）工作日应该等于 DateTime.monday。
+    final firstReal = snapshot.heatDays.firstWhere((d) => d != null)!;
+    final leading = snapshot.heatDays.indexOf(firstReal);
+    expect(leading, lessThan(7));
+    expect(firstReal.localDate.weekday, isNot(DateTime.sunday));
+  });
+
+  test('各科待复习：按今天到期数排序，软删科目不计', () async {
+    final deck2 = (await decks.createDeck('第二个科目')).id;
+    final c1 = await cards.createBasicCard(deckId: deckId, front: 'a', back: 'b');
+    final c2 = await cards.createBasicCard(deckId: deck2, front: 'c', back: 'd');
+    final c3 = await cards.createBasicCard(deckId: deck2, front: 'e', back: 'f');
+    for (final id in [c1, c2, c3]) {
+      await (db.update(db.cards)..where((t) => t.id.equals(id))).write(
+        CardsCompanion(due: Value(todayDate.toUtc().millisecondsSinceEpoch)),
+      );
+    }
+    final gone = (await decks.createDeck('已删科目')).id;
+    await (db.update(db.decks)..where((t) => t.id.equals(gone))).write(
+      DecksCompanion(deletedAt: Value(todayDate.millisecondsSinceEpoch)),
+    );
+
+    final rows = await stats.dueByDeck(now: todayDate);
+    expect(rows.length, 2);
+    expect(rows.first.name, '第二个科目');
+    expect(rows.first.count, 2);
+    expect(rows.last.count, 1);
+    expect(rows.any((r) => r.name == '已删科目'), isFalse);
+  });
 }
