@@ -93,7 +93,9 @@ class AppDatabase extends _$AppDatabase {
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
       await customStatement('PRAGMA journal_mode = WAL');
-      await backfillNoteUids(this);
+      // backfillNoteUids 不在这里跑：它是一次可能扫全表的 SELECT + 逐行 UPDATE，
+      // 放在 beforeOpen 就等于阻塞「打开库 → runApp」这段串行时间。
+      // 改到首帧之后（main 里 runPostFirstFrameTasks），用户完全感知不到。
     },
   );
 }

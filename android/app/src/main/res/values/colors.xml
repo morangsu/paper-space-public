@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ic_launcher_background">#FF7F50</color>
+
+    <!-- 启动窗口底色：与首帧同色（paperLight.bg = #EAE5DB）。
+         串行启动期的纯白空白是「首帧看起来晚到」的主因之一。 -->
+    <color name="launch_background">#EAE5DB</color>
+    <!-- 深色模式下的首帧底色（paperDark.bg = #1A1817）。 -->
+    <color name="launch_background_dark">#1A1817</color>
 </resources>

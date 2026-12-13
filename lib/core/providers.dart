@@ -139,7 +139,13 @@ final restoreGateProvider = NotifierProvider<RestoreGate, bool>(
 
 class SettingsController extends AsyncNotifier<AppSettings> {
   @override
-  Future<AppSettings> build() => ref.watch(settingsRepositoryProvider).load();
+  Future<AppSettings> build() {
+    // 复用它已经发起的那次读取（见 settingsBootstrapProvider），
+    // 别再查一次库——那是首帧之后立刻要用的数据。
+    final bootstrap = ref.watch(settingsBootstrapProvider);
+    if (bootstrap != null) return bootstrap;
+    return ref.watch(settingsRepositoryProvider).load();
+  }
 
   Future<void> mutate(AppSettings Function(AppSettings current) change) async {
     final current = state.valueOrNull ?? const AppSettings();
@@ -151,6 +157,13 @@ class SettingsController extends AsyncNotifier<AppSettings> {
   Future<void> selectDeck(int deckId) =>
       mutate((s) => s.copyWith(currentDeckId: deckId));
 }
+
+/// main 里已经发起的那次「读设置」，交给 controller 复用。
+///
+/// 这样 runApp 可以先于设置就绪（省掉首帧前的串行 IO），
+/// 又不会因为 controller 自己再 load 一次而多开一次查询。
+/// 测试里不注入它，controller 会走自己的 load()。
+final settingsBootstrapProvider = Provider<Future<AppSettings>?>((ref) => null);
 
 final settingsProvider = AsyncNotifierProvider<SettingsController, AppSettings>(
   SettingsController.new,

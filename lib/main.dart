@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,8 +12,20 @@ import 'features/settings/seed_service.dart';
 import 'features/settings/settings_repository.dart';
 import 'app/app.dart';
 
+/// 启动分段计时：用 --dart-define=startup_trace=true 打开。
+///
+/// 冷启动这 400–500ms 里 Dart 侧到底占多少必须**量**出来，不能凭猜。
+const bool _startupTrace = bool.fromEnvironment('startup_trace');
+final Stopwatch _bootWatch = Stopwatch()..start();
+
+void _traceBoot(String stage) {
+  if (!_startupTrace) return;
+  debugPrint('[boot] $stage +${_bootWatch.elapsedMilliseconds}ms');
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  _traceBoot('binding');
 
   // 全局错误钩子：脱敏后记入内存环（不落盘），/error 页可查看。
   // 设计文档 §11 要求日志不得含卡片/笔记正文，钩子只记类型与首行摘要。
@@ -19,27 +33,77 @@ Future<void> main() async {
 
   final db = AppDatabase(openPaperDatabase('paper_space'));
   final settingsRepo = DriftSettingsRepository(db);
-  var settings = await settingsRepo.load();
+  _traceBoot('db-constructed');
 
-  // 只在 debug 构建写示例数据；正式包保持空库（Q14 决定）。
-  if (kDebugMode && settings.seededVersion < SeedService.currentVersion) {
-    final seeded = await SeedService(db)
-        .ensureSeeded(seededVersion: settings.seededVersion);
-    if (seeded) {
-      settings = settings.copyWith(seededVersion: SeedService.currentVersion);
-      await settingsRepo.save(settings);
-    }
-  }
-
-  // 首启引导门：没看过引导就先停在 /onboarding（完成时写标记并跳 /review）。
-  onboardingRequired = !settings.onboardingDone;
-  // v2 契约 §7.4：启动页可选（默认总览），由路由在首次落地时改写一次。
-  bootStartLocation = settings.startLocation;
+  // ── 首屏不等设置 ───────────────────────────────────────────────
+  // 之前是 `await settingsRepo.load()` 之后才 runApp：那 102ms（真机实测）
+  // 屏幕只有原生启动图。现在先 runApp，设置以 Future 注入、读完后自然重建。
+  //
+  // 顺序上仍要保证「引导门 / 启动页偏好」先于 router 构建就位：
+  // PaperSpaceApp 在设置未就绪时只画同色占位帧**不建 router**，
+  // 而这两个全局变量就在下面这个 then 里、在 controller 拿到同一个 Future 前赋值。
+  final bootstrap = settingsRepo.load().then((s) {
+    onboardingRequired = !s.onboardingDone;
+    // v2 契约 §7.4：启动页可选（默认总览），由路由在首次落地时改写一次。
+    bootStartLocation = s.startLocation;
+    _traceBoot('settings-loaded');
+    return s;
+  });
 
   runApp(
     ProviderScope(
-      overrides: [databaseProvider.overrideWithValue(db)],
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        settingsBootstrapProvider.overrideWithValue(bootstrap),
+      ],
       child: const PaperSpaceApp(),
     ),
   );
+  _traceBoot('runApp-called');
+
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    _traceBoot('first-frame');
+  });
+
+  // 首帧之后：示例数据（仅 debug）与 uid 回填，都不挡首屏。
+  runPostFirstFrameTasks(db, settingsRepo: settingsRepo, settings: bootstrap);
+}
+
+/// 首帧之后再做的维护工作（不阻塞首屏）。
+///
+/// 以前这些排在 runApp 之前，等于让用户盯着启动图等：
+/// - backfillNoteUids：可能扫全表的 SELECT + 逐行 UPDATE
+///
+/// 全部幂等，失败也只记诊断、不弹窗——它们不影响用户当下要做的事。
+void runPostFirstFrameTasks(
+  AppDatabase db, {
+  required DriftSettingsRepository settingsRepo,
+  required Future<AppSettings> settings,
+}) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(() async {
+      try {
+        await backfillNoteUids(db);
+      } catch (e) {
+        // 脱敏后进内存诊断环（不落盘、不含笔记正文），/error 页可查。
+        diagnostics.record(e, source: 'backfillNoteUids');
+      }
+
+      // 只在 debug 构建写示例数据；正式包保持空库（Q14 决定）。
+      if (!kDebugMode) return;
+      try {
+        final s = await settings;
+        if (s.seededVersion >= SeedService.currentVersion) return;
+        final seeded = await SeedService(db)
+            .ensureSeeded(seededVersion: s.seededVersion);
+        if (seeded) {
+          await settingsRepo.save(
+            s.copyWith(seededVersion: SeedService.currentVersion),
+          );
+        }
+      } catch (e) {
+        diagnostics.record(e, source: 'seed');
+      }
+    }());
+  });
 }
