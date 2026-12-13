@@ -48,6 +48,29 @@ void main() {
     expect(find.text('page'), findsOneWidget);
   });
 
+  testWidgets('壳外页面：mobileBottomNav 打开后手机上也有底栏，平板仍走侧栏', (tester) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    // 手机：默认不加壳，显式打开才有底栏（AI 会话页用这个）。
+    await pumpAt(
+      tester,
+      400,
+      const ShelledPage(mobileBottomNav: true, child: page),
+    );
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
+
+    // 平板：仍是 rail，不是底栏——打开开关不影响宽屏。
+    await pumpAt(
+      tester,
+      800,
+      const ShelledPage(mobileBottomNav: true, child: page),
+    );
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+  });
+
   testWidgets('主壳：窄屏底部导航 5 项，选中项跟随 currentIndex 且按默认顺序', (tester) async {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);

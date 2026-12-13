@@ -21,6 +21,9 @@ import 'typing_dots.dart';
 const double kAiSessionListWidth = 280;
 const double kAiSessionListWidthNarrow = 200;
 
+/// 输入栏底边到底部导航上沿的间距（用户指定的 10px）。
+const double kAiComposerBottomGap = 10;
+
 /// /ai/session/:id —— AI 会话页（契约 §3.6）。
 ///
 /// 铺满视口、消息区独立滚动、输入栏贴底；未配置云端时输入禁用。
@@ -752,8 +755,9 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
   Widget _composer(PaperTheme t) {
     final enabled = _config.isReady && !_sending;
     return Padding(
-      // 与底部导航有意重叠 5（契约 §7.13）。
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 5),
+      // 底部导航现在在会话页**可见**，内容不再压在它后面：
+      // 输入框底边到底栏上沿固定留 10（用户要求）。
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, kAiComposerBottomGap),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [

@@ -106,12 +106,19 @@ class AppNavChrome extends StatelessWidget {
     required this.onSelect,
     this.showBottomBar = true,
     this.mobileOrder = kDefaultMobileNavOrder,
+    this.extendBodyBehindNav = true,
   });
 
   final Widget child;
   final int? currentIndex;
   final ValueChanged<int> onSelect;
   final bool showBottomBar;
+
+  /// 手机底栏是否让内容延伸到它后面（玻璃底栏的浮起感）。
+  ///
+  /// 为 false 时内容止步于底栏上沿——AI 会话页要的就是这个：
+  /// 输入框下方留一条干净的 10px 间距，而不是压在底栏上。
+  final bool extendBodyBehindNav;
 
   /// 底部导航顺序（只影响 <640）。
   final List<String> mobileOrder;
@@ -148,7 +155,7 @@ class AppNavChrome extends StatelessWidget {
         : destinations.indexWhere((d) => d.id == selectedId);
 
     return Scaffold(
-      extendBody: true,
+      extendBody: extendBodyBehindNav,
       body: child,
       bottomNavigationBar: SafeArea(
         top: false,
@@ -191,18 +198,41 @@ class ShelledPage extends StatelessWidget {
     super.key,
     required this.child,
     this.mobileOrder = kDefaultMobileNavOrder,
+    this.mobileBottomNav = false,
+    this.mobileBottomNavIndex,
+    this.extendBodyBehindNav = true,
   });
 
   final Widget child;
   final List<String> mobileOrder;
 
+  /// 手机上是否也显示底部导航（默认否：壳外页面走「整屏推入 + 系统返回」）。
+  ///
+  /// AI 会话页要保留导航栏，所以显式打开。
+  final bool mobileBottomNav;
+
+  /// 手机底栏要高亮哪一项；null 表示不高亮（壳外页面）。
+  final int? mobileBottomNavIndex;
+
+  /// 内容是否延伸到手机底栏后面（见 [AppNavChrome.extendBodyBehindNav]）。
+  final bool extendBodyBehindNav;
+
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.sizeOf(context).width < kNavRailBreakpoint) {
-      return child;
+    final narrow = MediaQuery.sizeOf(context).width < kNavRailBreakpoint;
+    if (narrow && !mobileBottomNav) return child;
+    if (narrow) {
+      return AppNavChrome(
+        currentIndex: mobileBottomNavIndex,
+        onSelect: (index) => context.go(kNavBranchPaths[index]),
+        showBottomBar: true,
+        mobileOrder: mobileOrder,
+        extendBodyBehindNav: extendBodyBehindNav,
+        child: child,
+      );
     }
     return AppNavChrome(
-      currentIndex: null,
+      currentIndex: mobileBottomNavIndex,
       onSelect: (index) => context.go(kNavBranchPaths[index]),
       showBottomBar: false,
       mobileOrder: mobileOrder,
