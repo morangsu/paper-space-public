@@ -62,10 +62,21 @@ class AiChatRequest {
   }
 }
 
+/// 用户主动停止（与网络失败区分开：停止不该显示成错误）。
+class AiClientCancelled implements Exception {
+  const AiClientCancelled();
+
+  @override
+  String toString() => '已停止';
+}
+
 /// 云端 AI 客户端抽象（测试可替换）。
 abstract interface class AiClient {
   /// 发起一次对话，返回助手回复全文。
   Future<String> complete(AiChatRequest request, {required String apiKey});
+
+  /// 中断进行中的请求；正常结束时调用应无副作用。
+  void cancel();
 }
 
 /// OpenAI 兼容实现（/chat/completions）。
@@ -83,8 +94,28 @@ class OpenAiCompatibleClient implements AiClient {
   final Duration timeout;
   final http.Client _http;
 
+  /// 用户是否按了「停止」：用来把异常翻译成 [AiClientCancelled]。
+  bool _cancelled = false;
+
+  /// 当前进行中的请求的取消信号。
+  ///
+  /// 不用 `http.Client.close()` 来做取消：它对自定义 BaseClient 无效，
+  /// 且会永久废掉这个 client，后续请求都得重建。改成「与取消信号竞速」，
+  /// 这样取消是即时的，也不影响 client 复用。
+  Completer<void>? _cancelSignal;
+
   @override
-  Future<String> complete(AiChatRequest request, {required String apiKey}) async {
+  void cancel() {
+    _cancelled = true;
+    final signal = _cancelSignal;
+    if (signal != null && !signal.isCompleted) signal.complete();
+  }
+
+  @override
+  Future<String> complete(
+    AiChatRequest request, {
+    required String apiKey,
+  }) async {
     final uri = _endpoint();
     final body = jsonEncode({
       'model': request.model,
@@ -93,9 +124,13 @@ class OpenAiCompatibleClient implements AiClient {
       'stream': false,
     });
 
+    // 每次请求一个新信号；取消时立即返回，不等网络。
+    final signal = _cancelSignal = Completer<void>();
+    _cancelled = false;
+
     late final http.Response response;
     try {
-      response = await _http
+      final pending = _http
           .post(
             uri,
             headers: {
@@ -105,11 +140,25 @@ class OpenAiCompatibleClient implements AiClient {
             body: body,
           )
           .timeout(timeout);
+      // 与取消信号竞速：谁先完成用谁。取消时立刻返回，不等网络。
+      // 用 Object? 承载两种结果：Response 或 null（取消）。
+      final raced = await Future.any<Object?>([
+        pending,
+        signal.future.then<Object?>((_) => null),
+      ]);
+      if (raced is! http.Response) throw const AiClientCancelled();
+      response = raced;
+    } on AiClientCancelled {
+      rethrow;
     } on TimeoutException {
+      if (_cancelled) throw const AiClientCancelled();
       throw const AiClientError('请求超时：网络太慢或服务没响应，稍后重试');
     } catch (e) {
+      if (_cancelled) throw const AiClientCancelled();
       // 只报异常类型，绝不把请求体（可能含笔记正文）或密钥放进错误里。
       throw AiClientError('网络请求失败（${e.runtimeType}）');
+    } finally {
+      _cancelSignal = null;
     }
 
     if (response.statusCode == 401 || response.statusCode == 403) {
@@ -130,7 +179,8 @@ class OpenAiCompatibleClient implements AiClient {
 
     Map<String, dynamic> json;
     try {
-      json = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+      json =
+          jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
     } on FormatException {
       throw const AiClientError('返回内容不是合法 JSON');
     }
@@ -164,7 +214,13 @@ class DisabledAiClient implements AiClient {
   const DisabledAiClient();
 
   @override
-  Future<String> complete(AiChatRequest request, {required String apiKey}) async {
+  Future<String> complete(
+    AiChatRequest request, {
+    required String apiKey,
+  }) async {
     throw const AiClientError('还没开云端 AI：去 设置 · AI 配置');
   }
+
+  @override
+  void cancel() {}
 }

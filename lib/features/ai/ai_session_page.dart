@@ -11,6 +11,7 @@ import 'ai_client.dart';
 import 'ai_context.dart';
 import 'ai_repository.dart';
 import 'ai_secret_store.dart';
+import 'typing_dots.dart';
 
 /// /ai/session/:id —— AI 会话页（契约 §3.6）。
 ///
@@ -53,6 +54,12 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
 
   /// 本会话带入的卡片（显式 pin + 历史消息引用过的），发送时优先召回。
   List<CardItem> _pinnedCards = const [];
+
+  /// 进行中的客户端（用于「停止」）；null 表示没在请求。
+  OpenAiCompatibleClient? _inflight;
+
+  /// 失败的那条用户消息，用于「重试」。
+  String? _failedText;
 
   @override
   void initState() {
@@ -119,6 +126,15 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scroll.hasClients) return;
       _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      // 三点气泡可能在同帧后插入，再补一次以露出最新的那一行。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scroll.hasClients) return;
+        _scroll.animateTo(
+          _scroll.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOut,
+        );
+      });
     });
   }
 
@@ -146,6 +162,7 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
         content: text,
       );
       _input.clear();
+      // _sending 已为 true，列表会多出三点气泡，滚动要把它露出来。
       setState(() => _messages = [..._messages, userMsg]);
       _scrollToBottom();
 
@@ -174,6 +191,8 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
       // 4) 调云端。
       final key = await ref.read(aiSecretStoreProvider).readApiKey();
       final client = OpenAiCompatibleClient(baseUrl: _config.effectiveBaseUrl);
+      // 记下这次请求，供「停止」中断。
+      setState(() => _inflight = client);
       final reply = await client.complete(
         AiChatRequest(
           plan: plan,
@@ -196,27 +215,60 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
       setState(() {
         _messages = [..._messages, aiMsg];
         _sending = false;
+        _inflight = null;
+        _failedText = null;
       });
       _scrollToBottom();
+    } on AiClientCancelled {
+      // 用户主动停止：不显示成错误，也不留可重试的失败态。
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        _inflight = null;
+        _failedText = null;
+      });
+      _toast('已停止');
     } on AiClientError catch (e) {
       if (!mounted) return;
       setState(() {
         _error = e.message;
         _sending = false;
+        _inflight = null;
+        _failedText = text;
       });
     } on AiSecretError catch (e) {
       if (!mounted) return;
       setState(() {
         _error = e.message;
         _sending = false;
+        _inflight = null;
+        _failedText = text;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = '发送失败（${e.runtimeType}）';
         _sending = false;
+        _inflight = null;
+        _failedText = text;
       });
     }
+  }
+
+  /// 停止进行中的请求（客户端关闭连接，进行中的请求立刻结束）。
+  void _stopSending() {
+    _inflight?.cancel();
+  }
+
+  /// 重试上一次失败的问题：把原文填回输入框并清掉错误，由用户确认后重发。
+  void _retry() {
+    final text = _failedText;
+    if (text == null) return;
+    setState(() {
+      _input.text = text;
+      _error = null;
+    });
+    _send();
   }
 
   void _toast(String text) {
@@ -255,9 +307,14 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
                           : ListView.builder(
                               controller: _scroll,
                               padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                              itemCount: _messages.length,
-                              itemBuilder: (context, i) =>
-                                  _bubble(t, _messages[i]),
+                              // 生成中多一行：AI 正在回答的三点气泡。
+                              itemCount: _messages.length + (_sending ? 1 : 0),
+                              itemBuilder: (context, i) {
+                                if (i >= _messages.length) {
+                                  return _typingBubble(t);
+                                }
+                                return _bubble(t, _messages[i]);
+                              },
                             ),
                     ),
                     if (_error != null) _errorBar(t),
@@ -405,6 +462,27 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
     );
   }
 
+  /// AI 正在回答：左侧 AI 气泡里放三点动画。
+  Widget _typingBubble(PaperTheme t) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Semantics(
+        label: 'AI 正在回答',
+        container: true,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            color: t.colors.bubbleAiBg,
+            borderRadius: BorderRadius.circular(t.radii.md),
+            border: Border.all(color: t.colors.bubbleAiBorder),
+          ),
+          child: const TypingDots(),
+        ),
+      ),
+    );
+  }
+
   Widget _miniAction(PaperTheme t, String label, VoidCallback onTap) {
     return InkWell(
       onTap: onTap,
@@ -490,10 +568,36 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
     return Container(
       width: double.infinity,
       color: t.colors.danger.withValues(alpha: 0.10),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Text(
-        _error!,
-        style: TextStyle(fontSize: 12, color: t.colors.danger),
+      padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              _error!,
+              style: TextStyle(fontSize: 12, color: t.colors.danger),
+            ),
+          ),
+          if (_failedText != null)
+            TextButton(
+              onPressed: _sending ? null : _retry,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                foregroundColor: t.colors.danger,
+              ),
+              child: const Text('重试', style: TextStyle(fontSize: 12)),
+            ),
+          IconButton(
+            tooltip: '关闭提示',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => setState(() {
+              _error = null;
+              _failedText = null;
+            }),
+            icon: Icon(Icons.close, size: 16, color: t.colors.danger),
+          ),
+        ],
       ),
     );
   }
@@ -535,18 +639,16 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
             height: 44,
             width: 44,
             child: IconButton.filled(
-              onPressed: enabled ? _send : null,
+              onPressed: _sending ? _stopSending : (enabled ? _send : null),
               style: IconButton.styleFrom(
-                backgroundColor: t.colors.accent,
-                foregroundColor: t.colors.onAccent,
+                // 生成中用中性色，和「发送」在视觉上区分。
+                backgroundColor: _sending ? t.colors.surface2 : t.colors.accent,
+                foregroundColor: _sending ? t.colors.text2 : t.colors.onAccent,
                 disabledBackgroundColor: t.colors.surface2,
               ),
+              // 生成中：同一个按钮变成「停止」，避免另加一个按钮挤占输入区。
               icon: _sending
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
+                  ? const Icon(Icons.stop_rounded, size: 20)
                   : const Icon(Icons.arrow_upward, size: 18),
             ),
           ),

@@ -347,8 +347,19 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
     _apiKey.clear();
     await _load();
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('已保存（密钥已加密）')));
+    // 「有密钥但总开关是关的」是最容易卡住的一步：用户以为配好了，
+    // 结果会话页输入框禁用（真机实测卡在这里）。这里明确说出来。
+    final warnToggle = !_enabled && _hasKey;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          warnToggle
+              ? '已保存（密钥已加密）· 别忘了打开上面的「启用云端 AI」'
+              : '已保存（密钥已加密）',
+        ),
+        duration: Duration(seconds: warnToggle ? 5 : 3),
+      ),
+    );
   }
 
   /// 把厂商 / 模型 / Base URL / 开关写进 app_settings（密钥仍单独存）。
