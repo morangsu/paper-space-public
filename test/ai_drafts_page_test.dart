@@ -79,6 +79,25 @@ void main() {
     expect(find.textContaining('B. 核糖体'), findsOneWidget);
   });
 
+  testWidgets('编辑草稿能改内容并保留卡型', (tester) async {
+    final repo = DriftAiRepository(db);
+    await repo.addDraft(front: '旧正面', back: '旧背面');
+
+    await pumpPage(tester);
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, '新正面');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    final drafts = await repo.listDrafts();
+    expect(drafts, hasLength(1));
+    expect(drafts.first.front, '新正面');
+    expect(drafts.first.modelType, NoteModelType.basic);
+  });
+
   testWidgets('填空草稿入库后生成填空卡而不是正反面卡', (tester) async {
     final repo = DriftAiRepository(db);
     await repo.addDraft(

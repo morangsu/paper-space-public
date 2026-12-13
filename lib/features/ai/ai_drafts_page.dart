@@ -119,8 +119,26 @@ class _AiDraftsPageState extends ConsumerState<AiDraftsPage> {
                 ),
               const Spacer(),
               Text(
-                'AI 草稿',
+                draft.modelType.label,
                 style: TextStyle(fontSize: 10, color: t.colors.hint),
+              ),
+              const SizedBox(width: 4),
+              // 契约 §3.7：草稿列表要能编辑。
+              InkWell(
+                onTap: () => _edit(draft),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    '编辑',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: t.colors.accentStrong,
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
@@ -291,6 +309,28 @@ class _AiDraftsPageState extends ConsumerState<AiDraftsPage> {
     );
   }
 
+  /// 编辑草稿：按卡型给不同的输入框（正反面 / 填空原文 / 题干+选项）。
+  Future<void> _edit(AiDraft draft) async {
+    final result = await showDialog<_DraftEditResult>(
+      context: context,
+      builder: (context) => _DraftEditDialog(draft: draft),
+    );
+    if (result == null) return;
+    await ref
+        .read(aiRepositoryProvider)
+        .updateDraft(
+          id: draft.id,
+          front: result.front,
+          back: result.back,
+          modelType: result.modelType,
+          fields: result.fields,
+        );
+    if (!mounted) return;
+    _reload();
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('草稿已更新')));
+  }
+
   /// 按卡型算去重键：与导入、恢复共用同一条规范化管线。
   String _draftKey(AiDraft draft) => switch (draft.modelType) {
     NoteModelType.basic => dedupeKey(front: draft.front, back: draft.back),
@@ -344,6 +384,200 @@ class _AiDraftsPageState extends ConsumerState<AiDraftsPage> {
       }
     } on ClozeParseException {
       return null;
+    }
+  }
+}
+
+/// 编辑结果：页面负责写库，对话框只负责收集。
+class _DraftEditResult {
+  const _DraftEditResult({
+    required this.front,
+    required this.back,
+    required this.modelType,
+    required this.fields,
+  });
+
+  final String front;
+  final String back;
+  final NoteModelType modelType;
+  final Map<String, dynamic> fields;
+}
+
+/// 草稿编辑对话框。
+///
+/// controller 由对话框自己持有：在 showDialog 返回后立刻 dispose，
+/// 会在退场动画期间触发 TextField 的 "_dependents.isEmpty" 断言（真机红屏，前车之鉴）。
+class _DraftEditDialog extends StatefulWidget {
+  const _DraftEditDialog({required this.draft});
+
+  final AiDraft draft;
+
+  @override
+  State<_DraftEditDialog> createState() => _DraftEditDialogState();
+}
+
+class _DraftEditDialogState extends State<_DraftEditDialog> {
+  late final TextEditingController _front;
+  late final TextEditingController _back;
+  late final TextEditingController _cloze;
+  late final TextEditingController _question;
+  late TextEditingController _options;
+  late int _answer;
+
+  @override
+  void initState() {
+    super.initState();
+    final d = widget.draft;
+    _front = TextEditingController(text: d.front);
+    _back = TextEditingController(text: d.back);
+    _cloze = TextEditingController(text: d.clozeText);
+    _question = TextEditingController(text: d.choiceQuestion);
+    _options = TextEditingController(text: d.choiceOptions.join('\n'));
+    _answer = d.choiceAnswer;
+  }
+
+  @override
+  void dispose() {
+    _front.dispose();
+    _back.dispose();
+    _cloze.dispose();
+    _question.dispose();
+    _options.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.draft;
+    return AlertDialog(
+      title: Text('编辑草稿 · ${d.modelType.label}'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: switch (d.modelType) {
+            NoteModelType.basic => [
+              TextField(
+                controller: _front,
+                decoration: const InputDecoration(labelText: '正面'),
+                maxLines: 3,
+                minLines: 1,
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _back,
+                decoration: const InputDecoration(labelText: '背面'),
+                maxLines: 5,
+                minLines: 2,
+              ),
+            ],
+            NoteModelType.cloze => [
+              TextField(
+                controller: _cloze,
+                decoration: const InputDecoration(
+                  labelText: '填空原文',
+                  helperText: '用 {{c1::答案}} 标记要挖的空',
+                  helperMaxLines: 2,
+                ),
+                maxLines: 6,
+                minLines: 3,
+              ),
+            ],
+            NoteModelType.choice => [
+              TextField(
+                controller: _question,
+                decoration: const InputDecoration(labelText: '题干'),
+                maxLines: 3,
+                minLines: 1,
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _options,
+                decoration: const InputDecoration(
+                  labelText: '选项（每行一个）',
+                  helperText: '至少两个选项',
+                ),
+                maxLines: 6,
+                minLines: 3,
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  const Text('正确项', style: TextStyle(fontSize: 13)),
+                  const SizedBox(width: 12),
+                  DropdownButton<int>(
+                    value: _answer,
+                    items: [
+                      for (var i = 0; i < 6; i++)
+                        DropdownMenuItem(
+                          value: i,
+                          child: Text(String.fromCharCode(65 + i)),
+                        ),
+                    ],
+                    onChanged: (v) => setState(() => _answer = v ?? 0),
+                  ),
+                ],
+              ),
+            ],
+          },
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('保存')),
+      ],
+    );
+  }
+
+  void _submit() {
+    final d = widget.draft;
+    switch (d.modelType) {
+      case NoteModelType.basic:
+        Navigator.pop(
+          context,
+          _DraftEditResult(
+            front: _front.text.trim(),
+            back: _back.text.trim(),
+            modelType: NoteModelType.basic,
+            fields: {'front': _front.text.trim(), 'back': _back.text.trim()},
+          ),
+        );
+      case NoteModelType.cloze:
+        final text = _cloze.text;
+        Navigator.pop(
+          context,
+          _DraftEditResult(
+            front: text.trim(),
+            back: text,
+            modelType: NoteModelType.cloze,
+            fields: {'text': text},
+          ),
+        );
+      case NoteModelType.choice:
+        final options = _options.text
+            .split('\n')
+            .map((l) => l.trim())
+            .where((l) => l.isNotEmpty)
+            .toList();
+        final answer = _answer.clamp(
+          0,
+          options.isEmpty ? 0 : options.length - 1,
+        );
+        Navigator.pop(
+          context,
+          _DraftEditResult(
+            front: _question.text.trim(),
+            back: options.join(' / '),
+            modelType: NoteModelType.choice,
+            fields: {
+              'question': _question.text.trim(),
+              'options': options,
+              'answer': answer,
+            },
+          ),
+        );
     }
   }
 }

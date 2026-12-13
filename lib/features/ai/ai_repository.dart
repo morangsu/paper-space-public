@@ -218,6 +218,16 @@ abstract interface class AiRepository {
     Map<String, dynamic> fields = const {},
   });
   Future<void> markDraftImported(int id, int cardId);
+
+  /// 编辑草稿内容（契约 §3.7：草稿列表要能编辑）。
+  Future<void> updateDraft({
+    required int id,
+    required String front,
+    required String back,
+    List<String> tags = const [],
+    NoteModelType modelType = NoteModelType.basic,
+    Map<String, dynamic> fields = const {},
+  });
   Future<void> deleteDraft(int id);
 }
 
@@ -465,6 +475,29 @@ class DriftAiRepository implements AiRepository {
       _db.aiDrafts,
     )..where((t) => t.id.equals(id))).getSingle();
     return _toDraft(row);
+  }
+
+  @override
+  Future<void> updateDraft({
+    required int id,
+    required String front,
+    required String back,
+    List<String> tags = const [],
+    NoteModelType modelType = NoteModelType.basic,
+    Map<String, dynamic> fields = const {},
+  }) async {
+    final payload = fields.isEmpty
+        ? <String, dynamic>{'front': front, 'back': back}
+        : fields;
+    await (_db.update(_db.aiDrafts)..where((t) => t.id.equals(id))).write(
+      AiDraftsCompanion(
+        front: Value(front),
+        back: Value(back),
+        tagsJson: Value(jsonEncode(tags)),
+        modelType: Value(modelType.wire),
+        fieldsJson: Value(jsonEncode(payload)),
+      ),
+    );
   }
 
   @override
