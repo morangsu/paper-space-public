@@ -27,6 +27,9 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
   bool _hasKey = false;
   bool _enabled = false;
   bool _wideSessionList = true;
+
+  /// 「把这条记下来吗？」是否默认就记（契约 §3.6）。
+  bool _rememberMemory = true;
   bool _globalMemoryEnabled = true;
   List<AiMemory> _memories = const [];
   bool _loading = true;
@@ -51,9 +54,15 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
         .read(aiCloudConfigStoreProvider)
         .load(hasApiKey: hasKey);
     final memories = await ref.read(aiRepositoryProvider).listMemories();
+    // 界面偏好（与云端配置无关）：会话列表常驻、记忆默认就记。
+    final store = ref.read(aiCloudConfigStoreProvider);
+    final wide = await store.loadWideSessionList();
+    final remember = await store.loadRememberMemoryByDefault();
     if (!mounted) return;
     setState(() {
       _hasKey = hasKey;
+      _wideSessionList = wide;
+      _rememberMemory = remember;
       _enabled = config.enabled;
       _provider = config.provider;
       _model.text = config.effectiveModel;
@@ -353,9 +362,7 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          warnToggle
-              ? '已保存（密钥已加密）· 别忘了打开上面的「启用云端 AI」'
-              : '已保存（密钥已加密）',
+          warnToggle ? '已保存（密钥已加密）· 别忘了打开上面的「启用云端 AI」' : '已保存（密钥已加密）',
         ),
         duration: Duration(seconds: warnToggle ? 5 : 3),
       ),
@@ -399,7 +406,29 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
               style: TextStyle(fontSize: 11, color: t.colors.hint),
             ),
             value: _wideSessionList,
-            onChanged: (value) => setState(() => _wideSessionList = value),
+            onChanged: (value) async {
+              // 落库，否则关掉开关后进会话页又变回常驻（只 setState 是假开关）。
+              setState(() => _wideSessionList = value);
+              await ref
+                  .read(aiCloudConfigStoreProvider)
+                  .saveWideSessionList(value);
+            },
+          ),
+          const Divider(height: 20),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('默认记住「这条」', style: TextStyle(fontSize: 13)),
+            subtitle: Text(
+              'AI 建议记一条时直接记；关闭后每次都要你确认',
+              style: TextStyle(fontSize: 11, color: t.colors.hint),
+            ),
+            value: _rememberMemory,
+            onChanged: (value) async {
+              setState(() => _rememberMemory = value);
+              await ref
+                  .read(aiCloudConfigStoreProvider)
+                  .saveRememberMemoryByDefault(value);
+            },
           ),
         ],
       ),
