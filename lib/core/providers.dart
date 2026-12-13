@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../features/ai/ai_config_store.dart';
+import '../features/ai/ai_recall.dart';
 import '../features/ai/ai_repository.dart';
 import '../features/ai/ai_secret_store.dart';
 import '../features/cards/card_history_repository.dart';
@@ -92,6 +94,16 @@ final aiSecretStoreProvider = Provider<AiSecretStore>(
   (ref) => EncryptedAiSecretStore(),
 );
 
+/// 云端配置（厂商 / 模型 / Base URL / 开关）：存 app_settings，不新增 schema。
+final aiCloudConfigStoreProvider = Provider<AiCloudConfigStore>(
+  (ref) => AiCloudConfigStore(ref.watch(databaseProvider)),
+);
+
+/// 本地检索召回（ADR-001 B）：关键词 + 标签，不发网络。
+final aiRecallServiceProvider = Provider<AiRecallService>(
+  (ref) => AiRecallService(ref.watch(cardRepositoryProvider)),
+);
+
 final syncSettingsRepositoryProvider = Provider<SyncSettingsRepository>(
   (ref) => SyncSettingsRepository(ref.watch(databaseProvider)),
 );
@@ -109,7 +121,9 @@ class DataRevision extends Notifier<int> {
   void bump() => state++;
 }
 
-final dataRevisionProvider = NotifierProvider<DataRevision, int>(DataRevision.new);
+final dataRevisionProvider = NotifierProvider<DataRevision, int>(
+  DataRevision.new,
+);
 
 /// 恢复期间的维护态：UI 禁止开始复习（§10.1 第 1 条）。
 class RestoreGate extends Notifier<bool> {
@@ -119,7 +133,9 @@ class RestoreGate extends Notifier<bool> {
   void set(bool value) => state = value;
 }
 
-final restoreGateProvider = NotifierProvider<RestoreGate, bool>(RestoreGate.new);
+final restoreGateProvider = NotifierProvider<RestoreGate, bool>(
+  RestoreGate.new,
+);
 
 class SettingsController extends AsyncNotifier<AppSettings> {
   @override
@@ -132,11 +148,13 @@ class SettingsController extends AsyncNotifier<AppSettings> {
     await ref.read(settingsRepositoryProvider).save(next);
   }
 
-  Future<void> selectDeck(int deckId) => mutate((s) => s.copyWith(currentDeckId: deckId));
+  Future<void> selectDeck(int deckId) =>
+      mutate((s) => s.copyWith(currentDeckId: deckId));
 }
 
-final settingsProvider =
-    AsyncNotifierProvider<SettingsController, AppSettings>(SettingsController.new);
+final settingsProvider = AsyncNotifierProvider<SettingsController, AppSettings>(
+  SettingsController.new,
+);
 
 class DecksController extends AsyncNotifier<List<Deck>> {
   @override
@@ -158,8 +176,9 @@ class DecksController extends AsyncNotifier<List<Deck>> {
   }
 }
 
-final decksProvider =
-    AsyncNotifierProvider<DecksController, List<Deck>>(DecksController.new);
+final decksProvider = AsyncNotifierProvider<DecksController, List<Deck>>(
+  DecksController.new,
+);
 
 /// 当前科目 = 当前 Deck（§5.9）。
 final currentDeckProvider = Provider<Deck?>((ref) {

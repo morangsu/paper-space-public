@@ -5,6 +5,47 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+/// 云端 AI 厂商（§3.8 修订：只保留 DeepSeek 与自定义，不再提供 GPT / Claude）。
+///
+/// 厂商与模型是**两件事**：厂商决定 Base URL 与默认模型，模型名单独填写；
+/// 预设值只是「换了厂商就自动填好」，用户仍可在模型名里改成别的（如 deepseek-v4-pro）。
+enum AiProvider {
+  deepseek(
+    'deepseek',
+    'DeepSeek',
+    'https://api.deepseek.com/v1',
+    'deepseek-flash',
+  ),
+  custom('custom', '自定义', '', '');
+
+  const AiProvider(
+    this.wire,
+    this.label,
+    this.defaultBaseUrl,
+    this.defaultModel,
+  );
+
+  final String wire;
+  final String label;
+
+  /// 该厂商的默认 Base URL（自定义为空，必须手填）。
+  final String defaultBaseUrl;
+
+  /// 该厂商的默认模型 ID（自定义为空，必须手填）。
+  final String defaultModel;
+
+  static AiProvider fromWire(String? wire) =>
+      wire == custom.wire ? custom : deepseek;
+}
+
+/// 把模型 ID 翻成人看的名字（DeepSeek 的 `deepseek-flash` 即 DeepSeek-V4.1-Flash）。
+/// 只在界面上用，**发给模型的永远是 [AiCloudConfig.model] 里的 ID**。
+String modelDisplayName(String modelId) => switch (modelId.trim()) {
+  'deepseek-flash' => 'DeepSeek V4.1 Flash',
+  'deepseek-v4-pro' => 'DeepSeek V4 Pro',
+  final other => other,
+};
+
 /// 云端 AI 配置（明文部分，密钥不在这里）。
 ///
 /// 密钥单独走 [AiSecretStore]：AES-256-GCM 加密后存 flutter_secure_storage
@@ -12,7 +53,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 class AiCloudConfig {
   const AiCloudConfig({
     this.enabled = false,
-    this.provider = '',
+    this.provider = AiProvider.deepseek,
     this.model = '',
     this.baseUrl = '',
     this.hasApiKey = false,
@@ -21,25 +62,36 @@ class AiCloudConfig {
   /// 云端 AI 总开关，默认关（契约 §3.8）。
   final bool enabled;
 
-  /// 服务商标识（openai / deepseek / custom …）。
-  final String provider;
+  /// 厂商（DeepSeek / 自定义）。
+  final AiProvider provider;
 
-  /// 模型名（契约 §7.16：必须有独立输入框，自定义服务商时必填）。
+  /// 模型 ID（契约 §7.16：独立输入框）。空 = 跟随厂商默认。
   final String model;
 
-  /// Base URL（自定义服务商时用）。
+  /// Base URL。空 = 跟随厂商默认。
   final String baseUrl;
 
   /// 是否有已保存的密钥（只暴露布尔，不回传明文）。
   final bool hasApiKey;
 
+  /// 实际生效的模型 ID。
+  String get effectiveModel =>
+      model.trim().isEmpty ? provider.defaultModel : model.trim();
+
+  /// 实际生效的 Base URL。
+  String get effectiveBaseUrl =>
+      baseUrl.trim().isEmpty ? provider.defaultBaseUrl : baseUrl.trim();
+
   /// 配置是否足够发起请求。
   bool get isReady =>
-      enabled && baseUrl.trim().isNotEmpty && model.trim().isNotEmpty && hasApiKey;
+      enabled &&
+      effectiveBaseUrl.isNotEmpty &&
+      effectiveModel.isNotEmpty &&
+      hasApiKey;
 
   AiCloudConfig copyWith({
     bool? enabled,
-    String? provider,
+    AiProvider? provider,
     String? model,
     String? baseUrl,
     bool? hasApiKey,
@@ -53,14 +105,14 @@ class AiCloudConfig {
 
   Map<String, dynamic> toJson() => {
     'enabled': enabled,
-    'provider': provider,
+    'provider': provider.wire,
     'model': model,
     'base_url': baseUrl,
   };
 
   static AiCloudConfig fromJson(Map<String, dynamic> json) => AiCloudConfig(
     enabled: json['enabled'] == true,
-    provider: (json['provider'] as String?) ?? '',
+    provider: AiProvider.fromWire(json['provider'] as String?),
     model: (json['model'] as String?) ?? '',
     baseUrl: (json['base_url'] as String?) ?? '',
   );

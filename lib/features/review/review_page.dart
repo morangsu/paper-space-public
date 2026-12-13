@@ -8,6 +8,7 @@ import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import '../ai/ai_entry.dart';
 import '../cards/cloze.dart';
 import '../cards/cloze_view.dart';
 import '../cards/models.dart';
@@ -187,6 +188,19 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     }
   }
 
+  /// 把当前这张卡带进 AI 会话（不打断复习进度）。
+  Future<void> _askAi() async {
+    final queue = _queue;
+    if (_index >= queue.length) return;
+    final card = queue[_index];
+    await startAiSessionWithCards(
+      context,
+      ref,
+      cardIds: [card.id],
+      ask: AiAskKind.explain,
+    );
+  }
+
   Future<void> _stop() async {
     final session = _session;
     final confirmed = await showDialog<bool>(
@@ -287,6 +301,18 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                           ),
                         ),
                         const SizedBox(width: 2),
+                        // 把当前卡带进 AI 会话（契约 §2.4 AI 区）。
+                        IconButton(
+                          tooltip: '问 AI',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: (_session == null || _loading)
+                              ? null
+                              : _askAi,
+                          icon: const Icon(
+                            Icons.auto_awesome_outlined,
+                            size: 18,
+                          ),
+                        ),
                         TextButton(
                           onPressed: (_session == null || _loading)
                               ? null

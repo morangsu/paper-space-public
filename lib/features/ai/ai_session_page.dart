@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/providers.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import '../cards/models.dart';
 import 'ai_client.dart';
 import 'ai_context.dart';
 import 'ai_repository.dart';
@@ -15,9 +16,21 @@ import 'ai_secret_store.dart';
 ///
 /// 铺满视口、消息区独立滚动、输入栏贴底；未配置云端时输入禁用。
 class AiSessionPage extends ConsumerStatefulWidget {
-  const AiSessionPage({super.key, required this.sessionId});
+  const AiSessionPage({
+    super.key,
+    required this.sessionId,
+    this.pinnedCardIds = const [],
+    this.initialPrompt,
+  });
 
   final int sessionId;
+
+  /// 能力入口带过来的预填提问（只预填输入框，不自动发送）。
+  final String? initialPrompt;
+
+  /// 从卡库/复习页/卡片详情「带进会话」的卡（契约 §2.4 AI 区）。
+  /// 这些卡无条件进召回，不看关键词是否命中。
+  final List<int> pinnedCardIds;
 
   @override
   ConsumerState<AiSessionPage> createState() => _AiSessionPageState();
@@ -38,9 +51,16 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
   List<int> _trimmedIds = const [];
   AiCloudConfig _config = const AiCloudConfig();
 
+  /// 本会话带入的卡片（显式 pin + 历史消息引用过的），发送时优先召回。
+  List<CardItem> _pinnedCards = const [];
+
   @override
   void initState() {
     super.initState();
+    final preset = widget.initialPrompt;
+    if (preset != null && preset.trim().isNotEmpty) {
+      _input.text = preset;
+    }
     _load();
   }
 
@@ -58,13 +78,31 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
       final messages = await repo.listMessages(widget.sessionId);
       final memories = await repo.listMemories(sessionId: widget.sessionId);
       final hasKey = await ref.read(aiSecretStoreProvider).hasApiKey();
+      // 配置来自 app_settings（厂商/模型/Base URL），密钥只看布尔。
+      final config = await ref
+          .read(aiCloudConfigStoreProvider)
+          .load(hasApiKey: hasKey);
+      // 带入的卡：显式 pin + 历史消息里引用过的，去重后按 id 取回。
+      final pinnedIds = <int>{
+        ...widget.pinnedCardIds,
+        for (final m in messages) ...m.citedCardIds,
+      };
+      final pinned = <CardItem>[];
+      for (final id in pinnedIds) {
+        final card = await ref.read(cardRepositoryProvider).findCard(id);
+        if (card != null) pinned.add(card);
+      }
       if (!mounted) return;
       setState(() {
         _session = session;
         _messages = messages;
         _memories = memories;
-        _config = _config.copyWith(hasApiKey: hasKey);
-        _trimmedIds = messages.where((m) => m.trimmed).map((m) => m.id).toList();
+        _config = config;
+        _pinnedCards = pinned;
+        _trimmedIds = messages
+            .where((m) => m.trimmed)
+            .map((m) => m.id)
+            .toList();
         _loading = false;
       });
       _scrollToBottom();
@@ -87,8 +125,12 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
   Future<void> _send() async {
     final text = _input.text.trim();
     if (text.isEmpty || _sending || _session == null) return;
-    if (!_config.hasApiKey) {
-      _toast('还没开云端 AI：去 设置 · AI 配置');
+    if (!_config.isReady) {
+      _toast(
+        _config.hasApiKey
+            ? '云端 AI 还没开启：去 设置 · AI 打开开关'
+            : '还没开云端 AI：去 设置 · AI 配置',
+      );
       return;
     }
     setState(() {
@@ -107,11 +149,21 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
       setState(() => _messages = [..._messages, userMsg]);
       _scrollToBottom();
 
-      // 2) 按预算组装上下文（ADR-001 A）。
+      // 2) 本地检索召回（ADR-001 B）：带进来的卡优先，再按关键词/标签命中。
+      final recalled = await ref
+          .read(aiRecallServiceProvider)
+          .recall(
+            // 召回只在当前科目里找；没有科目时只带 pin 的卡。
+            deckId: ref.read(currentDeckProvider)?.id ?? 0,
+            query: text,
+            pinnedCardIds: _pinnedCards.map((c) => c.id).toList(),
+          );
+
+      // 3) 按预算组装上下文（ADR-001 A）。
       final plan = planAiContext(
         sessionPrompt: _session!.prompt,
         memories: _memories,
-        recalledCards: const [], // v2.1 接 bge 向量召回；v2 先只用标签+关键词
+        recalledCards: [for (final r in recalled) r.line],
         messages: _messages.where((m) => m.id != userMsg.id).toList(),
       );
       if (plan.trimmedMessageIds.isNotEmpty) {
@@ -119,23 +171,26 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
         setState(() => _trimmedIds = plan.trimmedMessageIds);
       }
 
-      // 3) 调云端。
+      // 4) 调云端。
       final key = await ref.read(aiSecretStoreProvider).readApiKey();
-      final client = OpenAiCompatibleClient(baseUrl: _config.baseUrl);
+      final client = OpenAiCompatibleClient(baseUrl: _config.effectiveBaseUrl);
       final reply = await client.complete(
         AiChatRequest(
           plan: plan,
           userMessage: text,
-          model: _session!.model.isNotEmpty ? _session!.model : _config.model,
+          model: _session!.model.isNotEmpty
+              ? _session!.model
+              : _config.effectiveModel,
         ),
         apiKey: key ?? '',
       );
 
-      // 4) AI 回复也落库。
+      // 5) AI 回复也落库，并记住这次用到的召回卡（下次仍能带上）。
       final aiMsg = await repo.appendMessage(
         sessionId: widget.sessionId,
         role: AiRole.assistant,
         content: reply,
+        citedCardIds: [for (final r in recalled) r.cardId],
       );
       if (!mounted) return;
       setState(() {
@@ -192,6 +247,7 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
                 child: Column(
                   children: [
                     _header(t),
+                    if (_pinnedCards.isNotEmpty) _pinnedStrip(t),
                     if (_trimmedIds.isNotEmpty) _trimBanner(t),
                     Expanded(
                       child: _messages.isEmpty
@@ -237,13 +293,51 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
           ),
           IconButton(
             tooltip: '会话设置',
-            onPressed: _config.hasApiKey ? _openSettingsSheet : () => _toast('先配置云端 AI'),
+            onPressed: _openSettingsSheet,
             icon: const Icon(Icons.settings_outlined, size: 20),
             color: t.colors.text2,
           ),
         ],
       ),
     );
+  }
+
+  /// 带进来的卡：明确显示「这次提问会带上哪几张」，可一键移除。
+  Widget _pinnedStrip(PaperTheme t) {
+    return Container(
+      width: double.infinity,
+      color: t.colors.accentSoft,
+      padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+      child: Row(
+        children: [
+          Icon(Icons.attach_file, size: 14, color: t.colors.accentStrong),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              '本次带上 ${_pinnedCards.length} 张卡：'
+              '${_pinnedCards.map((c) => _shortFront(c)).join("、")}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, color: t.colors.accentStrong),
+            ),
+          ),
+          IconButton(
+            tooltip: '不带卡',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => setState(() => _pinnedCards = const []),
+            icon: Icon(Icons.close, size: 16, color: t.colors.accentStrong),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _shortFront(CardItem c) {
+    final raw = c.front.isNotEmpty
+        ? c.front
+        : (c.isChoice ? c.choiceQuestion : c.clozeText);
+    final flat = raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return flat.length <= 12 ? flat : '${flat.substring(0, 12)}…';
   }
 
   /// ADR-001 §3：裁剪必须可见。
@@ -340,10 +434,9 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
   }
 
   String _firstLine(String text) {
-    final line = text.split('\n').firstWhere(
-      (l) => l.trim().isNotEmpty,
-      orElse: () => text,
-    );
+    final line = text
+        .split('\n')
+        .firstWhere((l) => l.trim().isNotEmpty, orElse: () => text);
     return line.length > 60 ? '${line.substring(0, 60)}…' : line;
   }
 
@@ -361,7 +454,7 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
 
   /// 输入栏：透明底、无上边框（契约 §7.14）；未配置时禁用并提示。
   Widget _composer(PaperTheme t) {
-    final enabled = _config.hasApiKey && !_sending;
+    final enabled = _config.isReady && !_sending;
     return Padding(
       // 与底部导航有意重叠 5（契约 §7.13）。
       padding: const EdgeInsets.fromLTRB(12, 6, 12, 5),
@@ -380,7 +473,10 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
                 filled: true,
                 fillColor: t.colors.surface,
                 isDense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(t.radii.md),
                   borderSide: BorderSide(color: t.colors.border),
@@ -416,7 +512,9 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
   /// 会话设置抽屉（契约 §8.1：要做真的，不是 toast）。
   Future<void> _openSettingsSheet() async {
     final t = PaperTheme.of(context);
-    final promptController = TextEditingController(text: _session?.prompt ?? '');
+    final promptController = TextEditingController(
+      text: _session?.prompt ?? '',
+    );
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -454,7 +552,9 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Row(
                     children: [
-                      const Expanded(child: Text('会话类型', style: TextStyle(fontSize: 13))),
+                      const Expanded(
+                        child: Text('会话类型', style: TextStyle(fontSize: 13)),
+                      ),
                       SegmentedButton<AiSessionKind>(
                         segments: const [
                           ButtonSegment(
@@ -473,7 +573,9 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
                           final ok = await _confirmDiscard();
                           if (!ok || !mounted) return;
                           final updated = _session!.copyWith(kind: next);
-                          await ref.read(aiRepositoryProvider).updateSession(updated);
+                          await ref
+                              .read(aiRepositoryProvider)
+                              .updateSession(updated);
                           setState(() => _session = updated);
                         },
                       ),
@@ -492,14 +594,21 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
                 ),
                 const SizedBox(height: 8),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
                   child: SizedBox(
                     width: double.infinity,
                     child: FilledButton(
                       onPressed: () async {
                         final navigator = Navigator.of(context);
-                        final updated = _session!.copyWith(prompt: promptController.text);
-                        await ref.read(aiRepositoryProvider).updateSession(updated);
+                        final updated = _session!.copyWith(
+                          prompt: promptController.text,
+                        );
+                        await ref
+                            .read(aiRepositoryProvider)
+                            .updateSession(updated);
                         if (!mounted) return;
                         setState(() => _session = updated);
                         navigator.pop();
@@ -541,10 +650,9 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
   Future<void> _clearMessages() async {
     final first = _messages.isEmpty ? null : _messages.first.id;
     if (first == null) return;
-    await ref.read(aiRepositoryProvider).deleteMessagesFrom(
-      widget.sessionId,
-      messageId: first,
-    );
+    await ref
+        .read(aiRepositoryProvider)
+        .deleteMessagesFrom(widget.sessionId, messageId: first);
     if (!mounted) return;
     setState(() {
       _messages = const [];

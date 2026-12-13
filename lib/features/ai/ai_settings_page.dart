@@ -5,6 +5,7 @@ import '../../core/providers.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import 'ai_repository.dart';
+import 'ai_secret_store.dart';
 
 /// /settings/ai —— 设置 · AI（契约 §3.8）。
 ///
@@ -17,11 +18,12 @@ class AiSettingsPage extends ConsumerStatefulWidget {
 }
 
 class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
-  final _provider = TextEditingController();
   final _model = TextEditingController();
   final _baseUrl = TextEditingController();
   final _apiKey = TextEditingController();
 
+  /// 厂商是**选择项**，不是文本框（GPT / Claude 已不再提供）。
+  AiProvider _provider = AiProvider.deepseek;
   bool _hasKey = false;
   bool _enabled = false;
   bool _wideSessionList = true;
@@ -37,7 +39,6 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
 
   @override
   void dispose() {
-    _provider.dispose();
     _model.dispose();
     _baseUrl.dispose();
     _apiKey.dispose();
@@ -46,10 +47,17 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
 
   Future<void> _load() async {
     final hasKey = await ref.read(aiSecretStoreProvider).hasApiKey();
+    final config = await ref
+        .read(aiCloudConfigStoreProvider)
+        .load(hasApiKey: hasKey);
     final memories = await ref.read(aiRepositoryProvider).listMemories();
     if (!mounted) return;
     setState(() {
       _hasKey = hasKey;
+      _enabled = config.enabled;
+      _provider = config.provider;
+      _model.text = config.effectiveModel;
+      _baseUrl.text = config.effectiveBaseUrl;
       _memories = memories;
       _loading = false;
     });
@@ -131,7 +139,10 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
               Icon(Icons.check_circle, size: 16, color: t.colors.success),
               const SizedBox(width: 8),
               const Expanded(
-                child: Text('bge-small-zh-v1.5', style: TextStyle(fontSize: 13)),
+                child: Text(
+                  'bge-small-zh-v1.5',
+                  style: TextStyle(fontSize: 13),
+                ),
               ),
               Text(
                 '已就绪',
@@ -184,33 +195,64 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
                 if (!ok) return;
               }
               setState(() => _enabled = value);
+              await _persistConfig();
             },
           ),
-          const SizedBox(height: 4),
-          TextField(
-            controller: _provider,
-            decoration: const InputDecoration(
-              labelText: '服务商',
-              hintText: 'openai / deepseek / custom',
-              isDense: true,
+          const SizedBox(height: 8),
+          // 厂商是选项，模型名是输入框：两件事分开（GPT / Claude 不再提供）。
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              '厂商',
+              style: TextStyle(fontSize: 12, color: t.colors.text2),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<AiProvider>(
+              segments: [
+                for (final p in AiProvider.values)
+                  ButtonSegment(value: p, label: Text(p.label)),
+              ],
+              selected: {_provider},
+              showSelectedIcon: false,
+              onSelectionChanged: (value) {
+                final next = value.first;
+                if (next == _provider) return;
+                setState(() {
+                  _provider = next;
+                  // 换厂商就把模型与地址填成该厂商的预设，用户仍可改。
+                  _model.text = next.defaultModel;
+                  _baseUrl.text = next.defaultBaseUrl;
+                });
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
           // 契约 §7.16：必须有独立的「模型名」输入框。
           TextField(
             controller: _model,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: '模型名',
-              hintText: '例如 gpt-4o-mini / deepseek-chat',
+              hintText: _provider == AiProvider.custom
+                  ? '例如 your-model-name'
+                  : '默认 ${_provider.defaultModel}',
+              helperText: _provider == AiProvider.deepseek
+                  ? '${modelDisplayName(_model.text)} · 可改成 deepseek-v4-pro'
+                  : null,
               isDense: true,
             ),
+            onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 10),
           TextField(
             controller: _baseUrl,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Base URL',
-              hintText: 'https://api.example.com/v1',
+              hintText: _provider == AiProvider.custom
+                  ? 'https://api.example.com/v1'
+                  : _provider.defaultBaseUrl,
               isDense: true,
             ),
           ),
@@ -238,17 +280,28 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
             ],
           ),
           const SizedBox(height: 10),
+          // 两个按钮并排：用 Expanded 均分会在窄屏把「清除密钥」挤成两行并裁掉
+          // 底部（真机 1080dp/3x 下抓到），改成定宽 + 主按钮占满剩余。
           Row(
             children: [
-              Expanded(
+              SizedBox(
+                width: 108,
                 child: OutlinedButton(
                   onPressed: _hasKey ? _clearKey : null,
-                  child: const Text('清除密钥'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    textStyle: const TextStyle(fontSize: 13),
+                  ),
+                  child: const Text(
+                    '清除密钥',
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
-                flex: 2,
                 child: FilledButton(
                   onPressed: _saveCloud,
                   child: const Text('保存配置'),
@@ -290,21 +343,34 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
     if (key.isNotEmpty) {
       await ref.read(aiSecretStoreProvider).saveApiKey(key);
     }
+    await _persistConfig();
     _apiKey.clear();
     await _load();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已保存（密钥已加密）')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('已保存（密钥已加密）')));
+  }
+
+  /// 把厂商 / 模型 / Base URL / 开关写进 app_settings（密钥仍单独存）。
+  Future<void> _persistConfig() async {
+    await ref
+        .read(aiCloudConfigStoreProvider)
+        .save(
+          AiCloudConfig(
+            enabled: _enabled,
+            provider: _provider,
+            model: _model.text.trim(),
+            baseUrl: _baseUrl.text.trim(),
+          ),
+        );
   }
 
   Future<void> _clearKey() async {
     await ref.read(aiSecretStoreProvider).clearApiKey();
     await _load();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('密钥已清除')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('密钥已清除')));
   }
 
   /// ③ 会话列表。
@@ -352,7 +418,9 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
             opacity: _globalMemoryEnabled ? 1 : 0.45,
             child: Column(
               children: [
-                for (final m in _memories.where((m) => m.scope == AiMemoryScope.global))
+                for (final m in _memories.where(
+                  (m) => m.scope == AiMemoryScope.global,
+                ))
                   ListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
@@ -368,24 +436,28 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
                       value: m.enabled && _globalMemoryEnabled,
                       onChanged: _globalMemoryEnabled
                           ? (v) async {
-                              await ref.read(aiRepositoryProvider).updateMemory(
-                                AiMemory(
-                                  id: m.id,
-                                  scope: m.scope,
-                                  sessionId: m.sessionId,
-                                  title: m.title,
-                                  content: m.content,
-                                  enabled: v,
-                                  createdAt: m.createdAt,
-                                  updatedAt: m.updatedAt,
-                                ),
-                              );
+                              await ref
+                                  .read(aiRepositoryProvider)
+                                  .updateMemory(
+                                    AiMemory(
+                                      id: m.id,
+                                      scope: m.scope,
+                                      sessionId: m.sessionId,
+                                      title: m.title,
+                                      content: m.content,
+                                      enabled: v,
+                                      createdAt: m.createdAt,
+                                      updatedAt: m.updatedAt,
+                                    ),
+                                  );
                               await _load();
                             }
                           : null,
                     ),
                   ),
-                if (_memories.where((m) => m.scope == AiMemoryScope.global).isEmpty)
+                if (_memories
+                    .where((m) => m.scope == AiMemoryScope.global)
+                    .isEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Text(
@@ -413,7 +485,11 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
           ListTile(
             dense: true,
             contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.delete_sweep_outlined, size: 20, color: t.colors.danger),
+            leading: Icon(
+              Icons.delete_sweep_outlined,
+              size: 20,
+              color: t.colors.danger,
+            ),
             title: Text(
               '清空所有 AI 会话',
               style: TextStyle(fontSize: 13, color: t.colors.danger),
@@ -461,11 +537,15 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
       ),
     );
     if (ok == true) {
-      await ref.read(aiRepositoryProvider).addMemory(
-        scope: AiMemoryScope.global,
-        title: titleController.text.trim().isEmpty ? '记忆' : titleController.text.trim(),
-        content: contentController.text.trim(),
-      );
+      await ref
+          .read(aiRepositoryProvider)
+          .addMemory(
+            scope: AiMemoryScope.global,
+            title: titleController.text.trim().isEmpty
+                ? '记忆'
+                : titleController.text.trim(),
+            content: contentController.text.trim(),
+          );
       await _load();
     }
     titleController.dispose();
@@ -497,8 +577,7 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
       await repo.deleteSession(s.id);
     }
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已清空会话')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('已清空会话')));
   }
 }

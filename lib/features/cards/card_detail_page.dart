@@ -7,6 +7,7 @@ import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import '../ai/ai_entry.dart';
 import '../decks/models.dart';
 import '../review/fsrs.dart';
 import 'cloze_view.dart';
@@ -283,6 +284,62 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
                               ),
                             ),
                             const SizedBox(height: 16),
+                            // 契约 §2.4「新增 AI 区」：解释 / 相似 / 简化，
+                            // 一律产出草稿，入库前由用户确认。
+                            PaperCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        Icons.auto_awesome_outlined,
+                                        size: 18,
+                                        color: t.colors.accentStrong,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        '问 AI',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: t.colors.text2,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: [
+                                      for (final ask in const [
+                                        AiAskKind.explain,
+                                        AiAskKind.similar,
+                                        AiAskKind.simplify,
+                                      ])
+                                        OutlinedButton.icon(
+                                          onPressed: () => _askAi(card, ask),
+                                          icon: const Icon(
+                                            Icons.chat_bubble_outline,
+                                            size: 16,
+                                          ),
+                                          label: Text(ask.label),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'AI 只产出草稿，入库前由你确认。',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: t.colors.hint,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 16),
                             PaperCard(
                               child: Row(
                                 children: [
@@ -314,6 +371,11 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
         ],
       ),
     );
+  }
+
+  /// 带这张卡去 AI 会话（提示词已按能力入口预填）。
+  Future<void> _askAi(CardItem card, AiAskKind ask) async {
+    await startAiSessionWithCards(context, ref, cardIds: [card.id], ask: ask);
   }
 
   Future<void> _bury(CardItem card) async {

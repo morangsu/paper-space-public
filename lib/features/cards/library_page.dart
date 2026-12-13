@@ -7,6 +7,7 @@ import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import '../ai/ai_entry.dart';
 import '../decks/models.dart';
 import 'models.dart';
 
@@ -178,6 +179,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 if (_selectionMode)
                   _SelectionBar(
                     count: _selectedCardIds.length,
+                    onAskAi: _askAiWithSelection,
                     onClose: _exitSelection,
                     onSelectAll: () {
                       final cards = _lastCards;
@@ -413,6 +415,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         await ref.read(cardRepositoryProvider).buryNote(noteId: card.noteId);
         ref.read(dataRevisionProvider.notifier).bump();
         _toast('已埋到明天');
+      case _CardAction.askAi:
+        await _askAi([card.id]);
       case _CardAction.delete:
         await ref.read(cardRepositoryProvider).softDeleteCard(card.id);
         ref.read(dataRevisionProvider.notifier).bump();
@@ -426,6 +430,58 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
         ref.read(dataRevisionProvider.notifier).bump();
         _toast('已移动');
     }
+  }
+
+  /// 关闭多选，把卡片带进 AI 会话（契约 §2.4 AI 区）。
+  Future<void> _askAiWithSelection() async {
+    await _askAi(_selectedCardIds.toList());
+  }
+
+  Future<void> _askAi(List<int> cardIds) async {
+    if (cardIds.isEmpty) return;
+    final ask = await _pickAskKind(cardIds.length);
+    if (ask == null || !mounted) return;
+    if (_selectionMode) setState(_exitSelection);
+    await startAiSessionWithCards(context, ref, cardIds: cardIds, ask: ask);
+  }
+
+  Future<AiAskKind?> _pickAskKind(int count) {
+    final t = PaperTheme.of(context);
+    return showModalBottomSheet<AiAskKind>(
+      context: context,
+      backgroundColor: t.colors.surface,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                '带 $count 张卡去问 AI',
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            for (final kind in AiAskKind.values)
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.auto_awesome_outlined, size: 18),
+                title: Text(kind.label, style: const TextStyle(fontSize: 13)),
+                subtitle: Text(
+                  kind.prompt,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: t.colors.hint),
+                ),
+                onTap: () => Navigator.pop(context, kind),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
   }
 
   void _toast(String text) {
@@ -475,7 +531,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   }
 }
 
-enum _CardAction { addTag, buryTomorrow, delete, move }
+enum _CardAction { addTag, buryTomorrow, askAi, delete, move }
 
 /// 卡库顶栏：标题独占一行，6 个操作单独一行（手机 3×2 的排布由 Wrap 自然换行）。
 class _LibraryHeader extends StatelessWidget {
@@ -565,11 +621,15 @@ class _SelectionBar extends StatelessWidget {
     required this.count,
     required this.onClose,
     required this.onSelectAll,
+    required this.onAskAi,
   });
 
   final int count;
   final VoidCallback onClose;
   final VoidCallback onSelectAll;
+
+  /// 把选中的卡带进 AI 会话（契约 §2.4 AI 区）。
+  final VoidCallback onAskAi;
 
   @override
   Widget build(BuildContext context) {
@@ -596,6 +656,11 @@ class _SelectionBar extends StatelessWidget {
                 color: t.colors.accentStrong,
               ),
             ),
+          ),
+          TextButton.icon(
+            onPressed: onAskAi,
+            icon: const Icon(Icons.auto_awesome_outlined, size: 16),
+            label: const Text('问 AI'),
           ),
           TextButton(onPressed: onSelectAll, child: const Text('全选')),
         ],
@@ -699,8 +764,20 @@ class _SwipeableCardState extends State<_SwipeableCard> {
                           },
                         ),
                         const Spacer(),
+                        // 左滑露出：问 AI / 删除 / 移动（三个各 148/3，避免挤压）。
                         _SwipeAction(
-                          width: _reveal / 2,
+                          width: _reveal / 3,
+                          color: t.colors.surface2,
+                          fg: t.colors.accentStrong,
+                          icon: Icons.auto_awesome_outlined,
+                          label: '问AI',
+                          onTap: () {
+                            widget.onAction(_CardAction.askAi);
+                            setState(() => _offset = 0);
+                          },
+                        ),
+                        _SwipeAction(
+                          width: _reveal / 3,
                           color: t.colors.danger.withValues(alpha: 0.12),
                           fg: t.colors.danger,
                           icon: Icons.delete_outline,
@@ -711,7 +788,7 @@ class _SwipeableCardState extends State<_SwipeableCard> {
                           },
                         ),
                         _SwipeAction(
-                          width: _reveal / 2,
+                          width: _reveal / 3,
                           color: t.colors.surface2,
                           fg: t.colors.text2,
                           icon: Icons.drive_file_move_outlined,
