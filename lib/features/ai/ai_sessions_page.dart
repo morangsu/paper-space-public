@@ -1,13 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../core/providers.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import 'ai_repository.dart';
+import 'ai_session_list.dart';
 
 /// /ai/sessions —— 全部会话列表。
+///
+/// 条目与常驻列、抽屉**共用** [AiSessionListTile]，别再各写一套。
 class AiSessionsPage extends ConsumerStatefulWidget {
   const AiSessionsPage({super.key});
 
@@ -68,61 +70,22 @@ class _AiSessionsPageState extends ConsumerState<AiSessionsPage> {
                         );
                       }
                       return ContentWidth(
-                        child: ListView.builder(
+                        child: ListView.separated(
                           padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                           itemCount: sessions.length,
+                          separatorBuilder: (context, i) =>
+                              const SizedBox(height: 8),
                           itemBuilder: (context, i) {
                             final s = sessions[i];
-                            return Dismissible(
-                              key: ValueKey(s.id),
-                              direction: DismissDirection.endToStart,
-                              background: Container(
-                                alignment: Alignment.centerRight,
-                                padding: const EdgeInsets.only(right: 20),
-                                color: t.colors.danger.withValues(alpha: 0.12),
-                                child: Icon(Icons.delete_outline, color: t.colors.danger),
-                              ),
-                              onDismissed: (_) async {
-                                await ref.read(aiRepositoryProvider).deleteSession(s.id);
+                            return AiSessionListTile(
+                              session: s,
+                              onTap: () => openAiSession(context, s),
+                              onDelete: () async {
+                                await ref
+                                    .read(aiRepositoryProvider)
+                                    .deleteSession(s.id);
                                 _reload();
                               },
-                              child: PaperCard(
-                                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                                onTap: () => context.push('/ai/session/${s.id}'),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            s.title,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            s.kind.label,
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              color: t.colors.hint,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    Icon(
-                                      Icons.chevron_right,
-                                      size: 18,
-                                      color: t.colors.text3,
-                                    ),
-                                  ],
-                                ),
-                              ),
                             );
                           },
                         ),

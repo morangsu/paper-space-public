@@ -15,6 +15,12 @@ class AiCloudConfigStore {
   static const _modelKey = 'ai_cloud_model';
   static const _baseUrlKey = 'ai_cloud_base_url';
 
+  /// 会话页宽屏是否常驻会话列表（契约 §3.6 / §7.12，默认开）。
+  static const _wideSessionListKey = 'ai_wide_session_list';
+
+  /// 「把这条记下来吗？」是否默认就记（契约 §3.6 记忆定位，默认开）。
+  static const _rememberMemoryKey = 'ai_remember_memory_by_default';
+
   /// 读配置；缺项一律回落到厂商预设（DeepSeek / deepseek-flash）。
   Future<AiCloudConfig> load({bool hasApiKey = false}) async {
     final rows = await _db
@@ -44,6 +50,35 @@ class AiCloudConfigStore {
       await _put(_baseUrlKey, config.baseUrl.trim());
     });
   }
+
+  /// 读一个布尔开关；缺项回落到 [fallback]。
+  ///
+  /// 这两类开关**不是云端配置**（与密钥、厂商无关），只是本机界面偏好，
+  /// 所以单独存取，不进 [AiCloudConfig]。
+  Future<bool> _loadFlag(String key, bool fallback) async {
+    final rows = await _db
+        .customSelect('SELECT key, value FROM app_settings')
+        .get();
+    for (final row in rows) {
+      if (row.read<String>('key') == key) {
+        return row.read<String>('value') == 'true';
+      }
+    }
+    return fallback;
+  }
+
+  /// 会话页是否在宽屏常驻会话列表（契约 §7.12，默认开）。
+  Future<bool> loadWideSessionList() => _loadFlag(_wideSessionListKey, true);
+
+  Future<void> saveWideSessionList(bool value) =>
+      _put(_wideSessionListKey, value ? 'true' : 'false');
+
+  /// 「把这条记下来吗？」是否默认就记、不再逐条反问（契约 §3.6）。
+  Future<bool> loadRememberMemoryByDefault() =>
+      _loadFlag(_rememberMemoryKey, true);
+
+  Future<void> saveRememberMemoryByDefault(bool value) =>
+      _put(_rememberMemoryKey, value ? 'true' : 'false');
 
   Future<void> _put(String key, String value) async {
     await _db
