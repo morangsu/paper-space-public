@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 
 import '../features/ai/ai_drafts_page.dart';
+import '../features/ai/ai_from_text_page.dart';
 import '../features/ai/ai_page.dart';
 import '../features/ai/ai_session_page.dart';
 import '../features/ai/ai_settings_page.dart';
@@ -171,6 +172,11 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/ai/drafts',
       builder: (context, state) => const ShelledPage(child: AiDraftsPage()),
+    ),
+    // 「从文本生成卡」的粘贴入口（四宫格第三格以前没有真实落地）。
+    GoRoute(
+      path: '/ai/from-text',
+      builder: (context, state) => const ShelledPage(child: AiFromTextPage()),
     ),
     GoRoute(
       path: '/tags',
