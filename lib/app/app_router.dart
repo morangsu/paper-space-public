@@ -1,6 +1,10 @@
 import 'package:go_router/go_router.dart';
 
+import '../features/ai/ai_drafts_page.dart';
 import '../features/ai/ai_page.dart';
+import '../features/ai/ai_session_page.dart';
+import '../features/ai/ai_settings_page.dart';
+import '../features/ai/ai_sessions_page.dart';
 import '../features/cards/card_detail_page.dart';
 import '../features/cards/card_history_page.dart';
 import '../features/cards/editor_page.dart';
@@ -136,6 +140,21 @@ final appRouter = GoRouter(
       path: '/stats',
       builder: (context, state) => const ShelledPage(child: StatsPage()),
     ),
+    // 阶段④：AI 会话（铺满视口，所以不走 ShelledPage 的常规内边距）。
+    GoRoute(
+      path: '/ai/session/:id',
+      builder: (context, state) => AiSessionPage(
+        sessionId: int.parse(state.pathParameters['id']!),
+      ),
+    ),
+    GoRoute(
+      path: '/ai/sessions',
+      builder: (context, state) => const ShelledPage(child: AiSessionsPage()),
+    ),
+    GoRoute(
+      path: '/ai/drafts',
+      builder: (context, state) => const ShelledPage(child: AiDraftsPage()),
+    ),
     GoRoute(
       path: '/tags',
       builder: (context, state) => const ShelledPage(child: TagsPage()),
@@ -168,6 +187,10 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/settings/scheduler',
       builder: (context, state) => const ShelledPage(child: SchedulerPage()),
+    ),
+    GoRoute(
+      path: '/settings/ai',
+      builder: (context, state) => const ShelledPage(child: AiSettingsPage()),
     ),
     GoRoute(
       path: '/settings/appearance',

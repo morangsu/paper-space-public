@@ -45,6 +45,11 @@ class SettingsPage extends ConsumerWidget {
                           onTap: () => context.push('/decks'),
                         ),
                         _Tile(
+                          icon: Icons.auto_awesome_outlined,
+                          title: 'AI',
+                          onTap: () => context.push('/settings/ai'),
+                        ),
+                        _Tile(
                           icon: Icons.speed_outlined,
                           title: AppStrings.scheduler,
                           onTap: () => context.push('/settings/scheduler'),

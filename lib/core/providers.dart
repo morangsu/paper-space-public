@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../features/ai/ai_repository.dart';
+import '../features/ai/ai_secret_store.dart';
 import '../features/cards/card_history_repository.dart';
 import '../features/cards/card_repository_impl.dart';
 import '../features/cards/models.dart';
@@ -78,6 +80,16 @@ final tagRepositoryProvider = Provider<TagRepository>(
 
 final statsRepositoryProvider = Provider<StatsRepository>(
   (ref) => DriftStatsRepository(ref.watch(databaseProvider)),
+);
+
+/// 阶段④：AI 数据层。
+final aiRepositoryProvider = Provider<AiRepository>(
+  (ref) => DriftAiRepository(ref.watch(databaseProvider)),
+);
+
+/// 云端密钥存储（默认走 Keystore + AES-GCM；测试可 override 成内存实现）。
+final aiSecretStoreProvider = Provider<AiSecretStore>(
+  (ref) => EncryptedAiSecretStore(),
 );
 
 final syncSettingsRepositoryProvider = Provider<SyncSettingsRepository>(
