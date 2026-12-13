@@ -32,8 +32,7 @@ class AiRecallService {
       if (out.length >= limit) break;
       if (!seen.add(id)) continue;
       final card = await _cards.findCard(id);
-      if (card == null || card.isChoice && card.choiceQuestion.isEmpty)
-        continue;
+      if (card == null) continue;
       out.add(RecalledCard(cardId: id, line: render(card)));
     }
 
