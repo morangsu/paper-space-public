@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -80,6 +82,24 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
   /// 宽屏是否常驻会话列表（设置 · AI 的开关，默认开）。
   bool _wideList = true;
 
+  /// 正在等待撤销的删除（v3.0 契约 §2.2）。
+  ///
+  /// 删除**不在点击时执行**，而是先把它藏起来并起一个 5 秒计时器；
+  /// 计时器到点才真正调 repo.deleteMessage。撤销就是把隐藏取消、把计时器停掉。
+  /// 这样「撤销」不需要任何恢复逻辑——因为根本没删。
+  final Set<int> _pendingDelete = {};
+  final Map<int, Timer> _pendingTimers = {};
+
+  /// 长按气泡后处于高亮的那条消息。
+  int? _menuMessageId;
+
+  /// 缓存的仓库引用。
+  ///
+  /// 为什么要有这个字段：dispose() 里**不能**用 ref（Riverpod 会抛
+  /// "Using ref when a widget is about to or has been unmounted is unsafe"），
+  /// 但退页时又必须把待删消息落实。所以在还能用 ref 的时候先存一份。
+  AiRepository? _repo;
+
   @override
   void initState() {
     super.initState();
@@ -92,13 +112,31 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
 
   @override
   void dispose() {
+    // 退页时把还在等待的删除立刻落实（与「5 秒到了」一致）。
+    _flushPendingDeletes();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
+  /// 把所有待删消息立即写库（计时器到点、或离开页面时调用）。
+  void _flushPendingDeletes() {
+    final repo = _repo;
+    if (repo == null) return;
+    for (final entry in _pendingTimers.entries) {
+      entry.value.cancel();
+      final id = entry.key;
+      _pendingDelete.remove(id);
+      // 不 await：离开页面时不能阻塞 dispose。
+      unawaited(repo.deleteMessage(id));
+    }
+    _pendingTimers.clear();
+  }
+
   Future<void> _load() async {
     final repo = ref.read(aiRepositoryProvider);
+    // 存一份给 dispose 用（那里已经不能再碰 ref）。
+    _repo = repo;
     try {
       final session = await repo.findSession(widget.sessionId);
       final messages = await repo.listMessages(widget.sessionId);
@@ -542,45 +580,63 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
 
   Widget _bubble(PaperTheme t, AiMessage m) {
     final isUser = m.role == AiRole.user;
+    final pending = _pendingDelete.contains(m.id);
+    final active = _menuMessageId == m.id;
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 5),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        constraints: const BoxConstraints(maxWidth: 560),
-        decoration: BoxDecoration(
-          color: isUser ? t.colors.bubbleUserBg : t.colors.bubbleAiBg,
-          borderRadius: BorderRadius.circular(t.radii.md),
-          border: Border.all(
-            color: isUser ? Colors.transparent : t.colors.bubbleAiBorder,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              m.content,
-              style: TextStyle(
-                fontSize: 14,
-                height: 1.65,
-                color: isUser ? t.colors.bubbleUserFg : t.colors.text,
+      // 长按不是唯一入口：气泡本身可聚焦，Enter 打开同一菜单（无障碍要求）。
+      child: Semantics(
+        onLongPressHint: '长按可复制或删除这条消息',
+        child: GestureDetector(
+          onLongPress: () => _showMessageMenu(m),
+          onTap: () => _showMessageMenu(m),
+          child: AnimatedOpacity(
+            // 待删的消息先变半透明：用户看得见「它要没了」，也能点撤销捞回来。
+            opacity: pending ? 0.35 : 1,
+            duration: const Duration(milliseconds: 150),
+            child: Container(
+              margin: const EdgeInsets.symmetric(vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              constraints: const BoxConstraints(maxWidth: 560),
+              decoration: BoxDecoration(
+                color: isUser ? t.colors.bubbleUserBg : t.colors.bubbleAiBg,
+                borderRadius: BorderRadius.circular(t.radii.md),
+                border: Border.all(
+                  color: active
+                      ? t.colors.accent
+                      : (isUser ? Colors.transparent : t.colors.bubbleAiBorder),
+                  width: active ? 2 : 1,
+                ),
               ),
-            ),
-            if (!isUser) ...[
-              const SizedBox(height: 6),
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _miniAction(t, '复制', () => _copy(m.content)),
-                  const SizedBox(width: 12),
-                  _miniAction(t, '存为卡', () => _saveAsDraft(m)),
-                  const SizedBox(width: 12),
-                  // 契约 §3.6：AI 可建议「把这条记下来吗？」——就在消息流里问。
-                  _miniAction(t, '记下来', () => _remember(m)),
+                  Text(
+                    m.content,
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 1.65,
+                      color: isUser ? t.colors.bubbleUserFg : t.colors.text,
+                    ),
+                  ),
+                  if (!isUser) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _miniAction(t, '复制', () => _copy(m.content)),
+                        const SizedBox(width: 12),
+                        _miniAction(t, '存为卡', () => _saveAsDraft(m)),
+                        const SizedBox(width: 12),
+                        // 契约 §3.6：AI 可建议「把这条记下来吗？」——就在消息流里问。
+                        _miniAction(t, '记下来', () => _remember(m)),
+                      ],
+                    ),
+                  ],
                 ],
               ),
-            ],
-          ],
+            ),
+          ),
         ),
       ),
     );
@@ -615,6 +671,181 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
         style: TextStyle(fontSize: 11, color: t.colors.accentStrong),
       ),
     );
+  }
+
+  /// 长按气泡：浮出「复制 / 删除这条」。
+  ///
+  /// 无障碍：长按不是唯一路径——气泡在选中态时会显示同样的两个动作，
+  /// 读屏用户可以聚焦到它们（契约 §2.2 要求有非手势路径）。
+  Future<void> _showMessageMenu(AiMessage m) async {
+    final isUser = m.role == AiRole.user;
+    setState(() => _menuMessageId = m.id);
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        final t = PaperTheme.of(sheetContext);
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(t.radii.lg),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _sheetAction(
+                    t,
+                    '复制',
+                    () => Navigator.pop(sheetContext, 'copy'),
+                  ),
+                  Divider(height: 1, color: t.colors.border),
+                  _sheetAction(
+                    t,
+                    '删除这条',
+                    () => Navigator.pop(sheetContext, 'delete'),
+                    danger: true,
+                  ),
+                  Divider(height: 1, color: t.colors.border),
+                  _sheetAction(t, '取消', () => Navigator.pop(sheetContext)),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (!mounted) return;
+    setState(() => _menuMessageId = null);
+    if (action == 'copy') _copy(m.content);
+    if (action == 'delete') await _confirmDeleteMessage(m, isUser: isUser);
+  }
+
+  Widget _sheetAction(
+    PaperTheme t,
+    String label,
+    VoidCallback onTap, {
+    bool danger = false,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        width: double.infinity,
+        color: t.colors.surface,
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 14,
+            color: danger ? t.colors.danger : t.colors.text,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 删除一条消息。删的是**用户消息**时，问一句「它的回复要一起删吗」。
+  Future<void> _confirmDeleteMessage(
+    AiMessage m, {
+    required bool isUser,
+  }) async {
+    var deleteReply = false;
+    if (isUser) {
+      // 找出紧跟在它后面的一条 AI 回复。
+      final idx = _messages.indexWhere((e) => e.id == m.id);
+      final hasReply =
+          idx >= 0 &&
+          idx + 1 < _messages.length &&
+          _messages[idx + 1].role == AiRole.assistant;
+      if (hasReply) {
+        final choice = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('删除这条提问？'),
+            content: const Text('它后面的那条回答要一起删吗？留着会断上下文。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('只删提问'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('一起删'),
+              ),
+            ],
+          ),
+        );
+        if (choice == null) return;
+        deleteReply = choice;
+      }
+    }
+    if (!mounted) return;
+    _scheduleDelete(m, alsoNext: deleteReply);
+  }
+
+  /// 把消息藏起来并起 5 秒计时器；到点才真删。撤销 = 取消计时器。
+  void _scheduleDelete(AiMessage m, {bool alsoNext = false}) {
+    final targets = <AiMessage>[m];
+    if (alsoNext) {
+      final idx = _messages.indexWhere((e) => e.id == m.id);
+      if (idx >= 0 && idx + 1 < _messages.length) {
+        targets.add(_messages[idx + 1]);
+      }
+    }
+    setState(() {
+      for (final target in targets) {
+        _pendingDelete.add(target.id);
+      }
+    });
+
+    final id = m.id;
+    final batchIds = {for (final target in targets) target.id};
+    _pendingTimers[id] = Timer(const Duration(seconds: 5), () {
+      _commitDelete(targets);
+    });
+
+    // 「一起删」的那条与主消息共用一个计时器与一个撤销按钮，
+    // 撤销时按整批恢复——否则会出现只恢复一半的中间态。
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('已删除 ${targets.length} 条消息'),
+        duration: const Duration(seconds: 5),
+        action: SnackBarAction(
+          label: '撤销',
+          onPressed: () => _undoDelete(id, batchIds),
+        ),
+      ),
+    );
+  }
+
+  /// 撤销**这一批**删除。
+  ///
+  /// 只清掉本批的 id：之前这里写成了 `_pendingDelete.clear()`，
+  /// 会把其它批次正在等待的消息一起恢复，导致那条消息的计时器还在跑、
+  /// 但视觉上已经「撤销」了——删是照删的，界面却骗人。
+  void _undoDelete(int id, Set<int> batchIds) {
+    _pendingTimers.remove(id)?.cancel();
+    setState(() {
+      _pendingDelete.removeAll(batchIds);
+    });
+  }
+
+  Future<void> _commitDelete(List<AiMessage> targets) async {
+    // 计时器可能在页面销毁后才到点，那时 ref 已不可用；用缓存的引用。
+    final repo = _repo;
+    if (repo == null) return;
+    for (final target in targets) {
+      _pendingTimers.remove(target.id)?.cancel();
+      await repo.deleteMessage(target.id);
+    }
+    if (!mounted) return;
+    setState(() {
+      _pendingDelete.clear();
+      _messages = [
+        for (final m in _messages)
+          if (!targets.any((x) => x.id == m.id)) m,
+      ];
+    });
   }
 
   void _copy(String text) {

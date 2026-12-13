@@ -1,5 +1,30 @@
 # 更新记录
 
+## 3.0.0 — 2026-12-14
+
+**AI 对话记录管理**（v3 第一版；schema 仍是 5，无迁移）
+
+- 长按消息气泡 → 复制 / 删除这条；删除是**物理** `DELETE`，会话仍是软删（`deleted_at`）
+- 删除**延迟 5 秒写库**：撤销就是取消计时器，不需要恢复逻辑；到点或退页才落实
+- 删用户提问时追问「它后面的回答要一起删吗」；一起删则两条绑成一批，共用一个撤销
+- 会话列表左滑改为 `confirmDismiss` 弹确认框，不再一次手势就删掉
+- 设置 · AI 新增「彻底清除 AI 对话」：事务内删会话 + 消息 + `scope='session'` 记忆，
+  保留 global 记忆与草稿；确认需手输「删除」或 `delete`
+- 「复制」做成真的 `Clipboard.setData`
+
+**修复**
+
+- 彻底清除对话框的 controller 由页面持有、`showDialog` 返回即 dispose，
+  而关闭动画仍在重建 `TextField` → `A TextEditingController was used after being disposed`。
+  抽成 `_PurgeDialog` 自行持有释放
+- 同一对话框的 `Column` 无滚动容器，小屏/大字体下 `RenderFlex overflowed by 99637 pixels`，
+  改 `SingleChildScrollView`
+- `_SettingsFailedView` 渲染在 `MaterialApp` 之外，缺 `Directionality`/`Material`
+  导致兜底页在真机上自己变成整屏红色错误页，已补祖先
+- 撤销删除时误用 `_pendingDelete.clear()` 会连别的批次一起恢复（界面说撤销了、实际照删），
+  改为只清本批 id
+- `dispose()` 里读 `ref` 触发 Riverpod「unmounted 后使用 ref」断言，改为缓存 `_repo`
+
 ## 2.1.0 — 2026-12-13
 
 **本地向量检索（AI 召回从关键词换成真语义）**

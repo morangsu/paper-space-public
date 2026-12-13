@@ -97,9 +97,16 @@ class _SettingsFailedView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = dark ? paperDark : paperLight;
-    return ColoredBox(
-      color: c.bg,
-      child: Center(
+    // 这个页面渲染在 MaterialApp **之外**（settings 还没就绪，router 都没建），
+    // 所以没有任何祖先提供 Directionality / Material：
+    // 少了前者 Icon 直接抛「No Directionality widget found」，
+    // 少了后者 FilledButton 会找不到 Material 祖先。
+    // 真机上这两个都会把兜底页本身变成红色错误屏——兜底页自己先崩了，很荒唐。
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Material(
+        color: c.bg,
+        child: Center(
         child: Padding(
           padding: const EdgeInsets.all(28),
           child: Column(
@@ -135,6 +142,7 @@ class _SettingsFailedView extends StatelessWidget {
               ),
             ],
           ),
+        ),
         ),
       ),
     );
