@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_space/core/db/database.dart';
 import 'package:paper_space/features/ai/ai_repository.dart';
+import 'package:paper_space/features/cards/models.dart';
 import 'package:paper_space/features/settings/backup_models.dart';
 import 'package:paper_space/features/settings/export_service.dart';
 import 'package:paper_space/features/settings/restore_service.dart';
@@ -240,6 +241,47 @@ void main() {
           )
           .getSingleOrNull();
       expect(restoredCard, isNotNull);
+    });
+  });
+
+  group('草稿卡型随备份保真', () {
+    test('填空与选择题草稿恢复后仍是原卡型', () async {
+      await _seedDeck(db);
+      final repo = DriftAiRepository(db);
+      await repo.addDraft(
+        front: '駅へ行きます',
+        back: '',
+        modelType: NoteModelType.cloze,
+        fields: {'text': '駅{{c1::へ}}行きます。'},
+      );
+      await repo.addDraft(
+        front: '哪个是供能细胞器？',
+        back: '',
+        modelType: NoteModelType.choice,
+        fields: {
+          'question': '哪个是供能细胞器？',
+          'options': ['线粒体', '核糖体'],
+          'answer': 1,
+        },
+      );
+
+      final pkg = await ExportService(db).buildPackage();
+      final target = AppDatabase.inMemory();
+      addTearDown(() async => target.close());
+      await RestoreService(target).apply(pkg);
+
+      final drafts = await DriftAiRepository(target).listDrafts();
+      expect(drafts, hasLength(2));
+      final cloze = drafts.firstWhere(
+        (d) => d.modelType == NoteModelType.cloze,
+      );
+      expect(cloze.clozeText, '駅{{c1::へ}}行きます。');
+      final choice = drafts.firstWhere(
+        (d) => d.modelType == NoteModelType.choice,
+      );
+      expect(choice.choiceQuestion, '哪个是供能细胞器？');
+      expect(choice.choiceOptions, ['线粒体', '核糖体']);
+      expect(choice.choiceAnswer, 1);
     });
   });
 
