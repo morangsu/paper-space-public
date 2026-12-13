@@ -25,19 +25,28 @@ class BgeEmbedder {
   final OrtSession _session;
   final _WordPieceTokenizer _tokenizer;
 
-  static BgeEmbedder? _instance;
+  static Future<BgeEmbedder>? _instance;
 
-  /// 进程内单例：模型加载约 90ms，不能每次召回都重来。
-  static Future<BgeEmbedder> instance() async {
+  /// 进程内单例：模型加载约 650ms（真机），不能每次召回都重来。
+  ///
+  /// 缓存的是 **Future 而不是结果**：补齐任务在后台跑、用户同时提问时，
+  /// 两个调用会同时进到这里。若只缓存结果，两边都会走到 createSessionFromAsset，
+  /// 建出两个 ONNX session（模型 23MB，白占一倍内存）。
+  /// 缓存 Future 则后到者直接 await 同一次加载。
+  static Future<BgeEmbedder> instance() {
     final cached = _instance;
     if (cached != null) return cached;
+    return _instance = _load();
+  }
+
+  static Future<BgeEmbedder> _load() async {
     final ort = OnnxRuntime();
     final session = await ort.createSessionFromAsset(modelAsset);
     final raw = await rootBundle.loadString(tokenizerAsset);
     final tokenizer = _WordPieceTokenizer(
       jsonDecode(raw) as Map<String, dynamic>,
     );
-    return _instance = BgeEmbedder._(session, tokenizer);
+    return BgeEmbedder._(session, tokenizer);
   }
 
   /// 单条文本 → 512 维单位向量。
