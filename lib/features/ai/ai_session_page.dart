@@ -70,6 +70,10 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
   /// 失败的那条用户消息，用于「重试」。
   String? _failedText;
 
+  /// 失败那次的用户消息 id。重试时复用它，**不能重插一条**
+  /// （否则会话里会出现两条一模一样的提问，历史也会重复带进上下文）。
+  int? _failedMessageId;
+
   /// 宽屏是否常驻会话列表（设置 · AI 的开关，默认开）。
   bool _wideList = true;
 
@@ -154,7 +158,9 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
     });
   }
 
-  Future<void> _send() async {
+  /// [retryOf] 非空表示这是一次重试：复用那条已落库的用户消息，
+  /// 不再插入新行。
+  Future<void> _send({int? retryOf}) async {
     final text = _input.text.trim();
     if (text.isEmpty || _sending || _session == null) return;
     if (!_config.isReady) {
@@ -170,17 +176,35 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
       _error = null;
     });
     final repo = ref.read(aiRepositoryProvider);
+    // 在 try 外声明：失败时要记下「这次问的是哪一条」，供再次重试复用。
+    // 重试分支不会再产生新的 userMsg，所以不能只靠它——否则第二次重试
+    // 会拿不到 id，又插一条重复消息（真机复现过）。
+    int? sentMessageId;
     try {
       // 1) 先把用户消息落库（本地永不动数据）。
-      final userMsg = await repo.appendMessage(
-        sessionId: widget.sessionId,
-        role: AiRole.user,
-        content: text,
-      );
-      _input.clear();
-      // _sending 已为 true，列表会多出三点气泡，滚动要把它露出来。
-      setState(() => _messages = [..._messages, userMsg]);
-      _scrollToBottom();
+      //    重试时**复用**上次落库的那条，不再插一条重复的提问。
+      final AiMessage sent;
+      if (retryOf != null) {
+        sent = _messages.firstWhere(
+          (m) => m.id == retryOf,
+          orElse: () => throw StateError('重试目标消息已不存在'),
+        );
+        sentMessageId = sent.id;
+        // 这条提问已经在上一次落库并显示在会话里了，输入框就不该再留着它，
+        // 否则用户会以为「还要再发一次」，一按就多插一条（真机复现过）。
+        _input.clear();
+      } else {
+        sent = await repo.appendMessage(
+          sessionId: widget.sessionId,
+          role: AiRole.user,
+          content: text,
+        );
+        sentMessageId = sent.id;
+        _input.clear();
+        // _sending 已为 true，列表会多出三点气泡，滚动要把它露出来。
+        setState(() => _messages = [..._messages, sent]);
+        _scrollToBottom();
+      }
 
       // 2) 本地检索召回（ADR-001 B）：带进来的卡优先，再按关键词/标签命中。
       final recalled = await ref
@@ -197,7 +221,8 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
         sessionPrompt: _session!.prompt,
         memories: _memories,
         recalledCards: [for (final r in recalled) r.line],
-        messages: _messages.where((m) => m.id != userMsg.id).toList(),
+        // 本次提问本身不进历史段：它由 AiChatRequest.userMessage 单独带上。
+        messages: _messages.where((m) => m.id != sent.id).toList(),
       );
       if (plan.trimmedMessageIds.isNotEmpty) {
         await repo.markTrimmed(plan.trimmedMessageIds);
@@ -233,6 +258,7 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
         _sending = false;
         _inflight = null;
         _failedText = null;
+        _failedMessageId = null;
       });
       _scrollToBottom();
     } on AiClientCancelled {
@@ -242,6 +268,7 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
         _sending = false;
         _inflight = null;
         _failedText = null;
+        _failedMessageId = null;
       });
       _toast('已停止');
     } on AiClientError catch (e) {
@@ -251,6 +278,7 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
         _sending = false;
         _inflight = null;
         _failedText = text;
+        _failedMessageId = sentMessageId;
       });
     } on AiSecretError catch (e) {
       if (!mounted) return;
@@ -259,6 +287,7 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
         _sending = false;
         _inflight = null;
         _failedText = text;
+        _failedMessageId = sentMessageId;
       });
     } catch (e) {
       if (!mounted) return;
@@ -267,6 +296,7 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
         _sending = false;
         _inflight = null;
         _failedText = text;
+        _failedMessageId = sentMessageId;
       });
     }
   }
@@ -276,15 +306,21 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
     _inflight?.cancel();
   }
 
-  /// 重试上一次失败的问题：把原文填回输入框并清掉错误，由用户确认后重发。
+  /// 重试上一次失败的问题。
+  ///
+  /// 原文已经作为用户消息落过库了，所以**不再插一条**：
+  /// 把它填回输入框、带上它的 id 重发，直接走「同一条消息再来一次」。
   void _retry() {
     final text = _failedText;
     if (text == null) return;
+    final messageId = _failedMessageId;
     setState(() {
       _input.text = text;
       _error = null;
+      _failedText = null;
+      _failedMessageId = null;
     });
-    _send();
+    _send(retryOf: messageId);
   }
 
   void _toast(String text) {
