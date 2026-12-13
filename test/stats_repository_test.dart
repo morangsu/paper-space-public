@@ -134,4 +134,49 @@ void main() {
     expect(snapshot.todayReview, 0);
     expect(snapshot.newLimit, 20);
   });
+
+  test('热力图：固定 35 格、周一在首列、两端补空', () async {
+    await cards.createBasicCard(deckId: deckId, front: 'a', back: 'b');
+    final snapshot = await stats.load(deckId: deckId, now: todayDate);
+    expect(snapshot.heatDays.length, 35);
+    // 今天必须在「最后一行 + 今天所在星期」那一格：7 列从周一起，所以列号 = weekday-1。
+    final todayIndex = 28 + (todayDate.weekday - 1);
+    final todayCell = snapshot.heatDays[todayIndex];
+    expect(todayCell != null, isTrue);
+    expect(localDateKey(todayCell!.localDate), localDateKey(todayDate));
+    // 今天之后的格子（未来）必须为 null，不能有数据。
+    for (var i = todayIndex + 1; i < 35; i++) {
+      expect(snapshot.heatDays[i] == null, isTrue, reason: '未来格子 $i 必须是空');
+    }
+    // 每个非空格子的列号必须等于它自己的星期（周一在第 0 列）。
+    for (var i = 0; i < 35; i++) {
+      final cell = snapshot.heatDays[i];
+      if (cell == null) continue;
+      expect(cell.localDate.weekday - 1, i % 7, reason: '格子 $i 列号错位');
+      expect(i <= todayIndex, isTrue, reason: '格子 $i 不该在今天之后还有数据');
+    }
+  });
+
+  test('各科待复习：按今天到期数排序，软删科目不计', () async {
+    final deck2 = (await decks.createDeck('第二个科目')).id;
+    final c1 = await cards.createBasicCard(deckId: deckId, front: 'a', back: 'b');
+    final c2 = await cards.createBasicCard(deckId: deck2, front: 'c', back: 'd');
+    final c3 = await cards.createBasicCard(deckId: deck2, front: 'e', back: 'f');
+    for (final id in [c1, c2, c3]) {
+      await (db.update(db.cards)..where((t) => t.id.equals(id))).write(
+        CardsCompanion(due: Value(todayDate.toUtc().millisecondsSinceEpoch)),
+      );
+    }
+    final gone = (await decks.createDeck('已删科目')).id;
+    await (db.update(db.decks)..where((t) => t.id.equals(gone))).write(
+      DecksCompanion(deletedAt: Value(todayDate.millisecondsSinceEpoch)),
+    );
+
+    final rows = await stats.dueByDeck(now: todayDate);
+    expect(rows.length, 2);
+    expect(rows.first.name, '第二个科目');
+    expect(rows.first.count, 2);
+    expect(rows.last.count, 1);
+    expect(rows.any((r) => r.name == '已删科目'), isFalse);
+  });
 }

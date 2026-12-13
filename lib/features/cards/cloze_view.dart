@@ -46,13 +46,69 @@ class ClozeRichText extends StatelessWidget {
           spans.add(TextSpan(text: text, style: base));
         case ClozeBlankPart(:final ord, :final answer, :final hint):
           if (!showAnswer && ord == targetOrd) {
-            spans.add(TextSpan(text: hint.isEmpty ? placeholderText : '[$hint]', style: placeholder));
+            if (hint.isNotEmpty) {
+              spans.add(TextSpan(text: '[$hint]', style: placeholder));
+            } else {
+              // 契约 §7.6：横线宽度按答案字数（上限 9em）；答案 > 6 字符时
+              // 横线保持最大长度，答案在下方（背面区）展示。
+              spans.add(
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.baseline,
+                  baseline: TextBaseline.alphabetic,
+                  child: _ClozeUnderline(
+                    length: answer.length,
+                    fontSize: base.fontSize ?? 17,
+                    color: t.colors.accentStrong,
+                  ),
+                ),
+              );
+            }
           } else {
-            spans.add(TextSpan(text: answer, style: ord == targetOrd ? highlight : base));
+            spans.add(
+              TextSpan(
+                text: answer,
+                style: ord == targetOrd ? highlight : base,
+              ),
+            );
           }
       }
     }
     return Text.rich(TextSpan(children: spans));
+  }
+}
+
+/// 填空横线：宽度 = 答案字数 × 0.62em，上限 9em（契约 §7.6）。
+class _ClozeUnderline extends StatelessWidget {
+  const _ClozeUnderline({
+    required this.length,
+    required this.fontSize,
+    required this.color,
+  });
+
+  /// 答案字符数。
+  final int length;
+  final double fontSize;
+  final Color color;
+
+  /// 超过这个字数就不再加宽（改用下方展示答案）。
+  static const int maxWidthChars = 9;
+
+  @override
+  Widget build(BuildContext context) {
+    final chars = length.clamp(2, maxWidthChars);
+    final width = chars * fontSize * 0.62;
+    // WidgetSpan 不支持零高度：用「一个不可见字符 + 下边框」画出横线，
+    // 行高跟着正文走，所以显示答案前后题目 y 不变。
+    return Container(
+      width: width,
+      margin: const EdgeInsets.symmetric(horizontal: 1),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: color.withValues(alpha: 0.55), width: 1.4),
+        ),
+      ),
+      child: Text('\u00A0', style: TextStyle(fontSize: fontSize, height: 1.0)),
+    );
   }
 }
 

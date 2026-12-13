@@ -20,6 +20,9 @@ abstract interface class TagRepository {
 
   /// 从本科目所有笔记里移除该标签（不删卡）；返回受影响笔记数。
   Future<int> remove({required int deckId, required String tag});
+
+  /// 给单篇笔记加一个标签（卡库滑动「加标签」用）；已存在则不重复添加。
+  Future<void> addTagToNote({required int noteId, required String tag});
 }
 
 class DriftTagRepository implements TagRepository {
@@ -87,6 +90,27 @@ class DriftTagRepository implements TagRepository {
         Variable.withInt(now),
         Variable.withInt(deckId),
         Variable.withString(tag),
+      ],
+      updates: {_db.notes},
+    );
+  }
+
+  @override
+  Future<void> addTagToNote({required int noteId, required String tag}) async {
+    final target = tag.trim();
+    if (target.isEmpty) throw const TagEditError('标签名不能为空');
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    // json_group_array(DISTINCT ...) 保证重复标签不会写两遍。
+    await _db.customUpdate(
+      'UPDATE notes SET tags_json = ('
+      '  SELECT json_group_array(DISTINCT v) FROM ('
+      '    SELECT je.value AS v FROM json_each(notes.tags_json) je '
+      '    UNION SELECT ?)), updated_at = ? '
+      'WHERE id = ? AND deleted_at IS NULL',
+      variables: [
+        Variable.withString(target),
+        Variable.withInt(now),
+        Variable.withInt(noteId),
       ],
       updates: {_db.notes},
     );

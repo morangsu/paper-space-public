@@ -8,6 +8,7 @@ import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import '../cards/cloze.dart';
 import '../cards/cloze_view.dart';
 import '../cards/models.dart';
 import '../decks/models.dart';
@@ -33,6 +34,14 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   Timer? _leaseTimer;
 
   bool _autoKick = false;
+
+  /// 卡型筛选（契约 §7.2）：null = 不限，跟随队列原顺序。
+  NoteModelType? _typeFilter;
+
+  /// 当前卡型筛选后的可见队列。
+  List<CardItem> get _queue => _typeFilter == null
+      ? _cards
+      : _cards.where((c) => c.modelType == _typeFilter).toList(growable: false);
 
   @override
   void initState() {
@@ -92,7 +101,10 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         _leaseTimer?.cancel();
         _leaseTimer = Timer.periodic(
           const Duration(seconds: 30),
-          (_) => repo.renewLease(sessionId: session.sessionId, now: DateTime.now().toUtc()),
+          (_) => repo.renewLease(
+            sessionId: session.sessionId,
+            now: DateTime.now().toUtc(),
+          ),
         );
       }
     } catch (e) {
@@ -106,18 +118,21 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
 
   Future<void> _grade(Grade grade) async {
     final session = _session;
-    if (session == null || _index >= _cards.length) return;
-    final card = _cards[_index];
+    final queue = _queue;
+    if (session == null || _index >= queue.length) return;
+    final card = queue[_index];
     final at = DateTime.now().toUtc();
     final elapsedMs = at.difference(_shownAt).inMilliseconds;
     try {
-      await ref.read(reviewRepositoryProvider).submitReview(
-        sessionId: session.sessionId,
-        cardId: card.id,
-        grade: grade,
-        at: at,
-        elapsedMs: elapsedMs,
-      );
+      await ref
+          .read(reviewRepositoryProvider)
+          .submitReview(
+            sessionId: session.sessionId,
+            cardId: card.id,
+            grade: grade,
+            at: at,
+            elapsedMs: elapsedMs,
+          );
       if (!mounted) return;
       setState(() {
         _index += 1;
@@ -125,11 +140,14 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         _selectedOption = null;
         _shownAt = DateTime.now().toUtc();
       });
-      if (_index >= _cards.length) {
+      if (_index >= queue.length) {
         _leaseTimer?.cancel();
         await ref
             .read(reviewRepositoryProvider)
-            .finishSession(sessionId: session.sessionId, now: DateTime.now().toUtc());
+            .finishSession(
+              sessionId: session.sessionId,
+              now: DateTime.now().toUtc(),
+            );
         if (!mounted) return;
         context.go('/session');
       }
@@ -142,25 +160,28 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   /// V1.1：把当前卡所在笔记埋到明天并跳过本卡（不写复习日志、不消耗名额）。
   Future<void> _buryCurrent() async {
     final session = _session;
-    if (session == null || _index >= _cards.length) return;
-    final card = _cards[_index];
+    final queue = _queue;
+    if (session == null || _index >= queue.length) return;
+    final card = queue[_index];
     await ref.read(cardRepositoryProvider).buryNote(noteId: card.noteId);
     ref.read(dataRevisionProvider.notifier).bump();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已埋到明天')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('已埋到明天')));
     setState(() {
       _index += 1;
       _showAnswer = false;
       _selectedOption = null;
       _shownAt = DateTime.now().toUtc();
     });
-    if (_index >= _cards.length) {
+    if (_index >= queue.length) {
       _leaseTimer?.cancel();
       await ref
           .read(reviewRepositoryProvider)
-          .finishSession(sessionId: session.sessionId, now: DateTime.now().toUtc());
+          .finishSession(
+            sessionId: session.sessionId,
+            now: DateTime.now().toUtc(),
+          );
       if (!mounted) return;
       context.go('/session');
     }
@@ -174,8 +195,14 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         title: const Text('结束本次复习？'),
         content: const Text('未评分的卡片会归还名额，下次可以继续。'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text(AppStrings.cancel)),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('结束')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text(AppStrings.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('结束'),
+          ),
         ],
       ),
     );
@@ -184,7 +211,10 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     if (session != null) {
       await ref
           .read(reviewRepositoryProvider)
-          .finishSession(sessionId: session.sessionId, now: DateTime.now().toUtc());
+          .finishSession(
+            sessionId: session.sessionId,
+            now: DateTime.now().toUtc(),
+          );
     }
     if (!mounted) return;
     context.go('/session');
@@ -216,35 +246,71 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: PaperPill(
-                            label: deck?.name ?? '未选择科目',
-                            icon: Icons.menu_book_outlined,
-                            selected: true,
-                            trailingArrow: true,
-                            onTap: () => _switchSubject(deck),
+                  child: SizedBox(
+                    // 契约 §7.10：科目胶囊 / 明天 / 停止复习 三者同高同一行，
+                    // 「明天」不带图标。高度取 36，比默认 TextButton 更紧凑但保持点击区。
+                    height: 36,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: SizedBox(
+                              height: 36,
+                              child: PaperPill(
+                                label: deck?.name ?? '未选择科目',
+                                icon: Icons.menu_book_outlined,
+                                selected: true,
+                                trailingArrow: true,
+                                onTap: () => _switchSubject(deck),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                      IconButton(
-                        tooltip: '埋到明天',
-                        onPressed: (_session == null || _loading) ? null : _buryCurrent,
-                        icon: const Icon(Icons.bedtime_outlined, size: 20),
-                      ),
-                      TextButton(
-                        onPressed: (_session == null || _loading) ? null : _stop,
-                        child: const Text(AppStrings.stopReview),
-                      ),
-                    ],
+                        SizedBox(
+                          width: 56,
+                          height: 36,
+                          child: TextButton(
+                            onPressed: (_session == null || _loading)
+                                ? null
+                                : _buryCurrent,
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(0, 36),
+                              padding: EdgeInsets.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: const Text(
+                              '明天',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        TextButton(
+                          onPressed: (_session == null || _loading)
+                              ? null
+                              : _stop,
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: const Text(
+                            AppStrings.stopReview,
+                            style: TextStyle(fontSize: 13),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                  child: SessionProgress(done: _index, total: _cards.isEmpty ? 0 : _cards.length),
+                  child: SessionProgress(
+                    done: _index,
+                    total: _queue.isEmpty ? 0 : _queue.length,
+                  ),
                 ),
                 Expanded(child: _buildBody(t, deck, reduceMotion)),
               ],
@@ -264,46 +330,44 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         icon: Icons.error_outline,
         title: '取卡失败',
         hint: _error,
-        action: FilledButton(onPressed: _start, child: const Text(AppStrings.retry)),
-      );
-    }
-    if (_cards.isEmpty || _index >= _cards.length) {
-      return EmptyState(
-        icon: Icons.task_alt,
-        title: AppStrings.sessionDone,
-        hint: AppStrings.sessionDoneHint,
-        action: Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          alignment: WrapAlignment.center,
-          children: [
-            FilledButton(
-              onPressed: _start,
-              child: const Text('再开一批'),
-            ),
-            OutlinedButton(
-              onPressed: () => context.go('/library'),
-              child: const Text('去卡库看看'),
-            ),
-          ],
+        action: FilledButton(
+          onPressed: _start,
+          child: const Text(AppStrings.retry),
         ),
       );
     }
+    final queue = _queue;
+    if (_cards.isEmpty || _index >= queue.length) {
+      final filteredOut =
+          _cards.isNotEmpty && _typeFilter != null && queue.isEmpty;
+      return EmptyState(
+        icon: filteredOut ? Icons.filter_alt_off_outlined : Icons.task_alt,
+        title: filteredOut ? '这批里没有这种卡型' : AppStrings.sessionDone,
+        hint: filteredOut ? '切回「全部」或者等下一批。' : AppStrings.sessionDoneHint,
+        action: filteredOut
+            ? OutlinedButton(
+                onPressed: () => setState(() {
+                  _typeFilter = null;
+                  _index = 0;
+                }),
+                child: const Text('看全部卡型'),
+              )
+            : Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: [
+                  FilledButton(onPressed: _start, child: const Text('再开一批')),
+                  OutlinedButton(
+                    onPressed: () => context.go('/library'),
+                    child: const Text('去卡库看看'),
+                  ),
+                ],
+              ),
+      );
+    }
 
-    final card = _cards[_index];
-    final engine = FsrsV6Engine(deck?.config ?? DeckConfig.defaults);
-    final snapshot = FsrsCardSnapshot(
-      state: card.state,
-      stepIdx: card.stepIdx,
-      stability: card.stability <= 0 ? null : card.stability,
-      difficulty: card.difficulty <= 0 ? null : card.difficulty,
-      due: card.due,
-      lastReview: card.lastReview,
-    );
-    final previews = _showAnswer
-        ? previewGrades(engine, snapshot, DateTime.now().toUtc())
-        : const <GradePreview>[];
-
+    final card = queue[_index];
     final maxWidth = MediaQuery.sizeOf(context).width;
     final cardMaxWidth = maxWidth >= 900 ? 800.0 : 600.0;
 
@@ -326,24 +390,94 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              _FaceChip(label: card.modelType.label),
-                              const SizedBox(width: 8),
-                              _FaceChip(label: card.state.label, soft: true),
-                              const Spacer(),
-                              Text(
-                                '第 ${_index + 1} / ${_cards.length} 张',
-                                style: TextStyle(fontSize: 12, color: t.colors.hint),
-                              ),
-                            ],
+                          // 契约 §7.2：卡型切换条并入卡片顶栏、右对齐，
+                          // 右侧留 ≥64 避让书签丝带；<640 换行到第二行、整行右对齐。
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              final compact = constraints.maxWidth < 420;
+                              final chips = Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  for (final type in [
+                                    null,
+                                    ...NoteModelType.values,
+                                  ])
+                                    _TypeChip(
+                                      label: type?.label ?? '全部',
+                                      selected: _typeFilter == type,
+                                      onTap: () => setState(() {
+                                        _typeFilter = type;
+                                        _index = 0;
+                                        _showAnswer = false;
+                                        _selectedOption = null;
+                                      }),
+                                    ),
+                                ],
+                              );
+                              final badges = Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _FaceChip(label: card.modelType.label),
+                                  const SizedBox(width: 8),
+                                  _FaceChip(
+                                    label: card.state.label,
+                                    soft: true,
+                                  ),
+                                ],
+                              );
+                              if (compact) {
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: badges,
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 64),
+                                      child: Align(
+                                        alignment: Alignment.centerRight,
+                                        child: chips,
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              }
+                              return Row(
+                                children: [
+                                  badges,
+                                  const Spacer(),
+                                  Flexible(child: chips),
+                                  // 书签丝带位（§7.2 右侧 ≥64）。
+                                  const SizedBox(width: 64),
+                                ],
+                              );
+                            },
                           ),
-                          const SizedBox(height: 24),
+                          const SizedBox(height: 16),
                           ..._cardContent(card, t),
+                          const SizedBox(height: 6),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              '第 ${_index + 1} / ${queue.length} 张',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: t.colors.hint,
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
-                    Positioned(top: 0, right: 20, child: _Ribbon(color: t.colors.accent)),
+                    Positioned(
+                      top: 0,
+                      right: 20,
+                      child: _Ribbon(color: t.colors.accent),
+                    ),
                   ],
                 ),
               ),
@@ -351,7 +485,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
               // 原来固定 56 高，系统字号 1.3 倍时四档按钮会溢出（真机巡检抓到 5–17px）。
               ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 56),
-                child: _buildControls(card, previews, reduceMotion),
+                child: _buildControls(card, reduceMotion),
               ),
               const SizedBox(height: 12),
               if (_showAnswer)
@@ -371,20 +505,32 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   /// 选择题：题干 + 可点选项；选中后标出对错并给出建议评分。
   /// 其它卡型沿用原来的「正面 → 显示答案 → 背面」。
   List<Widget> _cardContent(CardItem card, PaperTheme t) {
-    final titleStyle = Theme.of(context).textTheme.headlineSmall?.copyWith(
-      fontSize: 24,
-      height: 1.6,
-      fontWeight: FontWeight.w600,
-    );
-    final bodyStyle = Theme.of(context).textTheme.bodyLarge?.copyWith(
-      fontSize: 17,
-      height: 1.8,
-      color: t.colors.text2,
-    );
+    final titleStyle = Theme.of(context).textTheme.headlineSmall
+        ?.copyWith(fontSize: 24, height: 1.6, fontWeight: FontWeight.w600);
+    final bodyStyle = Theme.of(context).textTheme.bodyLarge
+        ?.copyWith(fontSize: 17, height: 1.8, color: t.colors.text2);
     if (card.modelType != NoteModelType.choice) {
+      // 填空卡答案 > 6 字符时，横线保持最大长度，答案在下方另起一行（契约 §7.6）。
+      final targetAnswer = _targetClozeAnswer(card);
+      final longClozeAnswer =
+          card.modelType == NoteModelType.cloze &&
+          _showAnswer &&
+          targetAnswer.length > 6;
       return [
         ClozeAwareText(card: card, showAnswer: false, style: titleStyle),
         if (_showAnswer) ...[
+          if (longClozeAnswer) ...[
+            const SizedBox(height: 12),
+            Text(
+              '答案：$targetAnswer',
+              style: TextStyle(
+                fontSize: 14,
+                height: 1.6,
+                fontWeight: FontWeight.w600,
+                color: t.colors.accentStrong,
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           Divider(color: t.colors.border),
           const SizedBox(height: 20),
@@ -409,10 +555,12 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
           selected: _selectedOption == i,
           correct: answered && i == correctIndex,
           wrongSelected: answered && _selectedOption == i && i != correctIndex,
-          onTap: answered ? null : () => setState(() {
-            _selectedOption = i;
-            _showAnswer = true;
-          }),
+          onTap: answered
+              ? null
+              : () => setState(() {
+                  _selectedOption = i;
+                  _showAnswer = true;
+                }),
         ),
         const SizedBox(height: 8),
       ],
@@ -430,17 +578,35 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     ];
   }
 
-  Widget _buildControls(CardItem card, List<GradePreview> previews, bool reduceMotion) {
+  /// 当前填空卡目标空的答案（解析失败或非填空卡时返回空串）。
+  String _targetClozeAnswer(CardItem card) {
+    if (card.clozeText.isEmpty) return '';
+    try {
+      final template = ClozeTemplate.parse(card.clozeText);
+      for (final part in template.parts) {
+        if (part is ClozeBlankPart && part.ord == card.ord) return part.answer;
+      }
+    } on ClozeParseException {
+      return '';
+    }
+    return '';
+  }
+
+  Widget _buildControls(CardItem card, bool reduceMotion) {
     final t = PaperTheme.of(context);
     if (card.modelType == NoteModelType.choice && _selectedOption == null) {
       return Center(
-        child: Text('选一个选项后评分', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+        child: Text(
+          '选一个选项后评分',
+          style: TextStyle(fontSize: 12, color: t.colors.hint),
+        ),
       );
     }
-    final suggested = card.modelType == NoteModelType.choice && _selectedOption != null
+    final suggested =
+        card.modelType == NoteModelType.choice && _selectedOption != null
         ? (_selectedOption == card.choiceAnswer ? Grade.good : Grade.again)
         : null;
-    final ratings = _ratingBar(previews, suggested: suggested);
+    final ratings = _ratingBar(suggested);
     if (reduceMotion) return _showAnswer ? ratings : _showAnswerButton();
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 180),
@@ -448,31 +614,39 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     );
   }
 
+  /// 契约 §3.2：显示答案按钮占满底部（100% × 56）。
   Widget _showAnswerButton() => SizedBox(
     key: const ValueKey('show-answer'),
+    width: double.infinity,
+    height: 56,
     child: FilledButton(
       onPressed: () => setState(() => _showAnswer = true),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(56),
+        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+      ),
       child: const Text(AppStrings.showAnswer),
     ),
   );
 
-  Widget _ratingBar(List<GradePreview> previews, {Grade? suggested}) {
+  /// 四档评分：只显示档位词，不带预计间隔（契约 §7.9）；
+  /// 统一浅底 + 同色系深字，良好用 heat[1] 浅桃底。
+  Widget _ratingBar(Grade? suggested) {
     final t = PaperTheme.of(context);
     final colors = <Grade, Color>{
       Grade.again: t.colors.danger,
       Grade.hard: t.colors.warning,
-      Grade.good: t.colors.success,
-      Grade.easy: t.colors.accentStrong,
+      Grade.good: t.colors.accentStrong,
+      Grade.easy: t.colors.success,
     };
-    final labels = {for (final p in previews) p.grade: p.label};
     return Row(
       key: const ValueKey('ratings'),
       children: [
         for (final grade in Grade.values)
           GradeButton(
             label: grade.label,
-            interval: labels[grade] ?? '',
             color: colors[grade]!,
+            background: grade == Grade.good ? t.colors.heat[1] : null,
             highlighted: grade == suggested,
             onPressed: () => _grade(grade),
           ),
@@ -491,13 +665,18 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
           children: [
             const Padding(
               padding: EdgeInsets.all(16),
-              child: Text(AppStrings.switchSubject, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              child: Text(
+                AppStrings.switchSubject,
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
             ),
             for (final deck in decks)
               ListTile(
                 dense: true,
                 title: Text(deck.name),
-                trailing: (current?.id == deck.id) ? const Icon(Icons.check, size: 18) : null,
+                trailing: (current?.id == deck.id)
+                    ? const Icon(Icons.check, size: 18)
+                    : null,
                 onTap: () => Navigator.pop(context, deck.id),
               ),
             const SizedBox(height: 8),
@@ -575,17 +754,73 @@ class _ChoiceOption extends StatelessWidget {
               children: [
                 Text(
                   String.fromCharCode(65 + index),
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: foreground),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: foreground,
+                  ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(label, style: TextStyle(fontSize: 14, height: 1.5, color: foreground)),
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 1.5,
+                      color: foreground,
+                    ),
+                  ),
                 ),
                 if (trailing != null) ...[
                   const SizedBox(width: 8),
                   Icon(trailing, size: 16, color: foreground),
                 ],
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 卡型切换条上的小胶囊（全部 / 正反面 / 填空 / 选择）。
+class _TypeChip extends StatelessWidget {
+  const _TypeChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Ink(
+          decoration: BoxDecoration(
+            color: selected ? t.colors.accentSoft : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: selected
+                  ? t.colors.accent.withValues(alpha: 0.45)
+                  : t.colors.border,
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: selected ? t.colors.accentStrong : t.colors.text3,
             ),
           ),
         ),
@@ -621,7 +856,11 @@ class _FaceChip extends StatelessWidget {
           const SizedBox(width: 4),
           Text(
             label,
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: t.colors.text2),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: t.colors.text2,
+            ),
           ),
         ],
       ),
@@ -638,7 +877,11 @@ class _Ribbon extends StatelessWidget {
   Widget build(BuildContext context) {
     return ClipPath(
       clipper: _RibbonClipper(),
-      child: Container(width: 22, height: 44, color: color.withValues(alpha: 0.85)),
+      child: Container(
+        width: 22,
+        height: 44,
+        color: color.withValues(alpha: 0.85),
+      ),
     );
   }
 }

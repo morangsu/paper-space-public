@@ -1,20 +1,65 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import '../decks/models.dart';
+import '../stats/stats_repository.dart';
+import '../sync/sync_settings.dart';
 
-/// /overview：v2 新增的启动默认页。
+/// 总览页里的并排/堆叠断点（契约 §3.1：7 天柱与热力 <640 上下堆叠）。
+const double kOverviewStackBreakpoint = 640;
+
+/// /overview：v2 的启动默认页（契约 §3.1，8 块）。
 ///
-/// 阶段 ① 只落地**页面骨架与导航接入**；8 块内容（进度卡、主行动、待办四格、
-/// 7 天柱、30 天热力、AI 建议占位、快捷入口）在阶段 ② 里按契约 §3.1 实现。
-class OverviewPage extends ConsumerWidget {
+/// 块序：①顶栏 ②今日进度卡 ③主行动 ④待办四格 ⑤7 天柱 + 近 30 天热力
+/// ⑥AI 建议占位 ⑦快捷入口。
+/// 进度卡讲「完成」，待办四格讲「剩余」，同一数字不出现两次（契约 §7.18）。
+class OverviewPage extends ConsumerStatefulWidget {
   const OverviewPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<OverviewPage> createState() => _OverviewPageState();
+}
+
+class _OverviewPageState extends ConsumerState<OverviewPage> {
+  Future<StatsSnapshot>? _future;
+  Future<SyncSettings>? _syncFuture;
+  bool _kicked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncFuture = ref.read(syncSettingsRepositoryProvider).load();
+  }
+
+  void _reload() {
+    final deck = ref.read(currentDeckProvider);
+    setState(() {
+      _future = ref
+          .read(statsRepositoryProvider)
+          .load(deckId: deck?.id, now: DateTime.now());
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
+    final deck = ref.watch(currentDeckProvider);
+    final decksAsync = ref.watch(decksProvider);
+    if (!decksAsync.isLoading && !_kicked) {
+      _kicked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _reload();
+      });
+    }
+    ref.listen(dataRevisionProvider, (_, _) {
+      if (_future != null) _reload();
+    });
+
     return Scaffold(
       backgroundColor: t.colors.bg,
       body: Stack(
@@ -22,24 +67,583 @@ class OverviewPage extends ConsumerWidget {
           Positioned.fill(child: PaperNoise()),
           SafeArea(
             bottom: false,
-            child: ListView(
-              padding: contentPadding(context, top: 12, bottom: 150),
+            child: ContentWidth(
+              child: FutureBuilder<StatsSnapshot>(
+                future: _future,
+                builder: (context, snapshot) {
+                  if (!snapshot.hasData) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  return _content(context, t, deck, snapshot.data!);
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _content(
+    BuildContext context,
+    PaperTheme t,
+    Deck? deck,
+    StatsSnapshot data,
+  ) {
+    final dueToday = data.dueNext7.isEmpty ? 0 : data.dueNext7.first.count;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 150),
+      children: [
+        _TopBar(
+          deck: deck,
+          syncFuture: _syncFuture,
+          onPickDeck: () => _switchSubject(deck),
+        ),
+        const SizedBox(height: 14),
+        _progressCard(context, t, data),
+        const SizedBox(height: 12),
+        _mainAction(context, t, dueToday),
+        const SizedBox(height: 12),
+        _todoGrid(context, t, data, dueToday),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final bars = _DueBars(
+              days: data.dueNext7,
+              onTap: () => context.go('/stats'),
+            );
+            final heat = _Heatmap(
+              days: data.heatDays,
+              onTap: () => context.go('/stats'),
+            );
+            if (constraints.maxWidth < kOverviewStackBreakpoint) {
+              return Column(children: [bars, const SizedBox(height: 12), heat]);
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  AppStrings.navOverview,
-                  style: Theme.of(context).textTheme.headlineSmall,
+                Expanded(flex: 5, child: bars),
+                const SizedBox(width: 12),
+                Expanded(flex: 6, child: heat),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 12),
+        _aiPlaceholder(t),
+        const SizedBox(height: 12),
+        _quickLinks(context, t),
+      ],
+    );
+  }
+
+  Widget _progressCard(BuildContext context, PaperTheme t, StatsSnapshot data) {
+    final today = data.days.isEmpty ? null : data.days.last;
+    final total = today?.total ?? 0;
+    final accuracy = total == 0 ? null : (1 - today!.again / total);
+    final done = data.todayReview;
+    final limit = data.reviewLimit;
+    final ratio = (limit == null || limit <= 0)
+        ? 0.0
+        : (done / limit).clamp(0.0, 1.0);
+    return PaperCard(
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(
+                '今日进度',
+                style: TextStyle(fontSize: 12, color: t.colors.hint),
+              ),
+              const Spacer(),
+              TextButton(
+                onPressed: () => context.go('/stats'),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  minimumSize: const Size(0, 28),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '今天要做什么，一眼看到',
-                  style: TextStyle(fontSize: 13, color: t.colors.hint),
+                child: const Text('统计 ›', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: StatBlock(
+                  value: limit == null ? '$done' : '$done/$limit',
+                  label: '复习',
+                  color: t.colors.accentStrong,
                 ),
-                const SizedBox(height: 20),
-                const EmptyState(
-                  icon: Icons.dashboard_outlined,
-                  title: '总览建设中',
-                  hint: '阶段 ② 会在这里放今日进度、待办四格、7 天到期与近 30 天热力。',
+              ),
+              Expanded(
+                child: StatBlock(
+                  value: data.newLimit == null
+                      ? '${data.todayNew}'
+                      : '${data.todayNew}/${data.newLimit}',
+                  label: '新卡',
                 ),
+              ),
+              Expanded(
+                child: StatBlock(
+                  value: accuracy == null
+                      ? '—'
+                      : '${(accuracy * 100).round()}%',
+                  label: '正确率',
+                  color: t.colors.success,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: ratio,
+              minHeight: 8,
+              backgroundColor: t.colors.progress,
+              valueColor: AlwaysStoppedAnimation(t.colors.accent),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              data.streak == 0 ? '今天还没开始' : '连续 ${data.streak} 天',
+              style: TextStyle(fontSize: 12, color: t.colors.hint),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _mainAction(BuildContext context, PaperTheme t, int dueToday) {
+    if (dueToday <= 0) {
+      return PaperCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('今天没有到期卡片', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text(
+              '新建几张，或者导入一个卡片包。',
+              style: TextStyle(fontSize: 13, color: t.colors.hint),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    onPressed: () => context.push('/editor'),
+                    child: const Text(AppStrings.newCard),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => context.push('/import'),
+                    child: const Text(AppStrings.importAction),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+    return SizedBox(
+      height: 52,
+      child: FilledButton(
+        onPressed: () => context.go('/review'),
+        child: Text(
+          '开始复习（$dueToday）',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
+  }
+
+  Widget _todoGrid(
+    BuildContext context,
+    PaperTheme t,
+    StatsSnapshot data,
+    int dueToday,
+  ) {
+    final cells = <Widget>[
+      _TodoCell(label: '今天到期', value: dueToday, color: t.colors.accentStrong),
+      _TodoCell(
+        label: '新卡',
+        value: data.newCards,
+        color: t.colors.accentStrong,
+      ),
+      _TodoCell(label: '学习中', value: data.learning, color: t.colors.warning),
+      _TodoCell(label: '重学', value: data.relearning, color: t.colors.danger),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 契约 §3.1：待办四格一排。只有极窄屏（<300，例如 320dp 手机去掉留白）
+        // 才折成 2×2，360dp 主流手机保持一排四格。
+        final perRow = constraints.maxWidth < 300 ? 2 : 4;
+        final rows = <Widget>[];
+        for (var i = 0; i < cells.length; i += perRow) {
+          final end = i + perRow > cells.length ? cells.length : i + perRow;
+          final slice = cells.sublist(i, end);
+          if (rows.isNotEmpty) rows.add(const SizedBox(height: 8));
+          rows.add(
+            Row(
+              children: [
+                for (var j = 0; j < slice.length; j++) ...[
+                  if (j > 0) const SizedBox(width: 8),
+                  Expanded(child: slice[j]),
+                ],
+                // 不满一行时补空位，保持格子等宽。
+                for (var j = slice.length; j < perRow; j++) ...[
+                  const SizedBox(width: 8),
+                  const Expanded(child: SizedBox()),
+                ],
+              ],
+            ),
+          );
+        }
+        return Column(children: rows);
+      },
+    );
+  }
+
+  Widget _aiPlaceholder(PaperTheme t) {
+    return CustomPaint(
+      painter: _DashedBorderPainter(color: t.colors.borderStrong),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Icon(Icons.auto_awesome_outlined, size: 20, color: t.colors.text3),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'AI 建议 · 即将上线',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: t.colors.text2,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '阶段 ④ 会在这里给出今天该重点复习什么。',
+                    style: TextStyle(fontSize: 11, color: t.colors.hint),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: null,
+              child: const Text('查看', style: TextStyle(fontSize: 12)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _quickLinks(BuildContext context, PaperTheme t) {
+    final items = <(IconData, String, String)>[
+      (Icons.add_circle_outline, AppStrings.newCard, '/editor'),
+      (Icons.file_upload_outlined, AppStrings.importAction, '/import'),
+      (Icons.sync_outlined, '同步', '/sync'),
+      (Icons.insights_outlined, AppStrings.statsTitle, '/stats'),
+    ];
+    return Row(
+      children: [
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(t.radii.md),
+                onTap: () {
+                  if (items[i].$3 == '/editor' || items[i].$3 == '/import') {
+                    context.push(items[i].$3);
+                  } else {
+                    context.go(items[i].$3);
+                  }
+                },
+                child: Ink(
+                  decoration: BoxDecoration(
+                    color: t.colors.surface,
+                    borderRadius: BorderRadius.circular(t.radii.md),
+                    border: Border.all(color: t.colors.cardLine),
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Column(
+                    children: [
+                      Icon(items[i].$1, size: 18, color: t.colors.accentStrong),
+                      const SizedBox(height: 6),
+                      Text(
+                        items[i].$2,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: t.colors.text2),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _switchSubject(Deck? current) async {
+    final decks = ref.read(decksProvider).valueOrNull ?? const <Deck>[];
+    if (decks.isEmpty) return;
+    final selected = await showModalBottomSheet<int>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                AppStrings.switchSubject,
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              ),
+            ),
+            for (final deck in decks)
+              ListTile(
+                dense: true,
+                title: Text(deck.name),
+                trailing: current?.id == deck.id
+                    ? const Icon(Icons.check, size: 18)
+                    : null,
+                onTap: () => Navigator.pop(context, deck.id),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (selected == null) return;
+    await ref.read(settingsProvider.notifier).selectDeck(selected);
+    if (!mounted) return;
+    _reload();
+  }
+}
+
+class _TopBar extends StatelessWidget {
+  const _TopBar({
+    required this.deck,
+    required this.syncFuture,
+    required this.onPickDeck,
+  });
+
+  final Deck? deck;
+  final Future<SyncSettings>? syncFuture;
+  final VoidCallback onPickDeck;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    final now = DateTime.now();
+    const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+    return Wrap(
+      spacing: 10,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        PaperPill(
+          label: deck?.name ?? '未选择科目',
+          icon: Icons.menu_book_outlined,
+          selected: true,
+          trailingArrow: true,
+          onTap: onPickDeck,
+        ),
+        Text(
+          '今天 · ${now.month}月${now.day}日 ${weekdays[now.weekday - 1]}',
+          style: TextStyle(fontSize: 12, color: t.colors.hint),
+        ),
+        FutureBuilder<SyncSettings>(
+          future: syncFuture,
+          builder: (context, snapshot) {
+            final s = snapshot.data;
+            final label = (s != null && s.hasWebDav)
+                ? '已配置同步'
+                : (s?.lastSyncAt != null
+                      ? '上次同步 ${_shortDate(s!.lastSyncAt!)}'
+                      : '未开启同步');
+            return Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => context.go('/sync'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: t.colors.borderStrong,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        label,
+                        style: TextStyle(fontSize: 12, color: t.colors.hint),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  String _shortDate(DateTime at) {
+    final local = at.toLocal();
+    return '${local.month}月${local.day}日';
+  }
+}
+
+class _TodoCell extends StatelessWidget {
+  const _TodoCell({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final int value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    // 0 也显示，但整格灰化（契约 §3.1）。
+    final muted = value == 0;
+    final fg = muted ? t.colors.hint : color;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(t.radii.md),
+        onTap: () => context.go('/library'),
+        child: Ink(
+          decoration: BoxDecoration(
+            color: muted ? t.colors.surface2 : t.colors.surface,
+            borderRadius: BorderRadius.circular(t.radii.md),
+            border: Border.all(color: t.colors.cardLine),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '$value',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  height: 1.1,
+                  color: fg,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(label, style: TextStyle(fontSize: 11, color: t.colors.hint)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DueBars extends StatelessWidget {
+  const _DueBars({required this.days, required this.onTap});
+
+  final List<DayDue> days;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    final maxCount = days.fold(
+      1,
+      (value, day) => day.count > value ? day.count : value,
+    );
+    return PaperCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '未来 7 天到期',
+            style: TextStyle(fontSize: 12, color: t.colors.hint),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 104,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (var i = 0; i < days.length; i++)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Text(
+                            '${days[i].count}',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: t.colors.hint,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Container(
+                            height: 58 * days[i].count / maxCount < 2
+                                ? 2
+                                : 58 * days[i].count / maxCount,
+                            decoration: BoxDecoration(
+                              color: i == 0
+                                  ? t.colors.accent
+                                  : t.colors.accentSoft,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            i == 0 ? '今天' : (i == 1 ? '明天' : '+$i'),
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: t.colors.hint,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -47,4 +651,145 @@ class OverviewPage extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// 近 30 天热力：7 列 × 5 行，周一起，橙色 4 级，无图例（契约 §7.22）。
+class _Heatmap extends StatelessWidget {
+  const _Heatmap({required this.days, required this.onTap});
+
+  final List<DayStat?> days;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    const weekdayLabels = ['一', '二', '三', '四', '五', '六', '日'];
+    final maxTotal = days.fold<int>(
+      1,
+      (value, day) => (day != null && day.total > value) ? day.total : value,
+    );
+    int level(DayStat day) {
+      if (day.total == 0) return 0;
+      final ratio = day.total / maxTotal;
+      if (ratio <= 0.25) return 1;
+      if (ratio <= 0.55) return 2;
+      if (ratio <= 0.85) return 3;
+      return 4;
+    }
+
+    final cells = <Widget>[];
+    for (var row = 0; row < 5; row++) {
+      cells.add(
+        Row(
+          children: [
+            for (var col = 0; col < 7; col++)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(1.5),
+                  child: _heatCell(t, days, row, col, level),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    return PaperCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('近 30 天', style: TextStyle(fontSize: 12, color: t.colors.hint)),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (final label in weekdayLabels)
+                Expanded(
+                  child: Center(
+                    child: Text(
+                      label,
+                      style: TextStyle(fontSize: 9, color: t.colors.hint),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          ...cells,
+        ],
+      ),
+    );
+  }
+
+  Widget _heatCell(
+    PaperTheme t,
+    List<DayStat?> days,
+    int row,
+    int col,
+    int Function(DayStat) level,
+  ) {
+    // 数据按「周一为第 0 列」排好：index = row * 7 + col，两端补 null。
+    final index = row * 7 + col;
+    if (index >= days.length || days[index] == null) {
+      return Container(
+        height: 18,
+        decoration: BoxDecoration(
+          color: t.colors.heat[0].withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(3),
+          border: Border.all(color: t.colors.heatCellBorder),
+        ),
+      );
+    }
+    final day = days[index]!;
+    return Tooltip(
+      message: '${day.localDate.month}月${day.localDate.day}日 · ${day.total} 张',
+      waitDuration: const Duration(milliseconds: 400),
+      child: Container(
+        height: 18,
+        decoration: BoxDecoration(
+          color: t.colors.heat[level(day).clamp(0, 4)],
+          borderRadius: BorderRadius.circular(3),
+          border: Border.all(color: t.colors.heatCellBorder),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedBorderPainter extends CustomPainter {
+  _DashedBorderPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    const dash = 5.0;
+    const gap = 4.0;
+    final rrect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(0.5, 0.5, size.width - 1, size.height - 1),
+      const Radius.circular(12),
+    );
+    final path = Path()..addRRect(rrect);
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        canvas.drawPath(
+          metric.extractPath(
+            distance,
+            distance + dash > metric.length ? metric.length : distance + dash,
+          ),
+          paint,
+        );
+        distance += dash + gap;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedBorderPainter old) => old.color != color;
 }

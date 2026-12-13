@@ -107,3 +107,86 @@ class AppSettings extends Table {
   @override
   Set<Column> get primaryKey => {key};
 }
+
+// ─────────────────────────────────────────────────────────────────────────
+// schema v4：AI（阶段④）。五张表，全部是本机数据；云端密钥**不进这张库**，
+// 单独走 AiSecretStore（AES-GCM + Keystore 派生的本机密钥），备份也排除它。
+// ─────────────────────────────────────────────────────────────────────────
+
+@DataClassName('AiSessionRow')
+class AiSessions extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// 会话标题（用户可改，默认取首条消息前 20 字）。
+  TextColumn get title => text().withDefault(const Constant('新会话'))();
+
+  /// one_shot（一次性提问） / thread（持续讨论）。见契约 §3.6。
+  TextColumn get kind => text().withDefault(const Constant('thread'))();
+
+  /// 本会话专属提示词（会话设置抽屉里可改）。
+  TextColumn get prompt => text().withDefault(const Constant(''))();
+
+  /// 本会话用的模型名（空 = 跟随全局默认）。
+  TextColumn get model => text().withDefault(const Constant(''))();
+
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+
+  /// 软删：清理会话时不物理删除，便于「撤销」。
+  IntColumn get deletedAt => integer().nullable()();
+}
+
+@DataClassName('AiMessageRow')
+class AiMessages extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get sessionId => integer().references(AiSessions, #id)();
+
+  /// user / assistant / system。
+  TextColumn get role => text()();
+  TextColumn get content => text()();
+
+  /// 被引用的卡片 id（JSON 数组，可空）；发送时作为召回证据带进上下文。
+  TextColumn get citedCardIds => text().withDefault(const Constant('[]'))();
+
+  /// 这条消息是否被上下文裁剪掉（本地永远保留全文，ADR-001 §3）。
+  IntColumn get trimmed => integer().withDefault(const Constant(0))();
+
+  IntColumn get createdAt => integer()();
+}
+
+@DataClassName('AiMemoryRow')
+class AiMemories extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// 'global' 或 'session'。两套独立，发送时全局在前（契约 §7.20）。
+  TextColumn get scope => text()();
+
+  /// scope='session' 时指向的会话；global 时为 NULL。
+  IntColumn get sessionId => integer().nullable()();
+
+  TextColumn get title => text()();
+  TextColumn get content => text()();
+  IntColumn get enabled => integer().withDefault(const Constant(1))();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+}
+
+@DataClassName('AiDraftRow')
+class AiDrafts extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get front => text()();
+  TextColumn get back => text()();
+  TextColumn get tagsJson => text().withDefault(const Constant('[]'))();
+
+  /// 来源会话与消息（可空：手工粘贴也允许进草稿）。
+  IntColumn get sessionId => integer().nullable()();
+  IntColumn get messageId => integer().nullable()();
+
+  /// 目标科目；入库时用它建卡。
+  IntColumn get deckId => integer().nullable()();
+
+  /// 入库后写回新卡 id，避免重复入库。
+  IntColumn get importedCardId => integer().nullable()();
+
+  IntColumn get createdAt => integer()();
+}

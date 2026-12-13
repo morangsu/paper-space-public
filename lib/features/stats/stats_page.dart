@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/providers.dart';
 import '../../core/strings.dart';
@@ -22,6 +23,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
   int? _deckId;
   bool _scopeInitialized = false;
   Future<StatsSnapshot>? _future;
+  List<DeckDue> _deckDue = const [];
 
   @override
   Widget build(BuildContext context) {
@@ -91,6 +93,8 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                             const SizedBox(height: 12),
                             _dueCard(t, data),
                             const SizedBox(height: 12),
+                            _deckDueCard(t),
+                            const SizedBox(height: 12),
                             _stateCard(t, data),
                           ],
                         ),
@@ -155,6 +159,18 @@ class _StatsPageState extends ConsumerState<StatsPage> {
           .read(statsRepositoryProvider)
           .load(deckId: _deckId, now: now);
     });
+    // 第六块「各科待复习」永远按全部科目榜（不论当前统计范围）。
+    ref
+        .read(statsRepositoryProvider)
+        .dueByDeck(now: now)
+        .then(
+          (rows) {
+            if (mounted) setState(() => _deckDue = rows);
+          },
+          onError: (Object _) {
+            if (mounted) setState(() => _deckDue = const <DeckDue>[]);
+          },
+        );
   }
 
   Widget _todayCard(PaperTheme t, StatsSnapshot data) {
@@ -371,6 +387,44 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     );
   }
 
+  /// 契约 §7.17：统计第 6 块 = 各科待复习（条形榜，可点跳科目详情）。
+  Widget _deckDueCard(PaperTheme t) {
+    final maxCount = _deckDue.fold<int>(1, (v, d) => d.count > v ? d.count : v);
+    final total = _deckDue.fold<int>(0, (v, d) => v + d.count);
+    return PaperCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                '各科待复习',
+                style: TextStyle(fontSize: 12, color: t.colors.hint),
+              ),
+              const Spacer(),
+              Text(
+                '共 $total 张',
+                style: TextStyle(fontSize: 11, color: t.colors.hint),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_deckDue.isEmpty)
+            Text('还没有科目', style: TextStyle(fontSize: 12, color: t.colors.hint))
+          else
+            for (final item in _deckDue) ...[
+              _DeckDueRow(
+                item: item,
+                maxCount: maxCount,
+                onTap: () => context.push('/deck/${item.deckId}'),
+              ),
+              const SizedBox(height: 8),
+            ],
+        ],
+      ),
+    );
+  }
+
   Widget _stateCard(PaperTheme t, StatsSnapshot data) {
     return PaperCard(
       child: Column(
@@ -419,6 +473,74 @@ class _StatsPageState extends ConsumerState<StatsPage> {
             style: TextStyle(fontSize: 11, color: t.colors.hint),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _DeckDueRow extends StatelessWidget {
+  const _DeckDueRow({
+    required this.item,
+    required this.maxCount,
+    required this.onTap,
+  });
+
+  final DeckDue item;
+  final int maxCount;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    final ratio = maxCount <= 0 ? 0.0 : (item.count / maxCount).clamp(0.0, 1.0);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(t.radii.sm),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 84,
+                child: Text(
+                  item.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: t.colors.text2),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: ratio,
+                    minHeight: 8,
+                    backgroundColor: t.colors.progress,
+                    valueColor: AlwaysStoppedAnimation(t.colors.accent),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 32,
+                child: Text(
+                  '${item.count}',
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: item.count == 0
+                        ? t.colors.hint
+                        : t.colors.accentStrong,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
