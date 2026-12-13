@@ -20,6 +20,7 @@ class Notes extends Table {
   TextColumn get fieldsJson => text()();
   TextColumn get tagsJson => text().withDefault(const Constant('[]'))();
   TextColumn get source => text()();
+
   /// schema v3：跨设备稳定标识（UUID v4）。双向同步按它认「同一篇笔记」，
   /// 旧行在打开数据库时由 backfillNoteUids 补写。
   TextColumn get uid => text().nullable()();
@@ -174,9 +175,20 @@ class AiMemories extends Table {
 @DataClassName('AiDraftRow')
 class AiDrafts extends Table {
   IntColumn get id => integer().autoIncrement()();
+
+  /// 展示用摘要：列表里没必要为每张草稿解析 fields_json。
+  /// 真正的内容以 [fieldsJson] 为准（basic 时两者一致）。
   TextColumn get front => text()();
   TextColumn get back => text()();
   TextColumn get tagsJson => text().withDefault(const Constant('[]'))();
+
+  /// schema v5：卡型。basic / cloze / choice，与 notes.model_type 同一套取值，
+  /// 这样草稿入库时能直接按卡型走 createClozeNote / createChoiceNote。
+  TextColumn get modelType => text().withDefault(const Constant('basic'))();
+
+  /// schema v5：与 notes.fields_json 同构的内容（basic: front/back，
+  /// cloze: text，choice: question/options/answer）。
+  TextColumn get fieldsJson => text().withDefault(const Constant('{}'))();
 
   /// 来源会话与消息（可空：手工粘贴也允许进草稿）。
   IntColumn get sessionId => integer().nullable()();

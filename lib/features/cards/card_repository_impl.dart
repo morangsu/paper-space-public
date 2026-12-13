@@ -512,6 +512,7 @@ class DriftCardRepository implements CardRepository {
   }
 
   /// 供导入去重使用：返回当前 Deck 已存在的去重键集合。
+  @override
   Future<Set<String>> existingDedupeKeys(int deckId) async {
     final rows = await _db.customSelect(
       '''

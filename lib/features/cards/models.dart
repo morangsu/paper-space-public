@@ -190,6 +190,9 @@ abstract interface class CardRepository {
 
   Future<CardItem?> findCard(int cardId);
 
+  /// 当前科目里已存在笔记的去重键集合（导入/草稿入库时判重用）。
+  Future<Set<String>> existingDedupeKeys(int deckId);
+
   Future<int> createBasicCard({
     required int deckId,
     required String front,

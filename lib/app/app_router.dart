@@ -1,6 +1,10 @@
 import 'package:go_router/go_router.dart';
 
+import '../features/ai/ai_drafts_page.dart';
 import '../features/ai/ai_page.dart';
+import '../features/ai/ai_session_page.dart';
+import '../features/ai/ai_settings_page.dart';
+import '../features/ai/ai_sessions_page.dart';
 import '../features/cards/card_detail_page.dart';
 import '../features/cards/card_history_page.dart';
 import '../features/cards/editor_page.dart';
@@ -22,6 +26,19 @@ import '../features/sync/sync_page.dart';
 import '../features/tags/tags_page.dart';
 import '../features/trash/trash_page.dart';
 import 'app_shell.dart';
+
+/// 解析 `?cards=1,2,3`：忽略非法项、去重、保序。
+List<int> parseCardIds(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return const [];
+  final seen = <int>{};
+  final out = <int>[];
+  for (final part in raw.split(',')) {
+    final id = int.tryParse(part.trim());
+    if (id == null || id <= 0) continue;
+    if (seen.add(id)) out.add(id);
+  }
+  return out;
+}
 
 /// 22 条上线路由：14 条来自 design/handoff/flutter-mapping.md §4，
 /// 外加 /import、/trash（M1b）、/stats（附录 C）、/card/:id/history（附录 D）、
@@ -136,6 +153,25 @@ final appRouter = GoRouter(
       path: '/stats',
       builder: (context, state) => const ShelledPage(child: StatsPage()),
     ),
+    // 阶段④：AI 会话（铺满视口，所以不走 ShelledPage 的常规内边距）。
+    GoRoute(
+      path: '/ai/session/:id',
+      builder: (context, state) => AiSessionPage(
+        sessionId: int.parse(state.pathParameters['id']!),
+        // 从卡库/复习页/卡片详情带进来的卡（逗号分隔的 id 列表）。
+        pinnedCardIds: parseCardIds(state.uri.queryParameters['cards']),
+        // 能力入口的预填提问（解释这张卡 / 生成相似卡 / 简化表述）。
+        initialPrompt: state.uri.queryParameters['ask'],
+      ),
+    ),
+    GoRoute(
+      path: '/ai/sessions',
+      builder: (context, state) => const ShelledPage(child: AiSessionsPage()),
+    ),
+    GoRoute(
+      path: '/ai/drafts',
+      builder: (context, state) => const ShelledPage(child: AiDraftsPage()),
+    ),
     GoRoute(
       path: '/tags',
       builder: (context, state) => const ShelledPage(child: TagsPage()),
@@ -168,6 +204,10 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/settings/scheduler',
       builder: (context, state) => const ShelledPage(child: SchedulerPage()),
+    ),
+    GoRoute(
+      path: '/settings/ai',
+      builder: (context, state) => const ShelledPage(child: AiSettingsPage()),
     ),
     GoRoute(
       path: '/settings/appearance',

@@ -21,6 +21,11 @@ class ExportService {
     'review_logs': 'review_logs',
     'daily_counters': 'daily_counters',
     'app_settings': 'app_settings',
+    // format 3（阶段④）：AI 四张表。密钥不在库里，无需额外排除。
+    'ai_sessions': 'ai_sessions',
+    'ai_messages': 'ai_messages',
+    'ai_memories': 'ai_memories',
+    'ai_drafts': 'ai_drafts',
   };
 
   /// 纯构建：返回备份 JSON（不写文件）。同步打包与手动导出共用同一份结构。
@@ -29,7 +34,14 @@ class ExportService {
     final data = <String, List<Map<String, dynamic>>>{};
     final counts = <String, int>{};
     for (final entry in _tables.entries) {
-      final rows = await _rows('SELECT * FROM ${entry.value}');
+      var rows = await _rows('SELECT * FROM ${entry.value}');
+      // app_settings 里混着凭据与设备身份：导出前逐个剔除（见 backupExcludedSettingKeys）。
+      if (entry.key == 'app_settings') {
+        rows = [
+          for (final row in rows)
+            if (!backupExcludedSettingKeys.contains(row['key'])) row,
+        ];
+      }
       data[entry.key] = rows;
       counts[entry.key] = rows.length;
     }
@@ -58,9 +70,16 @@ class ExportService {
     if (!await outDir.exists()) {
       await outDir.create(recursive: true);
     }
-    final stamp = now.toUtc().toIso8601String().replaceAll(':', '').split('.').first;
+    final stamp = now
+        .toUtc()
+        .toIso8601String()
+        .replaceAll(':', '')
+        .split('.')
+        .first;
     final file = File(p.join(outDir.path, 'paper_space-$stamp.json'));
-    await file.writeAsString(const JsonEncoder.withIndent('  ').convert(payload));
+    await file.writeAsString(
+      const JsonEncoder.withIndent('  ').convert(payload),
+    );
     return file;
   }
 

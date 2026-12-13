@@ -1,7 +1,35 @@
 // 备份包的结构与恢复预览模型（§10）。
 
-const int backupFormatVersion = 2;
-const int backupSchemaVersion = 3;
+/// 备份格式版本。
+///
+/// - format 2：M1a/M1b 的六张表（decks/notes/cards/review_logs/daily_counters/app_settings）。
+/// - format 3（阶段④）：在 format 2 基础上**新增 AI 四张表**
+///   （ai_sessions / ai_messages / ai_memories / ai_drafts），并明确排除设备绑定类设置。
+///
+/// 兼容约定：旧 App 读到 format 3 会拒绝（它不认识 AI 表）；本 App 仍能恢复 format 2。
+const int backupFormatVersion = 3;
+
+/// 备份里的 schema 版本，跟随数据库版本（DB 为 4 时这里必须是 4）。
+///
+/// format 2 时代写的是 3；恢复/同步的校验是「备份 schema 不得高于本机」，
+/// 所以旧包（schema 3）在本机（4）上仍然通过。
+const int backupSchemaVersion = 5;
+
+/// 导出时必须剔除的 app_settings 键。
+///
+/// 两类：
+/// 1. **凭据**：WebDAV 密码原先随 `SELECT * FROM app_settings` 原样进备份，
+///    等于把明文密码写进每一份导出和同步包 —— 这里彻底排除。
+/// 2. **设备身份与同步状态**：deviceId 是「这台设备是谁」，恢复到新机后会与旧机撞 ID，
+///    导致两台真机互相把对方的包当成自己的而不再合并；同步时间戳同理属于本机状态。
+///
+/// 注：AI 云端密钥不在库里（走 Keystore），因此不在此列。
+const Set<String> backupExcludedSettingKeys = {
+  'sync_webdav_password',
+  'sync_device_id',
+  'sync_last_at',
+  'sync_last_peer',
+};
 
 class BackupManifest {
   const BackupManifest({
@@ -23,7 +51,9 @@ class BackupManifest {
   /// 旧版（M1a 的 paper_space.backup.v1）没有 manifest → 视为 schema 1 / format 1。
   static BackupManifest parse(Map<String, dynamic> json) {
     final rawManifest = json['manifest'];
-    final manifest = rawManifest is Map<String, dynamic> ? rawManifest : const <String, dynamic>{};
+    final manifest = rawManifest is Map<String, dynamic>
+        ? rawManifest
+        : const <String, dynamic>{};
     final rawTables = manifest['tables'];
     final tables = <String, int>{};
     if (rawTables is Map) {
@@ -32,14 +62,19 @@ class BackupManifest {
       });
     }
     final format = json['format'] as String? ?? '';
-    final formatVersion = (json['format_version'] as num?)?.toInt() ??
-        (json['schema_version'] != null ? 1 : (format == 'paper_space.backup.v1' ? 1 : backupFormatVersion));
+    final formatVersion =
+        (json['format_version'] as num?)?.toInt() ??
+        (json['schema_version'] != null
+            ? 1
+            : (format == 'paper_space.backup.v1' ? 1 : backupFormatVersion));
     final exportedAtRaw = json['exported_at'] as String?;
     return BackupManifest(
       formatVersion: formatVersion,
       schemaVersion: (json['schema_version'] as num?)?.toInt() ?? 1,
       appVersion: manifest['app_version'] as String? ?? 'unknown',
-      exportedAt: exportedAtRaw == null ? null : DateTime.tryParse(exportedAtRaw),
+      exportedAt: exportedAtRaw == null
+          ? null
+          : DateTime.tryParse(exportedAtRaw),
       tables: tables,
       fsrsEngine: json['fsrs_engine'] as String? ?? '',
     );
@@ -62,6 +97,11 @@ class RestorePreview {
     required this.logsOrphaned,
     required this.countersMerged,
     required this.countersInserted,
+    this.aiSessionsInserted = 0,
+    this.aiSessionsSkipped = 0,
+    this.aiMessagesInserted = 0,
+    this.aiMemoriesInserted = 0,
+    this.aiDraftsInserted = 0,
   });
 
   final BackupManifest manifest;
@@ -76,8 +116,20 @@ class RestorePreview {
   final int countersMerged;
   final int countersInserted;
 
+  /// format 3 的 AI 数据（旧包恒为 0）。
+  final int aiSessionsInserted;
+  final int aiSessionsSkipped;
+  final int aiMessagesInserted;
+  final int aiMemoriesInserted;
+  final int aiDraftsInserted;
+
   int get totalRows =>
-      decksNew + notesAccepted + cardsAccepted + logsAccepted + countersMerged + countersInserted;
+      decksNew +
+      notesAccepted +
+      cardsAccepted +
+      logsAccepted +
+      countersMerged +
+      countersInserted;
 }
 
 class RestoreReport {
@@ -93,6 +145,11 @@ class RestoreReport {
     required this.countersUpserted,
     required this.settingsApplied,
     required this.anomalies,
+    this.aiSessionsInserted = 0,
+    this.aiSessionsSkipped = 0,
+    this.aiMessagesInserted = 0,
+    this.aiMemoriesInserted = 0,
+    this.aiDraftsInserted = 0,
   });
 
   final int decksNew;
@@ -107,6 +164,13 @@ class RestoreReport {
   final int settingsApplied;
   final List<String> anomalies;
 
+  /// format 3 的 AI 数据（旧包恒为 0）。
+  final int aiSessionsInserted;
+  final int aiSessionsSkipped;
+  final int aiMessagesInserted;
+  final int aiMemoriesInserted;
+  final int aiDraftsInserted;
+
   List<String> get lines => [
     '科目：新建 $decksNew、合并 $decksMerged',
     '笔记：写入 $notesInserted、跳过重复 $notesSkipped',
@@ -114,6 +178,11 @@ class RestoreReport {
     '复习日志：写入 $logsInserted、孤儿归档 $logsOrphaned',
     '计数器：合并/写入 $countersUpserted',
     '设置：补入 $settingsApplied 项',
+    if (aiSessionsInserted > 0 || aiSessionsSkipped > 0)
+      'AI 会话：写入 $aiSessionsInserted、跳过 $aiSessionsSkipped',
+    if (aiMessagesInserted > 0) 'AI 消息：写入 $aiMessagesInserted 条',
+    if (aiMemoriesInserted > 0) 'AI 记忆：写入 $aiMemoriesInserted 条',
+    if (aiDraftsInserted > 0) 'AI 草稿：写入 $aiDraftsInserted 张',
     if (anomalies.isNotEmpty) ...anomalies.map((a) => '异常：$a'),
   ];
 }
