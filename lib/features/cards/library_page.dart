@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/format.dart';
+import '../../app/app_shell.dart';
 import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
@@ -317,7 +318,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
     if (data.cards.isEmpty) {
       return ListView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 96),
+        padding: EdgeInsets.fromLTRB(20, 0, 20, navContentBottomInset(context)),
         children: [
           ...header,
           EmptyState(
@@ -351,7 +352,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 sliver: SliverList(delegate: SliverChildListDelegate(header)),
               ),
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 96),
+                padding: EdgeInsets.fromLTRB(20, 0, 20, navContentBottomInset(context)),
                 sliver: SliverGrid(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: columns,

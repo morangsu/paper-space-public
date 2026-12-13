@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'bge_embedder.dart';
@@ -48,6 +49,14 @@ Future<File?> runVectorSelfCheck() async {
     report['sim_related'] = simRelated;
     report['sim_unrelated'] = simUnrelated;
     report['ok'] = norm > 0.99 && norm < 1.01 && simRelated > simUnrelated;
+    // 顺带把窗口安全区记下来：手势条/三键的底部留白到底是多少，
+    // 从 adb 侧拿不到（dumpsys 只给 DisplayFrames），只能让应用自己报。
+    final view = WidgetsBinding.instance.platformDispatcher.views.first;
+    report['padding_bottom_dp'] = view.padding.bottom / view.devicePixelRatio;
+    report['view_padding_bottom_dp'] =
+        view.viewPadding.bottom / view.devicePixelRatio;
+    report['dpr'] = view.devicePixelRatio;
+    report['size'] = '${view.physicalSize.width}x${view.physicalSize.height}';
     report['build_mode'] = kReleaseMode
         ? 'release'
         : (kProfileMode ? 'profile' : 'debug');

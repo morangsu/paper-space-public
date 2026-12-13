@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/app_shell.dart';
 import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
@@ -93,7 +94,8 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
   ) {
     final dueToday = data.dueNext7.isEmpty ? 0 : data.dueNext7.first.count;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 150),
+      // 底部留白按「手势条 + 悬浮底栏」实算，不再写死 150。
+      padding: EdgeInsets.fromLTRB(20, 10, 20, navContentBottomInset(context)),
       children: [
         _TopBar(
           deck: deck,
@@ -166,7 +168,12 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
                   minimumSize: const Size(0, 28),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                child: const Text('统计 ›', style: TextStyle(fontSize: 12)),
+                // 视觉上保留「统计 ›」，但朗读时不念箭头符号。
+                child: const Text(
+                  '统计 ›',
+                  style: TextStyle(fontSize: 12),
+                  semanticsLabel: '查看统计',
+                ),
               ),
             ],
           ),
@@ -758,30 +765,44 @@ class _Heatmap extends StatelessWidget {
       );
     }
 
-    return PaperCard(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('近 30 天', style: TextStyle(fontSize: 12, color: t.colors.hint)),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              for (final label in weekdayLabels)
-                Expanded(
-                  child: Center(
-                    child: Text(
-                      label,
-                      style: TextStyle(fontSize: 9, color: t.colors.hint),
+    // 热力图对读屏用户来说是一堆没有意义的格子与星期缩写。
+    // 整块做成一个语义节点，直接报「近 30 天共复习 N 次，其中 M 天有复习」，
+    // 并把里面的格子/星期标签从语义树里排除。
+    final activeDays = days.where((d) => d != null && d.total > 0).length;
+    final totalReps = days.fold<int>(0, (sum, d) => sum + (d?.total ?? 0));
+
+    return Semantics(
+      button: true,
+      label: '近 30 天共复习 $totalReps 次，其中 $activeDays 天有复习。点按查看统计',
+      excludeSemantics: true,
+      child: PaperCard(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '近 30 天',
+              style: TextStyle(fontSize: 12, color: t.colors.hint),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (final label in weekdayLabels)
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        label,
+                        style: TextStyle(fontSize: 9, color: t.colors.hint),
+                      ),
                     ),
                   ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          ...cells,
-        ],
+              ],
+            ),
+            const SizedBox(height: 4),
+            ...cells,
+          ],
+        ),
       ),
     );
   }

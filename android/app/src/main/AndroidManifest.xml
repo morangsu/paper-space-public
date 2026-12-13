@@ -1,7 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!--
+      enableOnBackInvokedCallback：把手势返回交给系统，才有 predictive back 的
+      「先露出上一屏」预览动画。Flutter 3.50 的引擎已经接了这个回调；
+      不开启的话 Android 14+ 上返回仍然是老式的「直接跳转」，没有预览。
+      前提是页面别自己拦返回——本应用没有 PopScope/WillPopScope，正好符合。
+    -->
     <application
         android:label="纸间"
         android:name="${applicationName}"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"

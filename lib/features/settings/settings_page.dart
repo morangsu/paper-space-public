@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/app_shell.dart';
 import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
@@ -23,7 +24,7 @@ class SettingsPage extends ConsumerWidget {
             bottom: false,
             child: ContentWidth(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 150),
+                padding: EdgeInsets.fromLTRB(20, 12, 20, navContentBottomInset(context)),
                 children: [
                   Text(
                     AppStrings.settingsTitle,
