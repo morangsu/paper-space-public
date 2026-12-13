@@ -154,15 +154,25 @@ final appRouter = GoRouter(
       path: '/stats',
       builder: (context, state) => const ShelledPage(child: StatsPage()),
     ),
-    // 阶段④：AI 会话（铺满视口，所以不走 ShelledPage 的常规内边距）。
+    // 阶段④：AI 会话。
+    //
+    // 手机上**保留底部导航**（以前是整屏推入、看不见导航栏）；
+    // 平板/桌面仍是壳外页面，由 [ShelledPage] 补上 rail / 侧栏。
+    // extendBodyBehindNav: false —— 输入框下方要留干净的 10px，不压在底栏上。
     GoRoute(
       path: '/ai/session/:id',
-      builder: (context, state) => AiSessionPage(
-        sessionId: int.parse(state.pathParameters['id']!),
-        // 从卡库/复习页/卡片详情带进来的卡（逗号分隔的 id 列表）。
-        pinnedCardIds: parseCardIds(state.uri.queryParameters['cards']),
-        // 能力入口的预填提问（解释这张卡 / 生成相似卡 / 简化表述）。
-        initialPrompt: state.uri.queryParameters['ask'],
+      builder: (context, state) => ShelledPage(
+        mobileBottomNav: true,
+        // kNavDestinations 里 AI 是第 4 项（下标 3）。
+        mobileBottomNavIndex: navIndexById('ai'),
+        extendBodyBehindNav: false,
+        child: AiSessionPage(
+          sessionId: int.parse(state.pathParameters['id']!),
+          // 从卡库/复习页/卡片详情带进来的卡（逗号分隔的 id 列表）。
+          pinnedCardIds: parseCardIds(state.uri.queryParameters['cards']),
+          // 能力入口的预填提问（解释这张卡 / 生成相似卡 / 简化表述）。
+          initialPrompt: state.uri.queryParameters['ask'],
+        ),
       ),
     ),
     GoRoute(
