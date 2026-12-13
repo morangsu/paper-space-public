@@ -74,8 +74,11 @@ class AiCloudConfigStore {
       _put(_wideSessionListKey, value ? 'true' : 'false');
 
   /// 「把这条记下来吗？」是否默认就记、不再逐条反问（契约 §3.6）。
+  ///
+  /// **默认 false**：契约要求「需用户点确认才写入」，所以默认每次都问；
+  /// 开关只是给嫌麻烦的人少点一次。
   Future<bool> loadRememberMemoryByDefault() =>
-      _loadFlag(_rememberMemoryKey, true);
+      _loadFlag(_rememberMemoryKey, false);
 
   Future<void> saveRememberMemoryByDefault(bool value) =>
       _put(_rememberMemoryKey, value ? 'true' : 'false');

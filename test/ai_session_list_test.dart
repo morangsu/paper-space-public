@@ -10,6 +10,7 @@ import 'package:paper_space/features/ai/ai_config_store.dart';
 import 'package:paper_space/features/ai/ai_repository.dart';
 import 'package:paper_space/features/ai/ai_session_list.dart';
 import 'package:paper_space/features/ai/ai_secret_store.dart';
+import 'package:paper_space/features/ai/ai_settings_page.dart';
 import 'package:paper_space/features/ai/ai_session_page.dart';
 import 'package:paper_space/features/decks/models.dart';
 
@@ -64,10 +65,33 @@ void main() {
     expect(await store.loadWideSessionList(), isTrue);
     await store.saveWideSessionList(false);
     expect(await store.loadWideSessionList(), isFalse);
-    // 「默认记住」同样是持久偏好，默认开。
-    expect(await store.loadRememberMemoryByDefault(), isTrue);
-    await store.saveRememberMemoryByDefault(false);
+    // 「默认记住」默认关：契约 §3.6 要求「需用户点确认才写入」。
     expect(await store.loadRememberMemoryByDefault(), isFalse);
+    await store.saveRememberMemoryByDefault(true);
+    expect(await store.loadRememberMemoryByDefault(), isTrue);
+  });
+
+  testWidgets('设置·AI 的常驻开关真的落库（以前只 setState，重进就复位）', (tester) async {
+    await tester.pumpWidget(wrap(const AiSettingsPage()));
+    await tester.pumpAndSettle();
+
+    final store = AiCloudConfigStore(db);
+    expect(await store.loadWideSessionList(), isTrue);
+
+    // 「会话列表」块在云端配置下面。ListView 的 children 也是懒构建的，
+    // 未见过的条目根本不在树里，必须手动滚；页面有多个 Scrollable，
+    // 所以要显式指定滚这一个。
+    final tile = find.text('宽屏常驻会话列表');
+    await tester.scrollUntilVisible(
+      tile,
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+
+    expect(await store.loadWideSessionList(), isFalse);
   });
 
   testWidgets('宽屏出现常驻列，窄屏没有（窄屏留抽屉入口）', (tester) async {
@@ -162,6 +186,13 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('记下来'));
+    await tester.pumpAndSettle();
+
+    // 契约 §3.6：必须用户点确认才写入，所以默认弹确认卡，此时库里还是空的。
+    expect(find.text('把这条记下来吗？'), findsOneWidget);
+    expect(await repo.listMemories(sessionId: session.id), isEmpty);
+
+    await tester.tap(find.widgetWithText(FilledButton, '记下来'));
     await tester.pumpAndSettle();
 
     final memories = await repo.listMemories(sessionId: session.id);
