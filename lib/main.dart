@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/db/database.dart';
 import 'core/onboarding_gate.dart';
 import 'core/providers.dart';
+import 'features/ai/embedding_index.dart';
 import 'features/error/diagnostics.dart';
 import 'features/settings/seed_service.dart';
 import 'features/settings/settings_repository.dart';
@@ -103,6 +104,22 @@ void runPostFirstFrameTasks(
         }
       } catch (e) {
         diagnostics.record(e, source: 'seed');
+      }
+    }());
+  });
+
+  // 向量索引补齐放在首帧之后单独一轮：它在有卡要补时会加载 23MB 模型、
+  // 跑几百次推理（真机约 16ms/张），绝不能进启动路径。
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(() async {
+      try {
+        final indexer = EmbeddingIndexer(db);
+        final pending = await indexer.pendingCount();
+        if (pending == 0) return;
+        await indexer.syncPending();
+      } catch (e) {
+        // 向量索引是锦上添花：失败只记诊断，不影响复习与提问。
+        diagnostics.record(e, source: 'embeddingIndex');
       }
     }());
   });

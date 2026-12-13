@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/ai/ai_config_store.dart';
 import '../features/ai/ai_recall.dart';
 import '../features/ai/ai_repository.dart';
 import '../features/ai/ai_secret_store.dart';
+import '../features/ai/embedding_index.dart';
+import '../features/ai/vector_recall.dart';
 import '../features/cards/card_history_repository.dart';
 import '../features/cards/card_repository_impl.dart';
 import '../features/cards/models.dart';
@@ -99,9 +103,17 @@ final aiCloudConfigStoreProvider = Provider<AiCloudConfigStore>(
   (ref) => AiCloudConfigStore(ref.watch(databaseProvider)),
 );
 
-/// 本地检索召回（ADR-001 B）：关键词 + 标签，不发网络。
+/// 本地检索召回（ADR-001 B）：语义向量优先，关键词兜底，全程不发网络。
 final aiRecallServiceProvider = Provider<AiRecallService>(
-  (ref) => AiRecallService(ref.watch(cardRepositoryProvider)),
+  (ref) => AiRecallService(
+    ref.watch(cardRepositoryProvider),
+    vectors: VectorRecall(ref.watch(databaseProvider)),
+  ),
+);
+
+/// 向量索引补齐（ADR-001 B 的增量更新侧）：把 embedding 为空/过期的卡补上向量。
+final embeddingIndexerProvider = Provider<EmbeddingIndexer>(
+  (ref) => EmbeddingIndexer(ref.watch(databaseProvider)),
 );
 
 final syncSettingsRepositoryProvider = Provider<SyncSettingsRepository>(
@@ -143,7 +155,16 @@ class SettingsController extends AsyncNotifier<AppSettings> {
     // 复用它已经发起的那次读取（见 settingsBootstrapProvider），
     // 别再查一次库——那是首帧之后立刻要用的数据。
     final bootstrap = ref.watch(settingsBootstrapProvider);
-    if (bootstrap != null) return bootstrap;
+    if (bootstrap != null) {
+      // 超时兜底：数据库打开失败时 Drift 的 Future 可能永远不完成，
+      // 那样界面会停在同色占位上一动不动（真机踩到过）。
+      // 与其无限等，不如 8 秒后报错，至少让用户看到「本机数据打不开」并重试。
+      return _withTimeout(
+        bootstrap,
+        const Duration(seconds: 8),
+        '读取本机设置超时（数据库可能打不开）',
+      );
+    }
     return ref.watch(settingsRepositoryProvider).load();
   }
 
@@ -164,6 +185,30 @@ class SettingsController extends AsyncNotifier<AppSettings> {
 /// 又不会因为 controller 自己再 load 一次而多开一次查询。
 /// 测试里不注入它，controller 会走自己的 load()。
 final settingsBootstrapProvider = Provider<Future<AppSettings>?>((ref) => null);
+
+/// 带超时、且**会取消定时器**的等待。
+///
+/// 不用 Future.timeout：它内部起的 Timer 在 Future 先完成时不会取消，
+/// 组件销毁后仍悬着，widget 测试会直接报 "A Timer is still pending"。
+Future<T> _withTimeout<T>(Future<T> future, Duration limit, String message) {
+  final completer = Completer<T>();
+  final timer = Timer(limit, () {
+    if (!completer.isCompleted) {
+      completer.completeError(TimeoutException(message, limit));
+    }
+  });
+  future.then(
+    (value) {
+      timer.cancel();
+      if (!completer.isCompleted) completer.complete(value);
+    },
+    onError: (Object e, StackTrace s) {
+      timer.cancel();
+      if (!completer.isCompleted) completer.completeError(e, s);
+    },
+  );
+  return completer.future;
+}
 
 final settingsProvider = AsyncNotifierProvider<SettingsController, AppSettings>(
   SettingsController.new,

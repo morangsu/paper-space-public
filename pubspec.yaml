@@ -59,6 +59,7 @@ dependencies:
   http: ^1.7.0
   xml: ^7.2.0
   flutter_secure_storage: ^11.2.0
+  flutter_onnxruntime: ^1.10.0
 
 dev_dependencies:
   flutter_test:
@@ -87,9 +88,11 @@ flutter:
   uses-material-design: true
 
   # To add assets to your application, add an assets section, like this:
-  # assets:
-  #   - images/a_dot_burr.jpeg
-  #   - images/a_dot_ham.jpeg
+  assets:
+    # 本地向量检索（ADR-001 决策 B）：bge-small-zh-v1.5 的社区 int8 预量化版本。
+    # 23MB 模型只在首次用到时按需加载，不参与启动路径。
+    - assets/models/bge-small-zh-int8.onnx
+    - assets/models/bge-tokenizer.json
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

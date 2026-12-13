@@ -137,7 +137,21 @@ class DriftCardRepository implements CardRepository {
           updatedAt: Value(ms),
         ),
       );
+      // 正文变了，向量就过期：置 NULL 让补齐任务重新算（ADR-001 B 的增量更新）。
+      await _markEmbeddingDirty(card.noteId);
     });
+  }
+
+  /// 把某条笔记下所有卡的向量标记为过期。
+  ///
+  /// 只置空 embedding_model_version、**保留** embedding 字节：
+  /// 万一下一轮补齐失败，旧向量仍在，召回顶多拿到略旧的结果，
+  /// 不会因为一次异常就整库失去召回能力。
+  Future<void> _markEmbeddingDirty(int noteId) async {
+    await _db.customStatement(
+      'UPDATE cards SET embedding_model_version = NULL WHERE note_id = ?',
+      [noteId],
+    );
   }
 
   @override
@@ -204,6 +218,7 @@ class DriftCardRepository implements CardRepository {
           updatedAt: Value(ms),
         ),
       );
+      await _markEmbeddingDirty(card.noteId);
     });
   }
 
@@ -253,13 +268,16 @@ class DriftCardRepository implements CardRepository {
     final card = await findCard(cardId);
     if (card == null) return;
     final ms = DateTime.now().toUtc().millisecondsSinceEpoch;
-    await (_db.update(_db.notes)..where((t) => t.id.equals(card.noteId))).write(
-      NotesCompanion(
-        fieldsJson: Value(jsonEncode({'question': question, 'options': options, 'answer': answer})),
-        tagsJson: Value(jsonEncode(tags)),
-        updatedAt: Value(ms),
-      ),
-    );
+    await _db.transaction(() async {
+      await (_db.update(_db.notes)..where((t) => t.id.equals(card.noteId))).write(
+        NotesCompanion(
+          fieldsJson: Value(jsonEncode({'question': question, 'options': options, 'answer': answer})),
+          tagsJson: Value(jsonEncode(tags)),
+          updatedAt: Value(ms),
+        ),
+      );
+      await _markEmbeddingDirty(card.noteId);
+    });
   }
 
   /// §5.2：同 (note_id, ord) 若存在已软删行则复活它，避免墓碑堆积与唯一索引冲突。

@@ -1,5 +1,19 @@
 # 更新记录
 
+## 未发布 — v2.1
+
+**本地向量检索（AI 召回从关键词换成真语义）**
+- 接入 `bge-small-zh-v1.5` int8（23.9MB，MIT）：模型随包分发，不联网
+- 卡片向量存 `cards.embedding`，用 `embedding_model_version` 做版本失效
+- 改卡只清版本不清字节，首帧后批量补齐（64/批），失败不影响复习
+- 召回改向量 top-k（阈值 0.38），无命中/失败自动降级回关键词 + 标签
+- 真机：加载 650ms、推理 12ms/条、召回 4/4 与 6/6
+
+**修复**
+- ONNX 输入 dtype 用 int32 导致真机 `ORT_INVALID_ARGUMENT`，改 `Int64List`
+- tokenizer 每个 token 遍历 21128 条词表反查字符串（已删除无用字段）
+- `settingsProvider` 的 `Future.timeout` 留下悬空 Timer，改显式 Timer + Completer
+
 ## 2.0.0 — 2026-12-13
 
 v2。导航从四入口扩到五入口，新增总览与 AI 两页；AI 全部产出草稿、入库前由用户确认。

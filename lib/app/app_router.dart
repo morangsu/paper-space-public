@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import '../features/ai/ai_drafts_page.dart';
 import '../features/ai/ai_from_text_page.dart';
 import '../features/ai/ai_page.dart';
+import '../features/ai/bge_bench_page.dart';
 import '../features/ai/ai_session_page.dart';
 import '../features/ai/ai_settings_page.dart';
 import '../features/ai/ai_sessions_page.dart';
@@ -174,6 +175,11 @@ final appRouter = GoRouter(
           initialPrompt: state.uri.queryParameters['ask'],
         ),
       ),
+    ),
+    // 开发用：本地向量基准（仅 debug 可见，不参与正式用户路径）。
+    GoRoute(
+      path: '/ai/bge-bench',
+      builder: (context, state) => const ShelledPage(child: BgeBenchPage()),
     ),
     GoRoute(
       path: '/ai/sessions',

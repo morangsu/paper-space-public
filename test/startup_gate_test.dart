@@ -39,5 +39,11 @@ void main() {
     // 但画了一整块底色，而不是空/黑屏。
     final box = tester.widget<ColoredBox>(find.byType(ColoredBox).first);
     expect(box.color, paperLight.bg);
+
+    // 收尾：超时兜底会挂一个 8s 定时器（这正是它该做的事——Future 悬着时
+    // 不能无限等）。测试里把这个 Future 完成掉，定时器随之取消，
+    // 否则 widget 树销毁后会报 "A Timer is still pending"。
+    pending.complete(const AppSettings());
+    await tester.pump();
   });
 }
