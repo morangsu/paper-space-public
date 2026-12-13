@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -34,11 +35,7 @@ AiContextPlan _plan({
 void main() {
   group('AiChatRequest.toMessages', () {
     test('空上下文只有一条 user', () {
-      final req = AiChatRequest(
-        plan: _plan(),
-        userMessage: '你好',
-        model: 'x',
-      );
+      final req = AiChatRequest(plan: _plan(), userMessage: '你好', model: 'x');
       final msgs = req.toMessages();
       expect(msgs.length, 1);
       expect(msgs.single['role'], 'user');
@@ -47,11 +44,7 @@ void main() {
 
     test('提示词/记忆/召回卡片都进 system，且顺序为 提示词→记忆→卡片', () {
       final req = AiChatRequest(
-        plan: _plan(
-          prompt: '你是助教',
-          memories: '目标：考 N2',
-          cards: ['A：B'],
-        ),
+        plan: _plan(prompt: '你是助教', memories: '目标：考 N2', cards: ['A：B']),
         userMessage: '解释一下',
         model: 'x',
       );
@@ -64,10 +57,12 @@ void main() {
 
     test('历史在 user 之前，且保持原顺序', () {
       final req = AiChatRequest(
-        plan: _plan(history: [
-          _msg(1, '第一问', AiRole.user),
-          _msg(2, '第一答', AiRole.assistant),
-        ]),
+        plan: _plan(
+          history: [
+            _msg(1, '第一问', AiRole.user),
+            _msg(2, '第一答', AiRole.assistant),
+          ],
+        ),
         userMessage: '第二问',
         model: 'x',
       );
@@ -112,7 +107,13 @@ void main() {
         httpClient: MockClient((request) async {
           seen = request.url;
           return http.Response(
-            jsonEncode({'choices': [{'message': {'content': 'ok'}}]}),
+            jsonEncode({
+              'choices': [
+                {
+                  'message': {'content': 'ok'},
+                },
+              ],
+            }),
             200,
           );
         }),
@@ -131,7 +132,13 @@ void main() {
         httpClient: MockClient((request) async {
           seen = request.url;
           return http.Response(
-            jsonEncode({'choices': [{'message': {'content': 'ok'}}]}),
+            jsonEncode({
+              'choices': [
+                {
+                  'message': {'content': 'ok'},
+                },
+              ],
+            }),
             200,
           );
         }),
@@ -174,7 +181,11 @@ void main() {
           apiKey: 'k',
         ),
         throwsA(
-          isA<AiClientError>().having((e) => e.message, 'message', contains('429')),
+          isA<AiClientError>().having(
+            (e) => e.message,
+            'message',
+            contains('429'),
+          ),
         ),
       );
     });
@@ -229,4 +240,47 @@ void main() {
       );
     });
   });
+  group('停止（cancel）', () {
+    test('cancel 把进行中的请求转成 AiClientCancelled，而不是报错', () async {
+      final client = OpenAiCompatibleClient(
+        baseUrl: 'https://example.com/v1',
+        httpClient: _HangingClient(),
+      );
+      final future = client.complete(
+        AiChatRequest(plan: _plan(), userMessage: 'q', model: 'm'),
+        apiKey: 'k',
+      );
+      client.cancel();
+      await expectLater(future, throwsA(isA<AiClientCancelled>()));
+    });
+
+    test('正常结束后 cancel 不影响已拿到的结果', () async {
+      final client = OpenAiCompatibleClient(
+        baseUrl: 'https://example.com/v1',
+        httpClient: _OkClient(),
+      );
+      final reply = await client.complete(
+        AiChatRequest(plan: _plan(), userMessage: 'q', model: 'm'),
+        apiKey: 'k',
+      );
+      client.cancel();
+      expect(reply, 'ok');
+    });
+  });
+}
+
+/// 永远挂起的 client：模拟网络慢时用户按「停止」。
+class _HangingClient extends http.BaseClient {
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    return Completer<http.StreamedResponse>().future;
+  }
+}
+
+class _OkClient extends http.BaseClient {
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final body = utf8.encode('{"choices":[{"message":{"content":"ok"}}]}');
+    return http.StreamedResponse(Stream.value(body), 200);
+  }
 }
