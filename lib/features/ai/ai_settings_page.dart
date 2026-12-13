@@ -161,7 +161,7 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
           ),
           const SizedBox(height: 4),
           Text(
-            '向量检索在 v2.1 启用；本阶段先用关键词 + 标签召回。',
+            '向量检索已启用（bge-small-zh int8，本地运行，不联网）。',
             style: TextStyle(fontSize: 11, color: t.colors.hint),
           ),
           const SizedBox(height: 10),

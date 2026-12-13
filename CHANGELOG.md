@@ -1,6 +1,6 @@
 # 更新记录
 
-## 未发布 — v2.1
+## 2.1.0 — 2026-12-13
 
 **本地向量检索（AI 召回从关键词换成真语义）**
 - 接入 `bge-small-zh-v1.5` int8（23.9MB，MIT）：模型随包分发，不联网
@@ -9,10 +9,22 @@
 - 召回改向量 top-k（阈值 0.38），无命中/失败自动降级回关键词 + 标签
 - 真机：加载 650ms、推理 12ms/条、召回 4/4 与 6/6
 
+**无障碍与手势条**
+- 底部内容留白改为按「手势条 + 悬浮底栏」实算（原来各页写死 150/96 且没算手势条）
+- 「统计 ›」朗读改为「查看统计」，不再念箭头符号
+- 近 30 天热力图整块给一句汇总描述，不再逐格念星期缩写
+- manifest 开启 `enableOnBackInvokedCallback`，Android 14+ 返回手势带预览
+
+**包体积**
+- 只打 arm64-v8a：163.5MB → 67.0MB（libonnxruntime.so 三个 ABI 各打一份纯浪费）
+
 **修复**
 - ONNX 输入 dtype 用 int32 导致真机 `ORT_INVALID_ARGUMENT`，改 `Int64List`
 - tokenizer 每个 token 遍历 21128 条词表反查字符串（已删除无用字段）
 - `settingsProvider` 的 `Future.timeout` 留下悬空 Timer，改显式 Timer + Completer
+- 「关于」页版本号硬编码 `1.0.0`
+- AI 设置页仍写「向量检索留 v2.1」，已改为"已启用"
+- `proguard-rules.pro` 从未被 gradle 引用（孤儿文件），已接上 `proguardFiles`
 
 ## 2.0.0 — 2026-12-13
 
