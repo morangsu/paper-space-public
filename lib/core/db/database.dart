@@ -11,7 +11,20 @@ import 'tables.dart';
 part 'database.g.dart';
 
 @DriftDatabase(
-  tables: [Decks, Notes, Cards, ReviewLogs, DailyCounters, ReviewSessions, AppSettings],
+  tables: [
+    Decks,
+    Notes,
+    Cards,
+    ReviewLogs,
+    DailyCounters,
+    ReviewSessions,
+    AppSettings,
+    // schema v4（阶段④）：AI 五张表。
+    AiSessions,
+    AiMessages,
+    AiMemories,
+    AiDrafts,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
@@ -19,7 +32,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.inMemory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -50,6 +63,20 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(notes, notes.uid);
         await customStatement(
           'CREATE UNIQUE INDEX IF NOT EXISTS idx_notes_uid ON notes(uid) WHERE uid IS NOT NULL',
+        );
+      }
+      // v4（阶段④）：AI 四张表。纯新增，不动已有表，旧备份仍可恢复。
+      if (from < 4) {
+        await m.createTable(aiSessions);
+        await m.createTable(aiMessages);
+        await m.createTable(aiMemories);
+        await m.createTable(aiDrafts);
+        await customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_ai_messages_session '
+          'ON ai_messages(session_id, created_at)',
+        );
+        await customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_ai_memories_scope ON ai_memories(scope, session_id)',
         );
       }
     },
