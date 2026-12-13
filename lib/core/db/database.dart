@@ -32,7 +32,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.inMemory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -43,10 +43,14 @@ class AppDatabase extends _$AppDatabase {
         'CREATE UNIQUE INDEX idx_cards_note_ord_active ON cards(note_id, ord) '
         'WHERE deleted_at IS NULL',
       );
-      await customStatement('CREATE INDEX idx_cards_deck_due ON cards(deck_id, due)');
+      await customStatement(
+        'CREATE INDEX idx_cards_deck_due ON cards(deck_id, due)',
+      );
       await customStatement('CREATE INDEX idx_cards_due ON cards(due)');
       await customStatement('CREATE INDEX idx_notes_deck ON notes(deck_id)');
-      await customStatement('CREATE INDEX idx_logs_card ON review_logs(card_id)');
+      await customStatement(
+        'CREATE INDEX idx_logs_card ON review_logs(card_id)',
+      );
       await customStatement(
         'CREATE INDEX idx_sessions_expiry ON review_sessions(status, expires_at)',
       );
@@ -79,6 +83,12 @@ class AppDatabase extends _$AppDatabase {
           'CREATE INDEX IF NOT EXISTS idx_ai_memories_scope ON ai_memories(scope, session_id)',
         );
       }
+      // v5（阶段④）：AI 草稿支持卡型（basic / cloze / choice）。
+      // 旧行落 basic 默认值，fields_json 为空对象，由回填补成 {front,back}。
+      if (from < 5) {
+        await m.addColumn(aiDrafts, aiDrafts.modelType);
+        await m.addColumn(aiDrafts, aiDrafts.fieldsJson);
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
@@ -93,11 +103,16 @@ class AppDatabase extends _$AppDatabase {
 /// 打开数据库时跑一次，导出/同步前也会再跑一次，保证包里的笔记都能按 uid 对上。
 /// 因为要在 SQL 与 Dart 之间来回，不能塞进 onUpgrade 的纯 SQL 迁移里。
 Future<int> backfillNoteUids(AppDatabase db) async {
-  final pending = await db.customSelect('SELECT id FROM notes WHERE uid IS NULL').get();
+  final pending = await db
+      .customSelect('SELECT id FROM notes WHERE uid IS NULL')
+      .get();
   if (pending.isEmpty) return 0;
   const uuid = Uuid();
   for (final row in pending) {
-    await db.customStatement('UPDATE notes SET uid = ? WHERE id = ?', [uuid.v4(), row.read<int>('id')]);
+    await db.customStatement('UPDATE notes SET uid = ? WHERE id = ?', [
+      uuid.v4(),
+      row.read<int>('id'),
+    ]);
   }
   return pending.length;
 }

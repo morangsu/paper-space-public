@@ -5596,6 +5596,30 @@ class $AiDraftsTable extends AiDrafts
     requiredDuringInsert: false,
     defaultValue: const Constant('[]'),
   );
+  static const VerificationMeta _modelTypeMeta = const VerificationMeta(
+    'modelType',
+  );
+  @override
+  late final GeneratedColumn<String> modelType = GeneratedColumn<String>(
+    'model_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('basic'),
+  );
+  static const VerificationMeta _fieldsJsonMeta = const VerificationMeta(
+    'fieldsJson',
+  );
+  @override
+  late final GeneratedColumn<String> fieldsJson = GeneratedColumn<String>(
+    'fields_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
   static const VerificationMeta _sessionIdMeta = const VerificationMeta(
     'sessionId',
   );
@@ -5655,6 +5679,8 @@ class $AiDraftsTable extends AiDrafts
     front,
     back,
     tagsJson,
+    modelType,
+    fieldsJson,
     sessionId,
     messageId,
     deckId,
@@ -5696,6 +5722,18 @@ class $AiDraftsTable extends AiDrafts
       context.handle(
         _tagsJsonMeta,
         tagsJson.isAcceptableOrUnknown(data['tags_json']!, _tagsJsonMeta),
+      );
+    }
+    if (data.containsKey('model_type')) {
+      context.handle(
+        _modelTypeMeta,
+        modelType.isAcceptableOrUnknown(data['model_type']!, _modelTypeMeta),
+      );
+    }
+    if (data.containsKey('fields_json')) {
+      context.handle(
+        _fieldsJsonMeta,
+        fieldsJson.isAcceptableOrUnknown(data['fields_json']!, _fieldsJsonMeta),
       );
     }
     if (data.containsKey('session_id')) {
@@ -5758,6 +5796,14 @@ class $AiDraftsTable extends AiDrafts
         DriftSqlType.string,
         data['${effectivePrefix}tags_json'],
       )!,
+      modelType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}model_type'],
+      )!,
+      fieldsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}fields_json'],
+      )!,
       sessionId: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}session_id'],
@@ -5789,9 +5835,20 @@ class $AiDraftsTable extends AiDrafts
 
 class AiDraftRow extends DataClass implements Insertable<AiDraftRow> {
   final int id;
+
+  /// 展示用摘要：列表里没必要为每张草稿解析 fields_json。
+  /// 真正的内容以 [fieldsJson] 为准（basic 时两者一致）。
   final String front;
   final String back;
   final String tagsJson;
+
+  /// schema v5：卡型。basic / cloze / choice，与 notes.model_type 同一套取值，
+  /// 这样草稿入库时能直接按卡型走 createClozeNote / createChoiceNote。
+  final String modelType;
+
+  /// schema v5：与 notes.fields_json 同构的内容（basic: front/back，
+  /// cloze: text，choice: question/options/answer）。
+  final String fieldsJson;
 
   /// 来源会话与消息（可空：手工粘贴也允许进草稿）。
   final int? sessionId;
@@ -5808,6 +5865,8 @@ class AiDraftRow extends DataClass implements Insertable<AiDraftRow> {
     required this.front,
     required this.back,
     required this.tagsJson,
+    required this.modelType,
+    required this.fieldsJson,
     this.sessionId,
     this.messageId,
     this.deckId,
@@ -5821,6 +5880,8 @@ class AiDraftRow extends DataClass implements Insertable<AiDraftRow> {
     map['front'] = Variable<String>(front);
     map['back'] = Variable<String>(back);
     map['tags_json'] = Variable<String>(tagsJson);
+    map['model_type'] = Variable<String>(modelType);
+    map['fields_json'] = Variable<String>(fieldsJson);
     if (!nullToAbsent || sessionId != null) {
       map['session_id'] = Variable<int>(sessionId);
     }
@@ -5843,6 +5904,8 @@ class AiDraftRow extends DataClass implements Insertable<AiDraftRow> {
       front: Value(front),
       back: Value(back),
       tagsJson: Value(tagsJson),
+      modelType: Value(modelType),
+      fieldsJson: Value(fieldsJson),
       sessionId: sessionId == null && nullToAbsent
           ? const Value.absent()
           : Value(sessionId),
@@ -5869,6 +5932,8 @@ class AiDraftRow extends DataClass implements Insertable<AiDraftRow> {
       front: serializer.fromJson<String>(json['front']),
       back: serializer.fromJson<String>(json['back']),
       tagsJson: serializer.fromJson<String>(json['tagsJson']),
+      modelType: serializer.fromJson<String>(json['modelType']),
+      fieldsJson: serializer.fromJson<String>(json['fieldsJson']),
       sessionId: serializer.fromJson<int?>(json['sessionId']),
       messageId: serializer.fromJson<int?>(json['messageId']),
       deckId: serializer.fromJson<int?>(json['deckId']),
@@ -5884,6 +5949,8 @@ class AiDraftRow extends DataClass implements Insertable<AiDraftRow> {
       'front': serializer.toJson<String>(front),
       'back': serializer.toJson<String>(back),
       'tagsJson': serializer.toJson<String>(tagsJson),
+      'modelType': serializer.toJson<String>(modelType),
+      'fieldsJson': serializer.toJson<String>(fieldsJson),
       'sessionId': serializer.toJson<int?>(sessionId),
       'messageId': serializer.toJson<int?>(messageId),
       'deckId': serializer.toJson<int?>(deckId),
@@ -5897,6 +5964,8 @@ class AiDraftRow extends DataClass implements Insertable<AiDraftRow> {
     String? front,
     String? back,
     String? tagsJson,
+    String? modelType,
+    String? fieldsJson,
     Value<int?> sessionId = const Value.absent(),
     Value<int?> messageId = const Value.absent(),
     Value<int?> deckId = const Value.absent(),
@@ -5907,6 +5976,8 @@ class AiDraftRow extends DataClass implements Insertable<AiDraftRow> {
     front: front ?? this.front,
     back: back ?? this.back,
     tagsJson: tagsJson ?? this.tagsJson,
+    modelType: modelType ?? this.modelType,
+    fieldsJson: fieldsJson ?? this.fieldsJson,
     sessionId: sessionId.present ? sessionId.value : this.sessionId,
     messageId: messageId.present ? messageId.value : this.messageId,
     deckId: deckId.present ? deckId.value : this.deckId,
@@ -5921,6 +5992,10 @@ class AiDraftRow extends DataClass implements Insertable<AiDraftRow> {
       front: data.front.present ? data.front.value : this.front,
       back: data.back.present ? data.back.value : this.back,
       tagsJson: data.tagsJson.present ? data.tagsJson.value : this.tagsJson,
+      modelType: data.modelType.present ? data.modelType.value : this.modelType,
+      fieldsJson: data.fieldsJson.present
+          ? data.fieldsJson.value
+          : this.fieldsJson,
       sessionId: data.sessionId.present ? data.sessionId.value : this.sessionId,
       messageId: data.messageId.present ? data.messageId.value : this.messageId,
       deckId: data.deckId.present ? data.deckId.value : this.deckId,
@@ -5938,6 +6013,8 @@ class AiDraftRow extends DataClass implements Insertable<AiDraftRow> {
           ..write('front: $front, ')
           ..write('back: $back, ')
           ..write('tagsJson: $tagsJson, ')
+          ..write('modelType: $modelType, ')
+          ..write('fieldsJson: $fieldsJson, ')
           ..write('sessionId: $sessionId, ')
           ..write('messageId: $messageId, ')
           ..write('deckId: $deckId, ')
@@ -5953,6 +6030,8 @@ class AiDraftRow extends DataClass implements Insertable<AiDraftRow> {
     front,
     back,
     tagsJson,
+    modelType,
+    fieldsJson,
     sessionId,
     messageId,
     deckId,
@@ -5967,6 +6046,8 @@ class AiDraftRow extends DataClass implements Insertable<AiDraftRow> {
           other.front == this.front &&
           other.back == this.back &&
           other.tagsJson == this.tagsJson &&
+          other.modelType == this.modelType &&
+          other.fieldsJson == this.fieldsJson &&
           other.sessionId == this.sessionId &&
           other.messageId == this.messageId &&
           other.deckId == this.deckId &&
@@ -5979,6 +6060,8 @@ class AiDraftsCompanion extends UpdateCompanion<AiDraftRow> {
   final Value<String> front;
   final Value<String> back;
   final Value<String> tagsJson;
+  final Value<String> modelType;
+  final Value<String> fieldsJson;
   final Value<int?> sessionId;
   final Value<int?> messageId;
   final Value<int?> deckId;
@@ -5989,6 +6072,8 @@ class AiDraftsCompanion extends UpdateCompanion<AiDraftRow> {
     this.front = const Value.absent(),
     this.back = const Value.absent(),
     this.tagsJson = const Value.absent(),
+    this.modelType = const Value.absent(),
+    this.fieldsJson = const Value.absent(),
     this.sessionId = const Value.absent(),
     this.messageId = const Value.absent(),
     this.deckId = const Value.absent(),
@@ -6000,6 +6085,8 @@ class AiDraftsCompanion extends UpdateCompanion<AiDraftRow> {
     required String front,
     required String back,
     this.tagsJson = const Value.absent(),
+    this.modelType = const Value.absent(),
+    this.fieldsJson = const Value.absent(),
     this.sessionId = const Value.absent(),
     this.messageId = const Value.absent(),
     this.deckId = const Value.absent(),
@@ -6013,6 +6100,8 @@ class AiDraftsCompanion extends UpdateCompanion<AiDraftRow> {
     Expression<String>? front,
     Expression<String>? back,
     Expression<String>? tagsJson,
+    Expression<String>? modelType,
+    Expression<String>? fieldsJson,
     Expression<int>? sessionId,
     Expression<int>? messageId,
     Expression<int>? deckId,
@@ -6024,6 +6113,8 @@ class AiDraftsCompanion extends UpdateCompanion<AiDraftRow> {
       if (front != null) 'front': front,
       if (back != null) 'back': back,
       if (tagsJson != null) 'tags_json': tagsJson,
+      if (modelType != null) 'model_type': modelType,
+      if (fieldsJson != null) 'fields_json': fieldsJson,
       if (sessionId != null) 'session_id': sessionId,
       if (messageId != null) 'message_id': messageId,
       if (deckId != null) 'deck_id': deckId,
@@ -6037,6 +6128,8 @@ class AiDraftsCompanion extends UpdateCompanion<AiDraftRow> {
     Value<String>? front,
     Value<String>? back,
     Value<String>? tagsJson,
+    Value<String>? modelType,
+    Value<String>? fieldsJson,
     Value<int?>? sessionId,
     Value<int?>? messageId,
     Value<int?>? deckId,
@@ -6048,6 +6141,8 @@ class AiDraftsCompanion extends UpdateCompanion<AiDraftRow> {
       front: front ?? this.front,
       back: back ?? this.back,
       tagsJson: tagsJson ?? this.tagsJson,
+      modelType: modelType ?? this.modelType,
+      fieldsJson: fieldsJson ?? this.fieldsJson,
       sessionId: sessionId ?? this.sessionId,
       messageId: messageId ?? this.messageId,
       deckId: deckId ?? this.deckId,
@@ -6070,6 +6165,12 @@ class AiDraftsCompanion extends UpdateCompanion<AiDraftRow> {
     }
     if (tagsJson.present) {
       map['tags_json'] = Variable<String>(tagsJson.value);
+    }
+    if (modelType.present) {
+      map['model_type'] = Variable<String>(modelType.value);
+    }
+    if (fieldsJson.present) {
+      map['fields_json'] = Variable<String>(fieldsJson.value);
     }
     if (sessionId.present) {
       map['session_id'] = Variable<int>(sessionId.value);
@@ -6096,6 +6197,8 @@ class AiDraftsCompanion extends UpdateCompanion<AiDraftRow> {
           ..write('front: $front, ')
           ..write('back: $back, ')
           ..write('tagsJson: $tagsJson, ')
+          ..write('modelType: $modelType, ')
+          ..write('fieldsJson: $fieldsJson, ')
           ..write('sessionId: $sessionId, ')
           ..write('messageId: $messageId, ')
           ..write('deckId: $deckId, ')
@@ -10140,6 +10243,8 @@ typedef $$AiDraftsTableCreateCompanionBuilder = AiDraftsCompanion Function({
   required String front,
   required String back,
   Value<String> tagsJson,
+  Value<String> modelType,
+  Value<String> fieldsJson,
   Value<int?> sessionId,
   Value<int?> messageId,
   Value<int?> deckId,
@@ -10151,6 +10256,8 @@ typedef $$AiDraftsTableUpdateCompanionBuilder = AiDraftsCompanion Function({
   Value<String> front,
   Value<String> back,
   Value<String> tagsJson,
+  Value<String> modelType,
+  Value<String> fieldsJson,
   Value<int?> sessionId,
   Value<int?> messageId,
   Value<int?> deckId,
@@ -10184,6 +10291,16 @@ class $$AiDraftsTableFilterComposer
 
   ColumnFilters<String> get tagsJson => $composableBuilder(
     column: $table.tagsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get modelType => $composableBuilder(
+    column: $table.modelType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fieldsJson => $composableBuilder(
+    column: $table.fieldsJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -10242,6 +10359,16 @@ class $$AiDraftsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get modelType => $composableBuilder(
+    column: $table.modelType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fieldsJson => $composableBuilder(
+    column: $table.fieldsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get sessionId => $composableBuilder(
     column: $table.sessionId,
     builder: (column) => ColumnOrderings(column),
@@ -10288,6 +10415,14 @@ class $$AiDraftsTableAnnotationComposer
 
   GeneratedColumn<String> get tagsJson =>
       $composableBuilder(column: $table.tagsJson, builder: (column) => column);
+
+  GeneratedColumn<String> get modelType =>
+      $composableBuilder(column: $table.modelType, builder: (column) => column);
+
+  GeneratedColumn<String> get fieldsJson => $composableBuilder(
+    column: $table.fieldsJson,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<int> get sessionId =>
       $composableBuilder(column: $table.sessionId, builder: (column) => column);
@@ -10342,6 +10477,8 @@ class $$AiDraftsTableTableManager
                 Value<String> front = const Value.absent(),
                 Value<String> back = const Value.absent(),
                 Value<String> tagsJson = const Value.absent(),
+                Value<String> modelType = const Value.absent(),
+                Value<String> fieldsJson = const Value.absent(),
                 Value<int?> sessionId = const Value.absent(),
                 Value<int?> messageId = const Value.absent(),
                 Value<int?> deckId = const Value.absent(),
@@ -10352,6 +10489,8 @@ class $$AiDraftsTableTableManager
                 front: front,
                 back: back,
                 tagsJson: tagsJson,
+                modelType: modelType,
+                fieldsJson: fieldsJson,
                 sessionId: sessionId,
                 messageId: messageId,
                 deckId: deckId,
@@ -10364,6 +10503,8 @@ class $$AiDraftsTableTableManager
                 required String front,
                 required String back,
                 Value<String> tagsJson = const Value.absent(),
+                Value<String> modelType = const Value.absent(),
+                Value<String> fieldsJson = const Value.absent(),
                 Value<int?> sessionId = const Value.absent(),
                 Value<int?> messageId = const Value.absent(),
                 Value<int?> deckId = const Value.absent(),
@@ -10374,6 +10515,8 @@ class $$AiDraftsTableTableManager
                 front: front,
                 back: back,
                 tagsJson: tagsJson,
+                modelType: modelType,
+                fieldsJson: fieldsJson,
                 sessionId: sessionId,
                 messageId: messageId,
                 deckId: deckId,

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../core/db/database.dart';
+import '../cards/models.dart';
 
 /// 会话类型（契约 §3.6）。
 enum AiSessionKind {
@@ -140,15 +141,32 @@ class AiDraft {
     required this.deckId,
     required this.importedCardId,
     required this.createdAt,
+    this.modelType = NoteModelType.basic,
+    this.fields = const {},
   });
 
   final int id;
+
+  /// 列表摘要（basic 时等于 fields 的 front）。
   final String front;
   final String back;
   final List<String> tags;
   final int? sessionId;
   final int? messageId;
   final int? deckId;
+
+  /// schema v5：卡片类型与结构化内容（与 notes.fields_json 同构）。
+  final NoteModelType modelType;
+  final Map<String, dynamic> fields;
+
+  /// 填空卡原始文本（含 {{cN::...}}）；其他卡型为空串。
+  String get clozeText => (fields['text'] as String?) ?? '';
+
+  /// 选择题题干 / 选项 / 正确项下标。
+  String get choiceQuestion => (fields['question'] as String?) ?? '';
+  List<String> get choiceOptions =>
+      ((fields['options'] as List?) ?? const []).cast<String>();
+  int get choiceAnswer => (fields['answer'] as num?)?.toInt() ?? 0;
 
   /// 已入库的卡片 id（非空表示已入库，不再出现在待审列表）。
   final int? importedCardId;
@@ -196,6 +214,8 @@ abstract interface class AiRepository {
     int? sessionId,
     int? messageId,
     int? deckId,
+    NoteModelType modelType = NoteModelType.basic,
+    Map<String, dynamic> fields = const {},
   });
   Future<void> markDraftImported(int id, int cardId);
   Future<void> deleteDraft(int id);
@@ -210,11 +230,12 @@ class DriftAiRepository implements AiRepository {
 
   @override
   Future<List<AiSession>> listSessions({int limit = 20}) async {
-    final rows = await (_db.select(_db.aiSessions)
-          ..where((t) => t.deletedAt.isNull())
-          ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)])
-          ..limit(limit))
-        .get();
+    final rows =
+        await (_db.select(_db.aiSessions)
+              ..where((t) => t.deletedAt.isNull())
+              ..orderBy([(t) => OrderingTerm.desc(t.updatedAt)])
+              ..limit(limit))
+            .get();
     return rows.map(_toSession).toList();
   }
 
@@ -249,7 +270,9 @@ class DriftAiRepository implements AiRepository {
 
   @override
   Future<void> updateSession(AiSession session) async {
-    await (_db.update(_db.aiSessions)..where((t) => t.id.equals(session.id))).write(
+    await (_db.update(
+      _db.aiSessions,
+    )..where((t) => t.id.equals(session.id))).write(
       AiSessionsCompanion(
         title: Value(session.title),
         kind: Value(session.kind.wire),
@@ -270,10 +293,14 @@ class DriftAiRepository implements AiRepository {
 
   @override
   Future<List<AiMessage>> listMessages(int sessionId) async {
-    final rows = await (_db.select(_db.aiMessages)
-          ..where((t) => t.sessionId.equals(sessionId))
-          ..orderBy([(t) => OrderingTerm.asc(t.createdAt), (t) => OrderingTerm.asc(t.id)]))
-        .get();
+    final rows =
+        await (_db.select(_db.aiMessages)
+              ..where((t) => t.sessionId.equals(sessionId))
+              ..orderBy([
+                (t) => OrderingTerm.asc(t.createdAt),
+                (t) => OrderingTerm.asc(t.id),
+              ]))
+            .get();
     return rows.map(_toMessage).toList();
   }
 
@@ -297,25 +324,30 @@ class DriftAiRepository implements AiRepository {
           ),
         );
     // 顺带把会话顶到最近使用。
-    await (_db.update(_db.aiSessions)..where((t) => t.id.equals(sessionId))).write(
-      AiSessionsCompanion(updatedAt: Value(_ms(now))),
-    );
-    final row = await (_db.select(_db.aiMessages)..where((t) => t.id.equals(id))).getSingle();
+    await (_db.update(_db.aiSessions)..where((t) => t.id.equals(sessionId)))
+        .write(AiSessionsCompanion(updatedAt: Value(_ms(now))));
+    final row = await (_db.select(
+      _db.aiMessages,
+    )..where((t) => t.id.equals(id))).getSingle();
     return _toMessage(row);
   }
 
   @override
   Future<void> markTrimmed(List<int> messageIds) async {
     if (messageIds.isEmpty) return;
-    await (_db.update(_db.aiMessages)..where((t) => t.id.isIn(messageIds))).write(
-      const AiMessagesCompanion(trimmed: Value(1)),
-    );
+    await (_db.update(_db.aiMessages)..where((t) => t.id.isIn(messageIds)))
+        .write(const AiMessagesCompanion(trimmed: Value(1)));
   }
 
   @override
-  Future<void> deleteMessagesFrom(int sessionId, {required int messageId}) async {
+  Future<void> deleteMessagesFrom(
+    int sessionId, {
+    required int messageId,
+  }) async {
     await (_db.delete(_db.aiMessages)..where(
-          (t) => t.sessionId.equals(sessionId) & t.id.isBiggerOrEqualValue(messageId),
+          (t) =>
+              t.sessionId.equals(sessionId) &
+              t.id.isBiggerOrEqualValue(messageId),
         ))
         .go();
   }
@@ -323,19 +355,20 @@ class DriftAiRepository implements AiRepository {
   @override
   Future<List<AiMemory>> listMemories({int? sessionId}) async {
     // 全局在前、会话在后（契约 §7.20）。
-    final rows = await (_db.select(_db.aiMemories)
-          ..where(
-            (t) => sessionId == null
-                ? t.scope.equals(AiMemoryScope.global.wire)
-                : (t.scope.equals(AiMemoryScope.global.wire) |
-                      (t.scope.equals(AiMemoryScope.session.wire) &
-                          t.sessionId.equals(sessionId))),
-          )
-          ..orderBy([
-            (t) => OrderingTerm.asc(t.scope), // global < session（字母序）
-            (t) => OrderingTerm.asc(t.createdAt),
-          ]))
-        .get();
+    final rows =
+        await (_db.select(_db.aiMemories)
+              ..where(
+                (t) => sessionId == null
+                    ? t.scope.equals(AiMemoryScope.global.wire)
+                    : (t.scope.equals(AiMemoryScope.global.wire) |
+                          (t.scope.equals(AiMemoryScope.session.wire) &
+                              t.sessionId.equals(sessionId))),
+              )
+              ..orderBy([
+                (t) => OrderingTerm.asc(t.scope), // global < session（字母序）
+                (t) => OrderingTerm.asc(t.createdAt),
+              ]))
+            .get();
     return rows.map(_toMemory).toList();
   }
 
@@ -359,13 +392,17 @@ class DriftAiRepository implements AiRepository {
             updatedAt: _ms(now),
           ),
         );
-    final row = await (_db.select(_db.aiMemories)..where((t) => t.id.equals(id))).getSingle();
+    final row = await (_db.select(
+      _db.aiMemories,
+    )..where((t) => t.id.equals(id))).getSingle();
     return _toMemory(row);
   }
 
   @override
   Future<void> updateMemory(AiMemory memory) async {
-    await (_db.update(_db.aiMemories)..where((t) => t.id.equals(memory.id))).write(
+    await (_db.update(
+      _db.aiMemories,
+    )..where((t) => t.id.equals(memory.id))).write(
       AiMemoriesCompanion(
         title: Value(memory.title),
         content: Value(memory.content),
@@ -382,10 +419,15 @@ class DriftAiRepository implements AiRepository {
 
   @override
   Future<List<AiDraft>> listDrafts({bool onlyPending = true}) async {
-    final rows = await (_db.select(_db.aiDrafts)
-          ..where((t) => onlyPending ? t.importedCardId.isNull() : const Constant(true))
-          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
-        .get();
+    final rows =
+        await (_db.select(_db.aiDrafts)
+              ..where(
+                (t) => onlyPending
+                    ? t.importedCardId.isNull()
+                    : const Constant(true),
+              )
+              ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
+            .get();
     return rows.map(_toDraft).toList();
   }
 
@@ -397,7 +439,13 @@ class DriftAiRepository implements AiRepository {
     int? sessionId,
     int? messageId,
     int? deckId,
+    NoteModelType modelType = NoteModelType.basic,
+    Map<String, dynamic> fields = const {},
   }) async {
+    // 未显式给 fields 时按 basic 语义兜底，保证老调用点行为不变。
+    final payload = fields.isEmpty
+        ? <String, dynamic>{'front': front, 'back': back}
+        : fields;
     final id = await _db
         .into(_db.aiDrafts)
         .insert(
@@ -408,10 +456,14 @@ class DriftAiRepository implements AiRepository {
             sessionId: Value(sessionId),
             messageId: Value(messageId),
             deckId: Value(deckId),
+            modelType: Value(modelType.wire),
+            fieldsJson: Value(jsonEncode(payload)),
             createdAt: _ms(DateTime.now()),
           ),
         );
-    final row = await (_db.select(_db.aiDrafts)..where((t) => t.id.equals(id))).getSingle();
+    final row = await (_db.select(
+      _db.aiDrafts,
+    )..where((t) => t.id.equals(id))).getSingle();
     return _toDraft(row);
   }
 
@@ -433,8 +485,14 @@ class DriftAiRepository implements AiRepository {
     kind: AiSessionKind.fromWire(r.kind),
     prompt: r.prompt,
     model: r.model,
-    createdAt: DateTime.fromMillisecondsSinceEpoch(r.createdAt, isUtc: true).toLocal(),
-    updatedAt: DateTime.fromMillisecondsSinceEpoch(r.updatedAt, isUtc: true).toLocal(),
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      r.createdAt,
+      isUtc: true,
+    ).toLocal(),
+    updatedAt: DateTime.fromMillisecondsSinceEpoch(
+      r.updatedAt,
+      isUtc: true,
+    ).toLocal(),
   );
 
   AiMessage _toMessage(AiMessageRow r) => AiMessage(
@@ -444,7 +502,10 @@ class DriftAiRepository implements AiRepository {
     content: r.content,
     citedCardIds: (jsonDecode(r.citedCardIds) as List).cast<int>(),
     trimmed: r.trimmed != 0,
-    createdAt: DateTime.fromMillisecondsSinceEpoch(r.createdAt, isUtc: true).toLocal(),
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      r.createdAt,
+      isUtc: true,
+    ).toLocal(),
   );
 
   AiMemory _toMemory(AiMemoryRow r) => AiMemory(
@@ -454,19 +515,43 @@ class DriftAiRepository implements AiRepository {
     title: r.title,
     content: r.content,
     enabled: r.enabled != 0,
-    createdAt: DateTime.fromMillisecondsSinceEpoch(r.createdAt, isUtc: true).toLocal(),
-    updatedAt: DateTime.fromMillisecondsSinceEpoch(r.updatedAt, isUtc: true).toLocal(),
+    createdAt: DateTime.fromMillisecondsSinceEpoch(
+      r.createdAt,
+      isUtc: true,
+    ).toLocal(),
+    updatedAt: DateTime.fromMillisecondsSinceEpoch(
+      r.updatedAt,
+      isUtc: true,
+    ).toLocal(),
   );
 
-  AiDraft _toDraft(AiDraftRow r) => AiDraft(
-    id: r.id,
-    front: r.front,
-    back: r.back,
-    tags: (jsonDecode(r.tagsJson) as List).cast<String>(),
-    sessionId: r.sessionId,
-    messageId: r.messageId,
-    deckId: r.deckId,
-    importedCardId: r.importedCardId,
-    createdAt: DateTime.fromMillisecondsSinceEpoch(r.createdAt, isUtc: true).toLocal(),
-  );
+  AiDraft _toDraft(AiDraftRow r) {
+    // schema v5 之前的老行 fields_json 是 '{}'：按 basic 语义用 front/back 兜底。
+    Map<String, dynamic> fields;
+    try {
+      final raw = jsonDecode(r.fieldsJson);
+      fields = raw is Map<String, dynamic> ? raw : <String, dynamic>{};
+    } on FormatException {
+      fields = <String, dynamic>{};
+    }
+    if (fields.isEmpty) {
+      fields = <String, dynamic>{'front': r.front, 'back': r.back};
+    }
+    return AiDraft(
+      id: r.id,
+      front: r.front,
+      back: r.back,
+      tags: (jsonDecode(r.tagsJson) as List).cast<String>(),
+      sessionId: r.sessionId,
+      messageId: r.messageId,
+      deckId: r.deckId,
+      importedCardId: r.importedCardId,
+      createdAt: DateTime.fromMillisecondsSinceEpoch(
+        r.createdAt,
+        isUtc: true,
+      ).toLocal(),
+      modelType: NoteModelType.fromWire(r.modelType),
+      fields: fields,
+    );
+  }
 }

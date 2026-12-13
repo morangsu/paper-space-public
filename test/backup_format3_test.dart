@@ -22,9 +22,9 @@ void main() {
     test('备份 format 是 3、schema 跟着数据库到 4', () async {
       final pkg = await ExportService(db).buildPackage();
       expect(pkg['format_version'], 3);
-      expect(pkg['schema_version'], 4);
+      expect(pkg['schema_version'], 5);
       expect(backupFormatVersion, 3);
-      expect(backupSchemaVersion, 4);
+      expect(backupSchemaVersion, 5);
     });
 
     test('schema 不低于数据库 schema（防再次漂移）', () async {

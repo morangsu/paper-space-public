@@ -54,31 +54,21 @@ class _FakeCards implements CardRepository {
 
 void main() {
   test('带进来的卡无条件召回，不看关键词', () async {
-    final cards = {
-      1: _card(id: 1, front: '线粒体', back: '供能细胞器'),
-    };
+    final cards = {1: _card(id: 1, front: '线粒体', back: '供能细胞器')};
     final service = AiRecallService(_FakeCards(cards));
-    final out = await service.recall(
-      deckId: 1,
-      query: '',
-      pinnedCardIds: [1],
-    );
+    final out = await service.recall(deckId: 1, query: '', pinnedCardIds: [1]);
     expect(out, hasLength(1));
     expect(out.first.cardId, 1);
     expect(out.first.line, contains('线粒体'));
   });
 
   test('没有 pin 且查询为空时不召回任何卡', () async {
-    final service = AiRecallService(
-      _FakeCards({}, hits: [_card(id: 9)]),
-    );
+    final service = AiRecallService(_FakeCards({}, hits: [_card(id: 9)]));
     expect(await service.recall(deckId: 1, query: '   '), isEmpty);
   });
 
   test('没有当前科目时不做关键词召回', () async {
-    final service = AiRecallService(
-      _FakeCards({}, hits: [_card(id: 9)]),
-    );
+    final service = AiRecallService(_FakeCards({}, hits: [_card(id: 9)]));
     expect(await service.recall(deckId: 0, query: '细胞'), isEmpty);
   });
 

@@ -597,6 +597,10 @@ class RestoreService {
               front: _str(row, 'front') ?? '',
               back: _str(row, 'back') ?? '',
               tagsJson: Value(_str(row, 'tags_json') ?? '[]'),
+              // schema 5 之前的老草稿没有这两列：回落成 basic + 空 fields，
+              // 读回时由 AiRepository 用 front/back 兜底。
+              modelType: Value(_str(row, 'model_type') ?? 'basic'),
+              fieldsJson: Value(_str(row, 'fields_json') ?? '{}'),
               sessionId: Value(
                 oldSessionId == null ? null : aiSessionMap[oldSessionId],
               ),
@@ -625,7 +629,9 @@ class RestoreService {
       if (key == 'current_deck_id') {
         final oldDeckId = int.tryParse(value);
         final mapped = oldDeckId == null ? null : deckMap[oldDeckId];
-        if (mapped == null || localKeys.containsKey('current_deck_id')) continue;
+        if (mapped == null || localKeys.containsKey('current_deck_id')) {
+          continue;
+        }
         value = mapped.toString();
       }
       if (localKeys.containsKey(key)) continue;

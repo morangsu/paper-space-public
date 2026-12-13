@@ -421,14 +421,60 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
     _toast('已复制');
   }
 
+  /// 「存为卡」按卡型挑选：带回的是填空卡就存填空草稿，选择题同理。
+  /// 没有带卡时退回正反面草稿，内容用 AI 回复的第一段做正面。
   Future<void> _saveAsDraft(AiMessage m) async {
     final repo = ref.read(aiRepositoryProvider);
+    final deckId = ref.read(currentDeckProvider)?.id;
+    final pinned = _pinnedCards.length == 1 ? _pinnedCards.first : null;
+
+    if (pinned != null && pinned.modelType == NoteModelType.cloze) {
+      await repo.addDraft(
+        front: _firstLine(m.content),
+        back: m.content,
+        sessionId: widget.sessionId,
+        messageId: m.id,
+        deckId: deckId,
+        modelType: NoteModelType.cloze,
+        fields: {'text': _firstLine(m.content)},
+      );
+      _toast('已存为填空草稿（入库前可再编辑）');
+      return;
+    }
+
+    if (pinned != null && pinned.isChoice) {
+      final lines = m.content
+          .split('\n')
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+          .toList();
+      // 从回复里找 A. B. C. … 形式的选项；找不到就只存题干（用户在草稿页补）。
+      final optionPattern = RegExp(r'^[A-D][\.、)]\s*');
+      final optionLines = lines.where(optionPattern.hasMatch).toList();
+      if (optionLines.length >= 2) {
+        final options = [
+          for (final line in optionLines) line.replaceFirst(optionPattern, ''),
+        ];
+        await repo.addDraft(
+          front: lines.first,
+          back: m.content,
+          sessionId: widget.sessionId,
+          messageId: m.id,
+          deckId: deckId,
+          modelType: NoteModelType.choice,
+          fields: {'question': lines.first, 'options': options, 'answer': 0},
+        );
+        _toast('已存为选择题草稿（正确项默认 A，请核对）');
+        return;
+      }
+    }
+
     await repo.addDraft(
       front: _firstLine(m.content),
       back: m.content,
       sessionId: widget.sessionId,
       messageId: m.id,
-      deckId: ref.read(currentDeckProvider)?.id,
+      deckId: deckId,
     );
     _toast('已存入草稿箱');
   }

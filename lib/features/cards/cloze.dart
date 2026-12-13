@@ -31,7 +31,11 @@ class ClozeTextPart extends ClozePart {
 }
 
 class ClozeBlankPart extends ClozePart {
-  const ClozeBlankPart({required this.ord, required this.answer, required this.hint});
+  const ClozeBlankPart({
+    required this.ord,
+    required this.answer,
+    required this.hint,
+  });
 
   final int ord;
   final String answer;
@@ -66,12 +70,16 @@ class ClozeTemplate {
         if (rest.contains('{{')) {
           throw const ClozeParseException('挖空标记格式错误：应写成 {{c1::答案}}');
         }
-        if (rest.isNotEmpty) parts.add(ClozeTextPart(rest));
+        if (rest.isNotEmpty) {
+          parts.add(ClozeTextPart(rest));
+        }
         break;
       }
 
       final start = cursor + open.start;
-      if (start > cursor) parts.add(ClozeTextPart(source.substring(cursor, start)));
+      if (start > cursor) {
+        parts.add(ClozeTextPart(source.substring(cursor, start)));
+      }
 
       final ord = int.parse(open.group(1)!);
       final contentStart = cursor + open.end;
@@ -85,7 +93,8 @@ class ClozeTemplate {
       }
 
       final separator = content.indexOf('::');
-      final answer = (separator < 0 ? content : content.substring(0, separator)).trim();
+      final answer = (separator < 0 ? content : content.substring(0, separator))
+          .trim();
       final hint = separator < 0 ? '' : content.substring(separator + 2).trim();
       if (answer.isEmpty) {
         throw ClozeParseException('第 c$ord 个挖空没有答案');

@@ -13,7 +13,7 @@ const int backupFormatVersion = 3;
 ///
 /// format 2 时代写的是 3；恢复/同步的校验是「备份 schema 不得高于本机」，
 /// 所以旧包（schema 3）在本机（4）上仍然通过。
-const int backupSchemaVersion = 4;
+const int backupSchemaVersion = 5;
 
 /// 导出时必须剔除的 app_settings 键。
 ///

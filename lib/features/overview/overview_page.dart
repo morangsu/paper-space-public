@@ -6,6 +6,7 @@ import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import '../ai/ai_suggestion.dart';
 import '../decks/models.dart';
 import '../stats/stats_repository.dart';
 import '../sync/sync_settings.dart';
@@ -130,7 +131,7 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
           },
         ),
         const SizedBox(height: 12),
-        _aiPlaceholder(t),
+        _aiSuggestion(context, t, data, dueToday, deck),
         const SizedBox(height: 12),
         _quickLinks(context, t),
       ],
@@ -314,44 +315,107 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
     );
   }
 
-  Widget _aiPlaceholder(PaperTheme t) {
-    return CustomPaint(
-      painter: _DashedBorderPainter(color: t.colors.borderStrong),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Icon(Icons.auto_awesome_outlined, size: 20, color: t.colors.text3),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'AI 建议 · 即将上线',
-                    style: TextStyle(
+  /// ⑥ AI 建议：按本地统计规则给出今天最该做的一件事。
+  ///
+  /// 不进网络：总览页每次进入都要出结果，走云端既慢又花钱。
+  /// 想做「问 AI」时，按钮把当前科目带进 AI 会话，由模型做更细的分析。
+  Widget _aiSuggestion(
+    BuildContext context,
+    PaperTheme t,
+    StatsSnapshot data,
+    int dueToday,
+    Deck? deck,
+  ) {
+    final suggestion = buildAiSuggestion(
+      data: data,
+      dueToday: dueToday,
+      deck: deck,
+    );
+    return PaperCard(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      color: t.colors.accentSoft,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.auto_awesome_outlined,
+                size: 18,
+                color: t.colors.accentStrong,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'AI 建议',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: t.colors.accentStrong,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            suggestion.headline,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              height: 1.4,
+              color: t.colors.text,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            suggestion.detail,
+            style: TextStyle(fontSize: 12, height: 1.6, color: t.colors.text2),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              if (suggestion.actionLabel != null)
+                FilledButton(
+                  onPressed: () =>
+                      context.go(suggestion.actionLocation ?? '/review'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    textStyle: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: t.colors.text2,
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '阶段 ④ 会在这里给出今天该重点复习什么。',
-                    style: TextStyle(fontSize: 11, color: t.colors.hint),
-                  ),
-                ],
+                  child: Text(suggestion.actionLabel!),
+                ),
+              const Spacer(),
+              // 想要更细的分析时，把当前科目带进 AI 会话。
+              TextButton.icon(
+                onPressed: () => _askAiAboutToday(deck),
+                icon: const Icon(Icons.chat_bubble_outline, size: 14),
+                label: const Text('问问 AI', style: TextStyle(fontSize: 12)),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            TextButton(
-              onPressed: null,
-              child: const Text('查看', style: TextStyle(fontSize: 12)),
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ),
     );
+  }
+
+  /// 把「今天该重点看什么」带进 AI 会话（不强制带卡，让模型按科目上下文答）。
+  Future<void> _askAiAboutToday(Deck? deck) async {
+    final repo = ref.read(aiRepositoryProvider);
+    final session = await repo.createSession(title: '今天该重点看什么');
+    if (!mounted) return;
+    final ask = Uri.encodeComponent(
+      '帮我安排今天的复习：先问我几个关键问题（可用的时间、想不想学新卡），'
+      '再给出一个具体到张数的安排。',
+    );
+    context.push('/ai/session/${session.id}?ask=$ask');
   }
 
   Widget _quickLinks(BuildContext context, PaperTheme t) {
@@ -755,41 +819,4 @@ class _Heatmap extends StatelessWidget {
       ),
     );
   }
-}
-
-class _DashedBorderPainter extends CustomPainter {
-  _DashedBorderPainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    const dash = 5.0;
-    const gap = 4.0;
-    final rrect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(0.5, 0.5, size.width - 1, size.height - 1),
-      const Radius.circular(12),
-    );
-    final path = Path()..addRRect(rrect);
-    for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        canvas.drawPath(
-          metric.extractPath(
-            distance,
-            distance + dash > metric.length ? metric.length : distance + dash,
-          ),
-          paint,
-        );
-        distance += dash + gap;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashedBorderPainter old) => old.color != color;
 }
