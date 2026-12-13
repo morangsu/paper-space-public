@@ -336,9 +336,12 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     if (_mode == _ViewMode.grid) {
       return LayoutBuilder(
         builder: (context, constraints) {
-          final columns = constraints.maxWidth >= 1000
+          // 这里的 maxWidth 是「扣掉侧栏与两侧留白之后」的可用宽，不是屏幕宽：
+          // 侧栏 220 + 正文上限 840，所以 1024dp 屏幕到这里只剩 ~840。
+          // 4 列只能按可用宽判定，否则 1024dp 档永远进不到 4 列。
+          final columns = constraints.maxWidth >= 780
               ? 4
-              : (constraints.maxWidth >= 700 ? 3 : 2);
+              : (constraints.maxWidth >= 560 ? 3 : 2);
           return CustomScrollView(
             slivers: [
               SliverPadding(
@@ -430,34 +433,13 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  Future<String?> _pickTag() async {
-    final controller = TextEditingController();
-    final result = await showDialog<String>(
+  Future<String?> _pickTag() {
+    // controller 必须由对话框自己持有：在 showDialog 返回后立刻 dispose，
+    // 会在退场动画期间触发 TextField 的 "_dependents.isEmpty" 断言（真机红屏）。
+    return showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('加标签'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: '标签名'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text(AppStrings.cancel),
-          ),
-          FilledButton(
-            onPressed: () {
-              final v = controller.text.trim();
-              Navigator.pop(context, v.isEmpty ? null : v);
-            },
-            child: const Text(AppStrings.confirm),
-          ),
-        ],
-      ),
+      builder: (context) => const _TagDialog(),
     );
-    controller.dispose();
-    return result;
   }
 
   Future<int?> _pickDeck() async {
@@ -678,94 +660,143 @@ class _SwipeableCardState extends State<_SwipeableCard> {
     if (widget.selectionMode) {
       return _plain();
     }
-    // 动作层始终在树里（手势/布局稳定），但完全透明时不绘制，
-    // 否则它会从卡片下沿的 10px 间距里漏出色条。
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(t.radii.lg),
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: IgnorePointer(
-              ignoring: _offset == 0,
-              child: Opacity(
-                opacity: _offset == 0 ? 0 : 1,
-                child: Row(
-                  children: [
-                    // 右滑露出的两个动作在左。
-                    _SwipeAction(
-                      width: _reveal / 2,
-                      color: t.colors.accentSoft,
-                      fg: t.colors.accentStrong,
-                      icon: Icons.sell_outlined,
-                      label: '加标签',
-                      onTap: () {
-                        widget.onAction(_CardAction.addTag);
-                        setState(() => _offset = 0);
-                      },
+    // 动作层始终在树里（手势/布局稳定），但完全透明时不绘制。
+    // 裁剪只包住卡片本体：间距放在裁剪之外，否则色块会伸进卡片下沿的留白。
+    return Column(
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(t.radii.lg),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: IgnorePointer(
+                  ignoring: _offset == 0,
+                  child: Opacity(
+                    opacity: _offset == 0 ? 0 : 1,
+                    child: Row(
+                      children: [
+                        // 右滑露出的两个动作在左。
+                        _SwipeAction(
+                          width: _reveal / 2,
+                          color: t.colors.accentSoft,
+                          fg: t.colors.accentStrong,
+                          icon: Icons.sell_outlined,
+                          label: '加标签',
+                          onTap: () {
+                            widget.onAction(_CardAction.addTag);
+                            setState(() => _offset = 0);
+                          },
+                        ),
+                        _SwipeAction(
+                          width: _reveal / 2,
+                          color: t.colors.surface2,
+                          fg: t.colors.text2,
+                          icon: Icons.bedtime_outlined,
+                          label: '明天',
+                          onTap: () {
+                            widget.onAction(_CardAction.buryTomorrow);
+                            setState(() => _offset = 0);
+                          },
+                        ),
+                        const Spacer(),
+                        _SwipeAction(
+                          width: _reveal / 2,
+                          color: t.colors.danger.withValues(alpha: 0.12),
+                          fg: t.colors.danger,
+                          icon: Icons.delete_outline,
+                          label: '删除',
+                          onTap: () {
+                            widget.onAction(_CardAction.delete);
+                            setState(() => _offset = 0);
+                          },
+                        ),
+                        _SwipeAction(
+                          width: _reveal / 2,
+                          color: t.colors.surface2,
+                          fg: t.colors.text2,
+                          icon: Icons.drive_file_move_outlined,
+                          label: '移动',
+                          onTap: () {
+                            widget.onAction(_CardAction.move);
+                            setState(() => _offset = 0);
+                          },
+                        ),
+                      ],
                     ),
-                    _SwipeAction(
-                      width: _reveal / 2,
-                      color: t.colors.surface2,
-                      fg: t.colors.text2,
-                      icon: Icons.bedtime_outlined,
-                      label: '明天',
-                      onTap: () {
-                        widget.onAction(_CardAction.buryTomorrow);
-                        setState(() => _offset = 0);
-                      },
-                    ),
-                    const Spacer(),
-                    _SwipeAction(
-                      width: _reveal / 2,
-                      color: t.colors.danger.withValues(alpha: 0.12),
-                      fg: t.colors.danger,
-                      icon: Icons.delete_outline,
-                      label: '删除',
-                      onTap: () {
-                        widget.onAction(_CardAction.delete);
-                        setState(() => _offset = 0);
-                      },
-                    ),
-                    _SwipeAction(
-                      width: _reveal / 2,
-                      color: t.colors.surface2,
-                      fg: t.colors.text2,
-                      icon: Icons.drive_file_move_outlined,
-                      label: '移动',
-                      onTap: () {
-                        widget.onAction(_CardAction.move);
-                        setState(() => _offset = 0);
-                      },
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
+              Transform.translate(
+                offset: Offset(_offset, 0),
+                child: GestureDetector(
+                  onHorizontalDragUpdate: _onDragUpdate,
+                  onHorizontalDragEnd: _onDragEnd,
+                  child: _tile(),
+                ),
+              ),
+            ],
           ),
-          Transform.translate(
-            offset: Offset(_offset, 0),
-            child: GestureDetector(
-              onHorizontalDragUpdate: _onDragUpdate,
-              onHorizontalDragEnd: _onDragEnd,
-              child: _plain(),
-            ),
-          ),
-        ],
-      ),
+        ),
+        widget.trailing,
+      ],
     );
   }
 
+  Widget _tile() {
+    return _CardTile(
+      card: widget.card,
+      selected: widget.selected,
+      selectionMode: widget.selectionMode,
+      onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
+    );
+  }
+
+  /// 无滑动（多选模式）时：卡片 + 间距。多选下也不漏色块，所以不需要裁剪层。
   Widget _plain() {
-    return Column(
-      children: [
-        _CardTile(
-          card: widget.card,
-          selected: widget.selected,
-          selectionMode: widget.selectionMode,
-          onTap: widget.onTap,
-          onLongPress: widget.onLongPress,
+    return Column(children: [_tile(), widget.trailing]);
+  }
+}
+
+/// 「加标签」对话框：自己持有 TextEditingController，随 State 一起销毁。
+class _TagDialog extends StatefulWidget {
+  const _TagDialog();
+
+  @override
+  State<_TagDialog> createState() => _TagDialogState();
+}
+
+class _TagDialogState extends State<_TagDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final v = _controller.text.trim();
+    Navigator.pop(context, v.isEmpty ? null : v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('加标签'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _submit(),
+        decoration: const InputDecoration(hintText: '标签名'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text(AppStrings.cancel),
         ),
-        widget.trailing,
+        FilledButton(onPressed: _submit, child: const Text(AppStrings.confirm)),
       ],
     );
   }
