@@ -162,7 +162,13 @@ class _AiPageState extends ConsumerState<AiPage> {
             for (final item in items)
               SizedBox(
                 width: cellWidth,
-                child: _capabilityCard(t, item.$1, item.$2, item.$3),
+                child: _capabilityCard(
+                  t,
+                  item.$1,
+                  item.$2,
+                  item.$3,
+                  onTap: () => _openCapability(item.$2),
+                ),
               ),
           ],
         );
@@ -170,12 +176,18 @@ class _AiPageState extends ConsumerState<AiPage> {
     );
   }
 
-  Widget _capabilityCard(PaperTheme t, IconData icon, String title, String hint) {
+  Widget _capabilityCard(
+    PaperTheme t,
+    IconData icon,
+    String title,
+    String hint, {
+    VoidCallback? onTap,
+  }) {
     return Material(
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(t.radii.md),
-        onTap: () => _startSession(kindHint: title),
+        onTap: onTap ?? () => _startSession(kindHint: title),
         child: Ink(
           decoration: BoxDecoration(
             color: t.colors.surface,
@@ -203,6 +215,17 @@ class _AiPageState extends ConsumerState<AiPage> {
         ),
       ),
     );
+  }
+
+  /// 四宫格各自落到自己的入口（不再一律开空会话）。
+  void _openCapability(String title) {
+    switch (title) {
+      case '从文本生成卡':
+        // 这一格要真的能粘东西，以前点开是个空会话。
+        context.push('/ai/from-text');
+      default:
+        _startSession(kindHint: title);
+    }
   }
 
   Future<void> _startSession({String? kindHint}) async {
