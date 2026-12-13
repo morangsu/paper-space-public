@@ -8,6 +8,7 @@ import 'core/db/database.dart';
 import 'core/onboarding_gate.dart';
 import 'core/providers.dart';
 import 'features/ai/embedding_index.dart';
+import 'features/ai/vector_selfcheck.dart';
 import 'features/error/diagnostics.dart';
 import 'features/settings/seed_service.dart';
 import 'features/settings/settings_repository.dart';
@@ -112,6 +113,13 @@ void runPostFirstFrameTasks(
   // 跑几百次推理（真机约 16ms/张），绝不能进启动路径。
   WidgetsBinding.instance.addPostFrameCallback((_) {
     unawaited(() async {
+      // release/AOT 自检：只在 --dart-define=vector_selfcheck=true 时跑，
+      // 结果落外部存储，供 adb pull 检查（release 包不能用 run-as）。
+      try {
+        await runVectorSelfCheck();
+      } catch (e) {
+        diagnostics.record(e, source: 'vectorSelfCheck');
+      }
       try {
         final indexer = EmbeddingIndexer(db);
         final pending = await indexer.pendingCount();

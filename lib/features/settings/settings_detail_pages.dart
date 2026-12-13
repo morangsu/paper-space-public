@@ -646,7 +646,8 @@ class AboutPage extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 20),
-              _line(context, '版本', '1.0.0'),
+              // 版本号以前硬编码成 1.0.0，实际早已是 2.0.0，这里改回真的。
+              _line(context, '版本', '2.0.0'),
               _line(context, '包名', 'io.github.morangsu.paperspace'),
               _line(context, '调度引擎', 'dart-fsrs 2.0.1（FSRS-6，纯 Dart）'),
               _line(context, '数据', '本地 SQLite（Drift），不上传'),

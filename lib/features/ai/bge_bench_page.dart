@@ -122,8 +122,8 @@ class _BgeBenchPageState extends ConsumerState<BgeBenchPage> {
             child: Column(
               children: [
                 PageHeader(
-                  title: '本地向量基准',
-                  subtitle: 'bge-small-zh int8 · 仅 debug',
+                  title: '本地向量自检',
+                  subtitle: 'bge-small-zh int8 · 设置→关于 连点版本号 5 次',
                   showBack: true,
                 ),
                 Padding(
