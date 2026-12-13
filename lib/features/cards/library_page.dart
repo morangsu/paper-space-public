@@ -470,11 +470,15 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 dense: true,
                 leading: const Icon(Icons.auto_awesome_outlined, size: 18),
                 title: Text(kind.label, style: const TextStyle(fontSize: 13)),
-                subtitle: Text(
-                  kind.prompt,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: t.colors.hint),
+                // 提示词可能被用户改过，从 PromptStore 读；没改过时就是默认。
+                subtitle: FutureBuilder<String>(
+                  future: ref.read(promptStoreProvider).load(kind.promptId),
+                  builder: (context, snapshot) => Text(
+                    snapshot.data ?? kind.defaultPrompt,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: t.colors.hint),
+                  ),
                 ),
                 onTap: () => Navigator.pop(context, kind),
               ),

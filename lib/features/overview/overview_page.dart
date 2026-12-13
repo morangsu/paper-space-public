@@ -352,8 +352,11 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
                 color: t.colors.accentStrong,
               ),
               const SizedBox(width: 8),
+              // 这块**不是 AI 生成的**：它是本地统计规则算出来的确定性提示。
+              // 叫「AI 建议」会让用户以为背后有模型，实际每次进页面都走同一套规则，
+              // 也不联网。改成「今日提示」才名副其实。
               Text(
-                'AI 建议',
+                '今日提示',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -395,11 +398,13 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
                   child: Text(suggestion.actionLabel!),
                 ),
               const Spacer(),
-              // 想要更细的分析时，把当前科目带进 AI 会话。
+              // 本地规则只能给出「该做什么」，说不出「为什么是这个」。
+              // 这个入口把这句提示 + 当前科目一起带进 AI 会话，让模型做更细的判断。
+              // 注意：AI **不能**改 FSRS 参数或到期日，只能给建议、由用户自己决定。
               TextButton.icon(
-                onPressed: () => _askAiAboutToday(deck),
+                onPressed: () => _askAiAboutToday(deck, suggestion),
                 icon: const Icon(Icons.chat_bubble_outline, size: 14),
-                label: const Text('问问 AI', style: TextStyle(fontSize: 12)),
+                label: const Text('问 AI 讨细节', style: TextStyle(fontSize: 12)),
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   minimumSize: const Size(0, 36),
@@ -414,14 +419,18 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
   }
 
   /// 把「今天该重点看什么」带进 AI 会话（不强制带卡，让模型按科目上下文答）。
-  Future<void> _askAiAboutToday(Deck? deck) async {
+  ///
+  /// 提示词从 PromptStore 读：用户可在设置里改，改过就用改过的。
+  Future<void> _askAiAboutToday(Deck? deck, AiSuggestion suggestion) async {
     final repo = ref.read(aiRepositoryProvider);
     final session = await repo.createSession(title: '今天该重点看什么');
     if (!mounted) return;
-    final ask = Uri.encodeComponent(
-      '帮我安排今天的复习：先问我几个关键问题（可用的时间、想不想学新卡），'
-      '再给出一个具体到张数的安排。',
-    );
+    final prompt = await ref.read(promptStoreProvider).load('todayPlan');
+    if (!mounted) return;
+    // 把这条本地提示一并带进对话：模型不用猜「今天怎么了」，
+    // 直接在已知结论上往下展开。AI 只出建议，不动 FSRS。
+    final context2 = '今天的本地提示是：${suggestion.headline}。${suggestion.detail}';
+    final ask = Uri.encodeComponent('$prompt\n\n$context2');
     context.push('/ai/session/${session.id}?ask=$ask');
   }
 

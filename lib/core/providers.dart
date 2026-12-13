@@ -7,6 +7,7 @@ import '../features/ai/ai_recall.dart';
 import '../features/ai/ai_repository.dart';
 import '../features/ai/ai_secret_store.dart';
 import '../features/ai/embedding_index.dart';
+import '../features/ai/prompt_store.dart';
 import '../features/ai/vector_recall.dart';
 import '../features/cards/card_history_repository.dart';
 import '../features/cards/card_repository_impl.dart';
@@ -109,6 +110,11 @@ final aiRecallServiceProvider = Provider<AiRecallService>(
     ref.watch(cardRepositoryProvider),
     vectors: VectorRecall(ref.watch(databaseProvider)),
   ),
+);
+
+/// 可编辑的默认提示词（复用 app_settings 键值表，不新增 schema）。
+final promptStoreProvider = Provider<PromptStore>(
+  (ref) => PromptStore(ref.watch(databaseProvider)),
 );
 
 /// 向量索引补齐（ADR-001 B 的增量更新侧）：把 embedding 为空/过期的卡补上向量。

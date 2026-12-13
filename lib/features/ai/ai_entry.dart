@@ -3,18 +3,27 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/providers.dart';
+import 'prompt_store.dart';
 
-/// 能力入口 → 预填的提问（契约 §2.4 / §3.5 AI 区）。
+/// 能力入口（契约 §2.4 / §3.5 AI 区）。
+///
+/// 这里只存**标识与标题**；提示词正文从 [PromptStore] 读，
+/// 用户在设置里改过的版本会覆盖出厂默认。
 enum AiAskKind {
-  explain('解释这张卡', '请把这张卡讲清楚：先说明它想考什么，再补充为什么是这样。'),
-  similar('生成相似卡', '照着这张卡再出两张同知识点的变体，正面提问、背面答案。'),
-  simplify('简化表述', '把这张卡的内容用更好懂的话重写一遍，保持知识点不变。'),
-  gapCheck('查缺补漏', '看看这些卡，指出我没覆盖到的相关知识点。');
+  explain('解释这张卡'),
+  similar('生成相似卡'),
+  simplify('简化表述'),
+  gapCheck('查缺补漏');
 
-  const AiAskKind(this.label, this.prompt);
+  const AiAskKind(this.label);
 
   final String label;
-  final String prompt;
+
+  /// 提示词在 PromptStore 里的键。
+  String get promptId => name;
+
+  /// 出厂默认（设置页用来展示「恢复默认」的对照）。
+  String get defaultPrompt => PromptStore.defaults[promptId] ?? '';
 }
 
 /// 开会话并把卡片带进去（卡库 / 复习页 / 卡片详情的「问 AI」都走这里）。
@@ -37,7 +46,10 @@ Future<int?> startAiSessionWithCards(
   final cards = cardIds.join(',');
   final query = StringBuffer('?cards=$cards');
   if (ask != null) {
-    query.write('&ask=${Uri.encodeComponent(ask.prompt)}');
+    // 提示词可能被用户改过，所以运行时读，不能编成常量。
+    final prompt = await ref.read(promptStoreProvider).load(ask.promptId);
+    if (!context.mounted) return session.id;
+    query.write('&ask=${Uri.encodeComponent(prompt)}');
   }
   context.push('/ai/session/${session.id}$query');
   return session.id;

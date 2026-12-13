@@ -6,10 +6,12 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import 'ai_repository.dart';
 import 'ai_secret_store.dart';
+import 'prompt_store.dart';
 
 /// /settings/ai —— 设置 · AI（契约 §3.8）。
 ///
-/// 四块：本地模型 → 云端 AI → 会话列表 → 默认设置（全局记忆 + 清空会话）。
+/// 五块：本地模型 → 云端 AI → 会话列表 → 默认设置（全局记忆 + 清空会话）
+/// → 默认提示词（各 AI 入口的预填文本，可改可恢复）。
 class AiSettingsPage extends ConsumerStatefulWidget {
   const AiSettingsPage({super.key});
 
@@ -112,6 +114,8 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
                         _sessionListBlock(t),
                         const SizedBox(height: 12),
                         _defaultsBlock(t),
+                        const SizedBox(height: 12),
+                        _promptBlock(t),
                       ],
                     ),
                   ),
@@ -436,6 +440,104 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
   }
 
   /// ④ 默认设置：全局记忆（总开关在条目**之前**，契约 §7.15）+ 清空会话。
+/// ⑤ 默认提示词：每个 AI 入口的预填文本都可改。
+  ///
+  /// 为什么值得做成设置项：这些提示词决定了 AI 的输出形态，
+  /// 不同人的问法差别很大（有人要简短，有人要详细），写死等于替用户做了决定。
+  Widget _promptBlock(PaperTheme t) {
+    final store = ref.watch(promptStoreProvider);
+    return PaperCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle(t, '默认提示词'),
+          Text(
+            '这些是各入口预填给 AI 的话，可以按自己的习惯改。点「恢复默认」还原。',
+            style: TextStyle(fontSize: 11, color: t.colors.hint),
+          ),
+          const SizedBox(height: 8),
+          for (final id in PromptStore.defaults.keys)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                PromptStore.labels[id] ?? id,
+                style: const TextStyle(fontSize: 13),
+              ),
+              subtitle: FutureBuilder<String>(
+                future: store.load(id),
+                builder: (context, snapshot) {
+                  final text = snapshot.data ?? PromptStore.defaults[id] ?? '';
+                  final custom = text != PromptStore.defaults[id];
+                  return Text(
+                    text,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 1.5,
+                      color: custom ? t.colors.accentStrong : t.colors.hint,
+                    ),
+                  );
+                },
+              ),
+              trailing: const Icon(Icons.edit_outlined, size: 16),
+              onTap: () => _editPrompt(id),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _editPrompt(String id) async {
+    final store = ref.read(promptStoreProvider);
+    final current = await store.load(id);
+    if (!mounted) return;
+    final controller = TextEditingController(text: current);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(PromptStore.labels[id] ?? id),
+        content: TextField(
+          controller: controller,
+          maxLines: 6,
+          minLines: 3,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: '留空即恢复默认',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, '__reset__'),
+            child: const Text('恢复默认'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result == null || !mounted) return;
+    if (result == '__reset__') {
+      await store.save(id, '');
+    } else {
+      await store.save(id, result);
+    }
+    if (!mounted) return;
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已保存提示词')),
+    );
+  }
+
   Widget _defaultsBlock(PaperTheme t) {
     return PaperCard(
       child: Column(
