@@ -92,7 +92,9 @@ final appRouter = GoRouter(
                   routes: [
                     GoRoute(
                       path: 'result',
-                      builder: (context, state) => const MixResultPage(),
+                      builder: (context, state) => MixResultPage(
+                        sessionId: state.uri.queryParameters['s'],
+                      ),
                     ),
                   ],
                 ),

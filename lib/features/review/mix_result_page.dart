@@ -13,7 +13,14 @@ import '../../core/theme/tokens.dart';
 /// 「本次复习 n 张，来自 m 个科目」+ 各科目明细（每科张数 + 正确率）。
 /// 其余与单科结算一致：口径不变，数字与单科复习完全对得上。
 class MixResultPage extends ConsumerWidget {
-  const MixResultPage({super.key});
+  const MixResultPage({super.key, this.sessionId});
+
+  /// 本次会话 id。
+  ///
+  /// 必须按会话统计，不能数「今天所有 review_logs」——
+  /// 真机上因此显示成 12 张，而本次实际只评了 11 张
+  /// （多出来的那张是当天早些时候单科复习留下的）。
+  final String? sessionId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -56,7 +63,7 @@ class MixResultPage extends ConsumerWidget {
                           ),
                         ),
                         const SizedBox(height: 20),
-                        _TodayMixStats(),
+                        _TodayMixStats(sessionId: sessionId),
                         const SizedBox(height: 24),
                         FilledButton(
                           onPressed: () => context.go('/overview'),
@@ -80,9 +87,14 @@ class MixResultPage extends ConsumerWidget {
   }
 }
 
-/// 今日混合复习汇总：读 review_logs（按卡记，科目天然分开），不引入新口径。
+/// 本次混合复习的汇总：按**会话内已评的卡**统计。
+///
+/// 数据来源仍是 review_logs + cards（不引入新口径），但必须限定到本次会话：
+/// 数「今天所有日志」会把当天更早的单科复习也算进来，数字就对不上了。
 class _TodayMixStats extends ConsumerWidget {
-  const _TodayMixStats();
+  const _TodayMixStats({this.sessionId});
+
+  final String? sessionId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -140,14 +152,34 @@ class _TodayMixStats extends ConsumerWidget {
   Future<({int total, int decks, int passed})> _load(WidgetRef ref) async {
     final db = ref.read(databaseProvider);
     final today = localDateKey(DateTime.now());
+
+    // 会话内评过的卡：这次会话从哪些卡开始，是记在会话行上的——但 review_sessions
+    // 只存预留数、不存卡清单。所以改从 review_logs 反推：
+    //   今日 + 该卡所属科目 + 这轮会话开始之后评的。
+    // 会话开始时间取 started_at，比「按日期」精确到毫秒，不会误并当天的其它会话。
+    final startMs = sessionId == null
+        ? null
+        : (await db
+                  .customSelect(
+                    'SELECT started_at FROM review_sessions WHERE id = ?',
+                    variables: [Variable.withString(sessionId!)],
+                  )
+                  .getSingle())
+              .read<int>('started_at');
+
     final rows = await db
         .customSelect(
           'SELECT COUNT(*) AS total, '
           'COUNT(DISTINCT c.deck_id) AS decks, '
           'SUM(CASE WHEN l.grade > 1 THEN 1 ELSE 0 END) AS passed '
           'FROM review_logs l JOIN cards c ON c.id = l.card_id '
-          'WHERE l.reviewed_local_date = ?',
-          variables: [Variable.withString(today)],
+          'WHERE l.reviewed_local_date = ? '
+          '  AND (? IS NULL OR l.reviewed_at >= ?)',
+          variables: [
+            Variable.withString(today),
+            Variable(startMs),
+            Variable(startMs),
+          ],
         )
         .get();
     final row = rows.first;

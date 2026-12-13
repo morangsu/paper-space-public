@@ -69,6 +69,7 @@ class MixQueuePlan {
     required this.cardDeckIds,
     required this.reviewReservedByDeck,
     required this.newReservedByDeck,
+    required this.countersReserved,
   });
 
   /// 全局按 due 升序排好的卡；不含科目轮转。
@@ -80,8 +81,15 @@ class MixQueuePlan {
   /// 各科被预留的复习名额。模式 B 下全为 0（不占用单科额度）。
   final Map<int, int> reviewReservedByDeck;
 
-  /// 各科被预留的新卡名额。模式 B 下同样为 0。
+  /// 各科被预留的新卡名额。
   final Map<int, int> newReservedByDeck;
+
+  /// 这些预留**有没有真的写进 daily_counters**。
+  ///
+  /// 模式 B 是 false：账本上记着「某科借了几张」（结束时要知道还多少），
+  /// 但没往该科的计数器加，所以归还时也不能去减。
+  /// 少了这个标记，要么账本丢账（额度挂死），要么减出负数（额度虚高）。
+  final bool countersReserved;
 
   int get total => cardIds.length;
   bool get isEmpty => cardIds.isEmpty;
@@ -107,6 +115,7 @@ MixQueuePlan planMixedQueue({
       cardDeckIds: [],
       reviewReservedByDeck: {},
       newReservedByDeck: {},
+      countersReserved: false,
     );
   }
 
@@ -193,19 +202,26 @@ MixQueuePlan planMixedQueue({
   // 但 review_count 会照常累加（见 review_repository_impl），
   // 否则总览「今日复习」在做完混合复习后不动，统计口径就变了——
   // 而契约要求统计完全不变。
-  final reservedReview =
-      ignoreDeckQuota && settings.mode == MixQuotaMode.independent
-      ? {for (final d in decks) d.deckId: 0}
-      : reviewReserved;
-  final reservedNew = settings.mode == MixQuotaMode.independent
-      ? {for (final d in decks) d.deckId: 0}
-      : newReserved;
+  // 预留数必须**如实记录**，不能因为「模式 B 不占额度」就清成 0。
+  //
+  // 第一版写成了「B 模式 → 全部记 0」，结果 reserved_by_deck 变成 {"1":{"r":0,"n":0}}，
+  // 结束时无从知道该给哪一科还多少，那几科的 reserved_review 就永久挂着
+  // （真机实测：会话结束后 deck 1 的 reserved_review 卡在 5）。
+  //
+  // 正确做法：**永远记实际借了多少**；「B 不占各科额度」体现在
+  //   - 取卡时不受各科 reviewRemaining 限制（见 ignoreDeckQuota）
+  //   - 加预留时不写 daily_counters（见 startMixedSession 的 skip）
+  // 而不是把账本清零。
+  final reservedReview = reviewReserved;
+  final reservedNew = newReserved;
 
   return MixQueuePlan(
     cardIds: [for (final e in taken) e.cardId],
     cardDeckIds: [for (final e in taken) e.deckId],
     reviewReservedByDeck: reservedReview,
     newReservedByDeck: reservedNew,
+    // 只有模式 B 不写计数器；其余三种都按科目加、结束时按科目还。
+    countersReserved: settings.mode != MixQuotaMode.independent,
   );
 }
 

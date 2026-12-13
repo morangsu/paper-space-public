@@ -89,9 +89,16 @@ void main() {
       ],
     );
     expect(plan.total, 5);
-    // 不占用单科额度 → 预留全 0
-    expect(plan.reviewReservedByDeck, {1: 0, 2: 0});
-    expect(plan.newReservedByDeck, {1: 0, 2: 0});
+    // 账本**如实记账**（否则结束时不知道还给哪一科，额度会永久挂死），
+    // 「不占单科额度」由 countersReserved=false 表达：借了但不写计数器。
+    expect(plan.countersReserved, isFalse);
+    expect(plan.reviewReservedByDeck[1], greaterThan(0));
+    expect(plan.reviewReservedByDeck[2], greaterThan(0));
+    expect(
+      plan.reviewReservedByDeck.values.fold(0, (a, b) => a + b),
+      plan.total,
+      reason: '账本合计要等于本次取到的张数',
+    );
     // 仍是全局 due 升序
     expect(plan.cardIds, [11, 12, 13, 21, 22]);
   });

@@ -158,7 +158,9 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
               now: DateTime.now().toUtc(),
             );
         if (!mounted) return;
-        context.go('/review/mix/result');
+        // 带上会话 id：结算页要按本次会话统计，不能数今天所有日志
+        // （真机上因此显示 12 张，而本次只评了 11 张）。
+        context.go('/review/mix/result?s=${Uri.encodeComponent(session.sessionId)}');
       }
     } catch (e) {
       if (!mounted) return;
