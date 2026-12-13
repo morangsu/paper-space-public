@@ -10,6 +10,7 @@ import 'core/providers.dart';
 import 'features/ai/embedding_index.dart';
 import 'features/ai/vector_selfcheck.dart';
 import 'features/error/diagnostics.dart';
+import 'features/review/review_repository_impl.dart';
 import 'features/settings/seed_service.dart';
 import 'features/settings/settings_repository.dart';
 import 'app/app.dart';
@@ -89,6 +90,25 @@ void runPostFirstFrameTasks(
       } catch (e) {
         // 脱敏后进内存诊断环（不落盘、不含笔记正文），/error 页可查。
         diagnostics.record(e, source: 'backfillNoteUids');
+      }
+
+      // 清掉上次运行时留下的活跃会话。
+      //
+      // review_sessions 里 status=0 的行代表「这一轮还没结束」，它们占着
+      // daily_counters 的 reserved_review / reserved_new。正常结束会归还，
+      // 但进程被杀、崩溃、或页面被保活后一直续租，预留就永远挂在那里
+      // （真机实测：deck 1 的 reserved_review 卡在 5，用户早就没在复习了）。
+      //
+      // 放在首帧之后：这是纯粹的维护动作，不该出现在启动路径上。
+      // 幂等 —— closeAllActiveSessions 只动 status=0 的行，并逐个归还预留。
+      try {
+        final closed = await DriftReviewRepository(db)
+            .closeAllActiveSessions(now: DateTime.now().toUtc());
+        if (closed > 0) {
+          debugPrint('[boot] 清理了 $closed 个残留复习会话');
+        }
+      } catch (e) {
+        diagnostics.record(e, source: 'closeAllActiveSessions');
       }
 
       // 只在 debug 构建写示例数据；正式包保持空库（Q14 决定）。

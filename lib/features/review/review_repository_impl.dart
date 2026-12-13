@@ -399,9 +399,14 @@ class DriftReviewRepository implements ReviewRepository {
     if (perDeck.isEmpty) {
       // 单科会话（或混合但没拆分记录的旧数据）：退回原来的「按会话科目一次性归还」。
       if (deckId == null) return;
+      // 同样要 MAX(0, ...)：真机上出现过清理残留会话把 reserved_review 减成 -5 ——
+      // 那条会话当初只加过一次预留，却按 reserved_review 全额减。
+      // 负数会让「今日剩余」虚高（剩余 = 上限 − 已用 − 预留），比不还对用户更糟。
       await _db.customStatement(
-        'UPDATE daily_counters SET reserved_review = reserved_review - ?, '
-        'reserved_new = reserved_new - ? WHERE date_local = ? AND deck_id = ?',
+        'UPDATE daily_counters '
+        '   SET reserved_review = MAX(0, reserved_review - ?), '
+        '       reserved_new = MAX(0, reserved_new - ?) '
+        ' WHERE date_local = ? AND deck_id = ?',
         [reservedReview, reservedNew, dateLocal, deckId],
       );
       return;
