@@ -9,6 +9,7 @@ import '../features/ai/ai_secret_store.dart';
 import '../features/ai/embedding_index.dart';
 import '../features/ai/prompt_store.dart';
 import '../features/ai/vector_recall.dart';
+import '../features/review/mix_settings_store.dart';
 import '../features/cards/card_history_repository.dart';
 import '../features/cards/card_repository_impl.dart';
 import '../features/cards/models.dart';
@@ -110,6 +111,11 @@ final aiRecallServiceProvider = Provider<AiRecallService>(
     ref.watch(cardRepositoryProvider),
     vectors: VectorRecall(ref.watch(databaseProvider)),
   ),
+);
+
+/// 混合复习设置（v3.0.1，复用 app_settings 键值表，不新增 schema）。
+final mixSettingsStoreProvider = Provider<MixSettingsStore>(
+  (ref) => MixSettingsStore(ref.watch(databaseProvider)),
 );
 
 /// 可编辑的默认提示词（复用 app_settings 键值表，不新增 schema）。

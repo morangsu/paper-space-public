@@ -14,6 +14,7 @@ import '../cards/cloze_view.dart';
 import '../cards/models.dart';
 import '../decks/models.dart';
 import 'fsrs.dart';
+import 'mix_entry.dart';
 import 'review_repository.dart';
 
 class ReviewPage extends ConsumerStatefulWidget {
@@ -388,6 +389,9 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                     onPressed: () => context.go('/library'),
                     child: const Text('去卡库看看'),
                   ),
+                  // v3.0.1 契约 §2.2：复习页空态里加「混合所有科目」入口；
+                  // ≥2 个科目有到期卡时才渲染（组件内部判条件）。
+                  const MixEntryInline(),
                 ],
               ),
       );

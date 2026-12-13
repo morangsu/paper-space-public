@@ -87,7 +87,20 @@ class DailyCounters extends Table {
 @DataClassName('ReviewSessionRow')
 class ReviewSessions extends Table {
   TextColumn get id => text()();
-  IntColumn get deckId => integer().references(Decks, #id)();
+
+  /// 单科会话 = 该科 id；**混合会话 = NULL**（v3.0.1，schema v6）。
+  ///
+  /// 契约原本写「约定 deck_id = 0 表示混合」，但这一列是外键，而打开库时
+  /// 有 PRAGMA foreign_keys = ON，插 0 直接 FOREIGN KEY constraint failed。
+  /// 所以改成可空：NULL 才是「不属于任何单科」的正确表达。
+  IntColumn get deckId => integer().nullable().references(Decks, #id)();
+
+  /// 混合会话按科目拆分的预留：「{"3":{"r":5,"n":1}}」（JSON）。
+  ///
+  /// 单科会话为 NULL，沿用列上的 reserved_review / reserved_new 即可。
+  /// 混合会话结束时必须**按科目**归还预留，而这两列只存得下总数，
+  /// 不记拆分就会出现「结束混合复习后某科额度凭空少了」。
+  TextColumn get reservedByDeck => text().nullable()();
   TextColumn get dateLocal => text()();
   IntColumn get startedAt => integer()();
   IntColumn get expiresAt => integer()();

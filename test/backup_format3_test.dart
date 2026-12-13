@@ -20,12 +20,14 @@ void main() {
   tearDown(() async => db.close());
 
   group('format 3 版本号', () {
-    test('备份 format 是 3、schema 跟着数据库到 4', () async {
+    test('备份 format 是 3、schema 跟着数据库到 6', () async {
       final pkg = await ExportService(db).buildPackage();
       expect(pkg['format_version'], 3);
-      expect(pkg['schema_version'], 5);
+      // v6 只动了 review_sessions（不进备份），format 仍是 3；
+      // schema 数字只是给「备份不得高于本机」用的。
+      expect(pkg['schema_version'], 6);
       expect(backupFormatVersion, 3);
-      expect(backupSchemaVersion, 5);
+      expect(backupSchemaVersion, 6);
     });
 
     test('schema 不低于数据库 schema（防再次漂移）', () async {

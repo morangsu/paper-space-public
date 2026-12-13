@@ -8,6 +8,7 @@ import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../ai/ai_suggestion.dart';
+import '../review/mix_entry.dart';
 import '../decks/models.dart';
 import '../stats/stats_repository.dart';
 import '../sync/sync_settings.dart';
@@ -263,15 +264,22 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
         ),
       );
     }
-    return SizedBox(
-      height: 52,
-      child: FilledButton(
-        onPressed: () => context.go('/review'),
-        child: Text(
-          '开始复习（$dueToday）',
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 52,
+          child: FilledButton(
+            onPressed: () => context.go('/review'),
+            child: Text(
+              '开始复习（$dueToday）',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          ),
         ),
-      ),
+        // v3.0.1 契约 §2.2：主行动旁加次要按钮，≥2 个科目有到期卡才出现。
+        const MixEntry(),
+      ],
     );
   }
 

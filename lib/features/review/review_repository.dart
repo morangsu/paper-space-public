@@ -1,5 +1,6 @@
 import '../cards/models.dart';
 import 'fsrs.dart';
+import 'mix_review.dart';
 
 class SessionStart {
   const SessionStart({
@@ -52,9 +53,50 @@ class SubmitOutcome {
   final bool wasNew;
 }
 
+/// 混合复习的会话开始结果（v3.0.1）。
+///
+/// 与 SessionStart 的差别：cardIds 跨科目，所以要带上每张卡属于哪一科；
+/// 预留按科目拆分，结束时才能各科一一归还。
+class MixSessionStart {
+  const MixSessionStart({
+    required this.sessionId,
+    required this.cardIds,
+    required this.cardDeckIds,
+    required this.deckNames,
+    required this.reservedReviewByDeck,
+    required this.reservedNewByDeck,
+    required this.expiresAt,
+  });
+
+  final String sessionId;
+  final List<int> cardIds;
+
+  /// 与 cardIds 一一对应的科目 id（画科目胶囊、结算统计都靠它）。
+  final List<int> cardDeckIds;
+
+  /// 参与本次会话的科目 id → 名称。
+  final Map<int, String> deckNames;
+
+  final Map<int, int> reservedReviewByDeck;
+  final Map<int, int> reservedNewByDeck;
+  final DateTime expiresAt;
+
+  int get total => cardIds.length;
+  int get deckCount => {for (final d in cardDeckIds) d}.length;
+}
+
 abstract interface class ReviewRepository {
   /// 取卡 + 预留，同一事务（§6.1 步骤 3）。
   Future<SessionStart?> startSession({required int deckId, required DateTime now});
+
+  /// v3.0.1：混合复习取卡。deck_id 为 NULL 的会话即混合会话。
+  ///
+  /// [mixDecks] 是用户选中的科目；传空表示「所有有到期卡的科目」。
+  Future<MixSessionStart?> startMixedSession({
+    required DateTime now,
+    required MixSettings settings,
+    List<int>? mixDecks,
+  });
 
   Future<DailyQuota> quota({required int deckId, required DateTime now});
 

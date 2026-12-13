@@ -9,11 +9,15 @@
 /// 兼容约定：旧 App 读到 format 3 会拒绝（它不认识 AI 表）；本 App 仍能恢复 format 2。
 const int backupFormatVersion = 3;
 
-/// 备份里的 schema 版本，跟随数据库版本（DB 为 4 时这里必须是 4）。
+/// 备份里的 schema 版本，跟随数据库版本（DB 为 6 时这里必须是 6）。
 ///
 /// format 2 时代写的是 3；恢复/同步的校验是「备份 schema 不得高于本机」，
-/// 所以旧包（schema 3）在本机（4）上仍然通过。
-const int backupSchemaVersion = 5;
+/// 所以旧包（schema 3/4/5）在本机（6）上仍然通过。
+///
+/// v6（v3.0.1）只改了 `review_sessions`（deck_id 可空 + 按科目预留列），
+/// **这张表不进备份**，所以包的**内容结构**没有变化，format 仍是 3；
+/// 这个数字跟着 DB 走只是为了让「备份不得高于本机」的校验有意义。
+const int backupSchemaVersion = 6;
 
 /// 导出时必须剔除的 app_settings 键。
 ///

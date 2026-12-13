@@ -14,6 +14,7 @@ import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import 'backup_models.dart';
+import 'mix_quota_block.dart';
 import 'settings_repository.dart';
 
 class AppearancePage extends ConsumerWidget {
@@ -322,6 +323,8 @@ class SchedulerPage extends ConsumerWidget {
             ],
           ),
         ),
+        const SizedBox(height: 16),
+        const MixQuotaSettingsBlock(),
       ],
     );
   }

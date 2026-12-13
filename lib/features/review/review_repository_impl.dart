@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart';
@@ -7,6 +8,7 @@ import '../../core/format.dart';
 import '../cards/models.dart';
 import '../decks/models.dart';
 import 'fsrs.dart';
+import 'mix_review.dart';
 import 'queue.dart';
 import 'review_repository.dart';
 
@@ -86,7 +88,7 @@ class DriftReviewRepository implements ReviewRepository {
       await _db.into(_db.reviewSessions).insert(
         ReviewSessionsCompanion.insert(
           id: sessionId,
-          deckId: deckId,
+          deckId: Value(deckId),
           dateLocal: dateLocal,
           startedAt: nowMs,
           expiresAt: expiresAt.millisecondsSinceEpoch,
@@ -106,6 +108,163 @@ class DriftReviewRepository implements ReviewRepository {
         cardIds: [...plan.dueCardIds, ...plan.newCardIds],
         reservedReview: plan.total,
         reservedNew: plan.newCardIds.length,
+        expiresAt: expiresAt,
+      );
+    });
+  }
+
+  @override
+  Future<MixSessionStart?> startMixedSession({
+    required DateTime now,
+    required MixSettings settings,
+    List<int>? mixDecks,
+  }) {
+    return _db.transaction(() async {
+      final dateLocal = localDateKey(now);
+      final nowMs = now.millisecondsSinceEpoch;
+
+      // 参与混合的科目：用户选的那些；未指定则取所有未删除科目。
+      final pick = mixDecks ?? const <int>[];
+      final deckRows = await _db.customSelect(
+        pick.isEmpty
+            ? 'SELECT id, name, config_json FROM decks WHERE deleted_at IS NULL ORDER BY id'
+            : 'SELECT id, name, config_json FROM decks WHERE deleted_at IS NULL '
+                  'AND id IN (${List.filled(pick.length, '?').join(',')}) ORDER BY id',
+        variables: [for (final id in pick) Variable.withInt(id)],
+        readsFrom: {_db.decks},
+      ).get();
+      if (deckRows.isEmpty) return null;
+
+      final deckIds = <int>[];
+      final configs = <DeckConfig>[];
+      final deckNames = <int, String>{};
+      for (final row in deckRows) {
+        final id = row.read<int>('id');
+        deckIds.add(id);
+        deckNames[id] = row.read<String>('name');
+        configs.add(DeckConfig.parse(row.read<String>('config_json')).config);
+        // 每一科都要有今日计数器行，否则预留会写空。
+        await _db.customStatement(
+          'INSERT OR IGNORE INTO daily_counters (date_local, deck_id) VALUES (?, ?)',
+          [dateLocal, id],
+        );
+      }
+
+      // 逐科取候选池。
+      final pools = <MixDeckPool>[];
+      for (var i = 0; i < deckIds.length; i++) {
+        final deckId = deckIds[i];
+        final cfg = configs[i];
+        final quota = await _quota(deckId, dateLocal);
+        final probe = math.max(cfg.sessionCap, 1);
+        final dueRows = await _db.customSelect(
+          '''
+          SELECT id, due FROM cards
+           WHERE deck_id = ? AND deleted_at IS NULL AND suspended = 0
+             AND (buried_until IS NULL OR buried_until <= ?)
+             AND state IN (1, 2, 3) AND due <= ?
+           ORDER BY due ASC LIMIT ?
+          ''',
+          variables: [
+            Variable.withInt(deckId),
+            Variable.withInt(nowMs),
+            Variable.withInt(nowMs),
+            Variable.withInt(probe),
+          ],
+          readsFrom: {_db.cards},
+        ).get();
+        final newRows = await _db.customSelect(
+          '''
+          SELECT id, due FROM cards
+           WHERE deck_id = ? AND deleted_at IS NULL AND suspended = 0
+             AND (buried_until IS NULL OR buried_until <= ?) AND state = 0
+           ORDER BY due ASC LIMIT ?
+          ''',
+          variables: [
+            Variable.withInt(deckId),
+            Variable.withInt(nowMs),
+            Variable.withInt(probe),
+          ],
+          readsFrom: {_db.cards},
+        ).get();
+        pools.add(
+          MixDeckPool(
+            deckId: deckId,
+            dueCards: [
+              for (final r in dueRows)
+                QueueCandidate(
+                  cardId: r.read<int>('id'),
+                  due: DateTime.fromMillisecondsSinceEpoch(
+                    r.read<int>('due'),
+                    isUtc: true,
+                  ),
+                ),
+            ],
+            newCards: [
+              for (final r in newRows)
+                QueueCandidate(
+                  cardId: r.read<int>('id'),
+                  due: DateTime.fromMillisecondsSinceEpoch(
+                    r.read<int>('due'),
+                    isUtc: true,
+                  ),
+                ),
+            ],
+            reviewRemaining: quota.reviewRemaining,
+            newRemaining: quota.newRemaining,
+            sessionCap: cfg.sessionCap,
+          ),
+        );
+      }
+
+      final plan = planMixedQueue(settings: settings, decks: pools);
+      if (plan.isEmpty) return null;
+
+      // 契约 §2.2：≥2 个科目有到期卡才该出现入口；只有一科时混合没有意义。
+      if (plan.deckCount < 2) return null;
+
+      final sessionId = 'm-$nowMs-${plan.total}';
+      final expiresAt = now.add(leaseTtl);
+      final reservedJson = jsonEncode({
+        for (final entry in plan.reviewReservedByDeck.entries)
+          '${entry.key}': {
+            'r': entry.value,
+            'n': plan.newReservedByDeck[entry.key] ?? 0,
+          },
+      });
+      await _db.into(_db.reviewSessions).insert(
+        ReviewSessionsCompanion.insert(
+          id: sessionId,
+          // NULL = 混合会话（schema v6）。契约原文的「0」撞外键，见 tables.dart 注释。
+          deckId: const Value(null),
+          dateLocal: dateLocal,
+          startedAt: nowMs,
+          expiresAt: expiresAt.millisecondsSinceEpoch,
+          status: 0,
+          reservedReview: plan.reviewTotal,
+          reservedNew: plan.newTotal,
+          reservedByDeck: Value(reservedJson),
+        ),
+      );
+
+      // 按科目加预留。模式 B 下全是 0，等于不加（它本就不占单科额度）。
+      for (final entry in plan.reviewReservedByDeck.entries) {
+        final newCount = plan.newReservedByDeck[entry.key] ?? 0;
+        if (entry.value == 0 && newCount == 0) continue;
+        await _db.customStatement(
+          'UPDATE daily_counters SET reserved_review = reserved_review + ?, '
+          'reserved_new = reserved_new + ? WHERE date_local = ? AND deck_id = ?',
+          [entry.value, newCount, dateLocal, entry.key],
+        );
+      }
+
+      return MixSessionStart(
+        sessionId: sessionId,
+        cardIds: plan.cardIds,
+        cardDeckIds: plan.cardDeckIds,
+        deckNames: deckNames,
+        reservedReviewByDeck: plan.reviewReservedByDeck,
+        reservedNewByDeck: plan.newReservedByDeck,
         expiresAt: expiresAt,
       );
     });
@@ -137,6 +296,66 @@ class DriftReviewRepository implements ReviewRepository {
       reviewPerDay: cfg.reviewPerDay,
       newPerDay: cfg.newPerDay,
     );
+  }
+
+  /// 解析混合会话按科目拆分的预留：「{"3":{"r":5,"n":1}}」。
+  ///
+  /// 单科会话这一列是 NULL，返回空表 —— 调用方据此判断「没按科目预留」。
+  Map<int, ({int review, int newCards})> _reservedByDeckOf(String? raw) {
+    if (raw == null || raw.trim().isEmpty) {
+      return const <int, ({int review, int newCards})>{};
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) {
+        return const <int, ({int review, int newCards})>{};
+      }
+      final out = <int, ({int review, int newCards})>{};
+      for (final entry in decoded.entries) {
+        final deckId = int.tryParse(entry.key);
+        final value = entry.value;
+        if (deckId == null || value is! Map) continue;
+        out[deckId] = (
+          review: (value['r'] as num?)?.toInt() ?? 0,
+          newCards: (value['n'] as num?)?.toInt() ?? 0,
+        );
+      }
+      return out;
+    } on FormatException {
+      return const <int, ({int review, int newCards})>{};
+    }
+  }
+
+  /// 归还一个会话的预留：单科会话走原路，混合会话按科目一一归还。
+  ///
+  /// 混合会话必须有这一步：它借的是**多个**科目的额度，
+  /// 只拿 reserved_review 一个总数去减某科的计数器，会让各科额度永久失衡。
+  Future<void> _releaseReservations({
+    required String dateLocal,
+    required int? deckId,
+    required int reservedReview,
+    required int reservedNew,
+    required String? reservedByDeck,
+  }) async {
+    final perDeck = _reservedByDeckOf(reservedByDeck);
+    if (perDeck.isEmpty) {
+      // 单科会话（或混合但没拆分记录的旧数据）：退回原来的「按会话科目一次性归还」。
+      if (deckId == null) return;
+      await _db.customStatement(
+        'UPDATE daily_counters SET reserved_review = reserved_review - ?, '
+        'reserved_new = reserved_new - ? WHERE date_local = ? AND deck_id = ?',
+        [reservedReview, reservedNew, dateLocal, deckId],
+      );
+      return;
+    }
+    for (final entry in perDeck.entries) {
+      if (entry.value.review == 0 && entry.value.newCards == 0) continue;
+      await _db.customStatement(
+        'UPDATE daily_counters SET reserved_review = reserved_review - ?, '
+        'reserved_new = reserved_new - ? WHERE date_local = ? AND deck_id = ?',
+        [entry.value.review, entry.value.newCards, dateLocal, entry.key],
+      );
+    }
   }
 
   /// 本地次日 0 点（毫秒），bury 到这一天结束。
@@ -180,7 +399,10 @@ class DriftReviewRepository implements ReviewRepository {
       ).get();
       if (rows.isEmpty) throw StateError('卡片不存在或已删除');
       final row = rows.first;
-      if (row.read<int>('deck_id') != session.deckId) {
+      // 混合会话的 deck_id 是 NULL：它就该跨科目，不能拿会话的科目去卡。
+      final sessionDeckId = session.deckId;
+      final cardDeckId = row.read<int>('deck_id');
+      if (sessionDeckId != null && cardDeckId != sessionDeckId) {
         throw StateError('卡片不属于当前会话的科目');
       }
 
@@ -189,7 +411,8 @@ class DriftReviewRepository implements ReviewRepository {
       final lastReviewMs = row.read<int?>('last_review');
       final dueBefore = row.read<int>('due');
 
-      final cfg = await _config(session.deckId);
+      // 用**卡片所属科目**的参数：混合会话跨科，各科的 retention/steps 各不相同。
+      final cfg = await _config(cardDeckId);
       final engine = createEngine(cfg);
       final snapshot = FsrsCardSnapshot(
         state: stateBefore,
@@ -263,34 +486,61 @@ class DriftReviewRepository implements ReviewRepository {
       );
 
       // 兜底：即使预留异常未归还，也不允许超过每日总闸（§6.1.1 第 3 条）。
+      //
+      // 混合会话下计数器按**卡片所属科目**算：混合复习不占用某科的「复习名额」
+      // （模式 B），但仍要尊重该科自己的每日总闸，否则绕过上限就是数据被悄悄放大。
       final counterRow = (await _db.customSelect(
         'SELECT * FROM daily_counters WHERE date_local = ? AND deck_id = ?',
-        variables: [Variable.withString(session.dateLocal), Variable.withInt(session.deckId)],
+        variables: [
+          Variable.withString(session.dateLocal),
+          Variable.withInt(cardDeckId),
+        ],
         readsFrom: {_db.dailyCounters},
       ).get()).first;
-      if (counterRow.read<int>('review_count') >= cfg.reviewPerDay) {
+      final wasMixed = sessionDeckId == null;
+      // 「这一科到底有没有被预留」要看**数量**，不能只看 key 是否存在：
+      // 模式 B 会写成 {"1":{"r":0,"n":0}}，key 在但值是 0，硬减就成了负数。
+      final reservedForCard = _reservedByDeckOf(session.reservedByDeck)[cardDeckId];
+      final alwaysReserved =
+          sessionDeckId == null
+          ? (reservedForCard != null && reservedForCard.review > 0)
+          : true;
+      // 模式 B：既没预留、也不该被 reviewPerDay 卡住（它有独立上限）。
+      // 但 review_count 照常 +1 —— 总览「今日复习」读的就是它，统计口径不能变。
+      final skipTotalGuard = wasMixed && !alwaysReserved;
+      if (!skipTotalGuard &&
+          counterRow.read<int>('review_count') >= cfg.reviewPerDay) {
         throw StateError('已达每日复习上限');
       }
 
+      // review_count 永远 +1（统计口径）；reserved 只在该科确实被预留时 -1。
+      // 模式 B 下没有预留，硬减会把 reserved 变负。
+      final decrement = alwaysReserved ? 1 : 0;
       await _db.customStatement(
         '''
         UPDATE daily_counters
            SET review_count = review_count + 1,
-               reserved_review = reserved_review - 1,
+               reserved_review = reserved_review - ?,
                new_count = new_count + ?,
                reserved_new = reserved_new - ?
          WHERE date_local = ? AND deck_id = ?
         ''',
-        [wasNew ? 1 : 0, wasNew ? 1 : 0, session.dateLocal, session.deckId],
+        [
+          wasNew ? decrement : decrement,
+          wasNew ? 1 : 0,
+          wasNew ? decrement : 0,
+          session.dateLocal,
+          cardDeckId,
+        ],
       );
       await _db.customStatement(
         '''
         UPDATE review_sessions
-           SET reserved_review = reserved_review - 1,
+           SET reserved_review = reserved_review - ?,
                reserved_new = reserved_new - ?
          WHERE id = ?
         ''',
-        [wasNew ? 1 : 0, sessionId],
+        [decrement, wasNew ? decrement : 0, sessionId],
       );
 
       return SubmitOutcome(result: result, stateBefore: stateBefore, wasNew: wasNew);
@@ -311,14 +561,12 @@ class DriftReviewRepository implements ReviewRepository {
         updates: {_db.reviewSessions},
       );
       if (updated != 1) return;
-      await _db.customStatement(
-        '''
-        UPDATE daily_counters
-           SET reserved_review = reserved_review - ?,
-               reserved_new = reserved_new - ?
-         WHERE date_local = ? AND deck_id = ?
-        ''',
-        [session.reservedReview, session.reservedNew, session.dateLocal, session.deckId],
+      await _releaseReservations(
+        dateLocal: session.dateLocal,
+        deckId: session.deckId,
+        reservedReview: session.reservedReview,
+        reservedNew: session.reservedNew,
+        reservedByDeck: session.reservedByDeck,
       );
     });
   }
@@ -337,14 +585,12 @@ class DriftReviewRepository implements ReviewRepository {
           updates: {_db.reviewSessions},
         );
         if (updated != 1) return;
-        await _db.customStatement(
-          '''
-          UPDATE daily_counters
-             SET reserved_review = reserved_review - ?,
-                 reserved_new = reserved_new - ?
-           WHERE date_local = ? AND deck_id = ?
-          ''',
-          [session.reservedReview, session.reservedNew, session.dateLocal, session.deckId],
+        await _releaseReservations(
+          dateLocal: session.dateLocal,
+          deckId: session.deckId,
+          reservedReview: session.reservedReview,
+          reservedNew: session.reservedNew,
+          reservedByDeck: session.reservedByDeck,
         );
         count++;
       });
@@ -367,10 +613,12 @@ class DriftReviewRepository implements ReviewRepository {
           updates: {_db.reviewSessions},
         );
         if (updated != 1) return;
-        await _db.customStatement(
-          'UPDATE daily_counters SET reserved_review = reserved_review - ?, '
-          'reserved_new = reserved_new - ? WHERE date_local = ? AND deck_id = ?',
-          [session.reservedReview, session.reservedNew, session.dateLocal, session.deckId],
+        await _releaseReservations(
+          dateLocal: session.dateLocal,
+          deckId: session.deckId,
+          reservedReview: session.reservedReview,
+          reservedNew: session.reservedNew,
+          reservedByDeck: session.reservedByDeck,
         );
         closed++;
       });

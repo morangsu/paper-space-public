@@ -19,6 +19,8 @@ import '../features/error/error_page.dart';
 import '../features/import/import_page.dart';
 import '../features/onboarding/onboarding_page.dart';
 import '../features/overview/overview_page.dart';
+import '../features/review/mix_result_page.dart';
+import '../features/review/mix_session_page.dart';
 import '../features/review/review_page.dart';
 import '../features/review/session_page.dart';
 import '../features/settings/settings_detail_pages.dart';
@@ -81,6 +83,20 @@ final appRouter = GoRouter(
             GoRoute(
               path: '/review',
               builder: (context, state) => const ReviewPage(),
+              routes: [
+                // v3.0.1：多学科混合复习。子路由挂在 /review 下，
+                // 这样底部导航仍停在「复习」这一 tab（契约 §2.2 入口在复习页）。
+                GoRoute(
+                  path: 'mix',
+                  builder: (context, state) => const MixReviewPage(),
+                  routes: [
+                    GoRoute(
+                      path: 'result',
+                      builder: (context, state) => const MixResultPage(),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ],
         ),
