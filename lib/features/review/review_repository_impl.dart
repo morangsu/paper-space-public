@@ -163,6 +163,7 @@ class DriftReviewRepository implements ReviewRepository {
     required DateTime now,
     required MixSettings settings,
     List<int>? mixDecks,
+    List<int> Function(int deckId)? scopeOfDeck,
   }) {
     return _db.transaction(() async {
       final dateLocal = localDateKey(now);
@@ -185,16 +186,25 @@ class DriftReviewRepository implements ReviewRepository {
       final deckIds = <int>[];
       final configs = <DeckConfig>[];
       final deckNames = <int, String>{};
+      // v3.9：每个科目取卡时要扫的 deck_id 集合。
+      // 没传 scopeOfDeck 就是「只有它自己」（旧语义）；传了就展开成父+子。
+      final scopes = <List<int>>[];
       for (final row in deckRows) {
         final id = row.read<int>('id');
         deckIds.add(id);
         deckNames[id] = row.read<String>('name');
         configs.add(DeckConfig.parse(row.read<String>('config_json')).config);
-        // 每一科都要有今日计数器行，否则预留会写空。
-        await _db.customStatement(
-          'INSERT OR IGNORE INTO daily_counters (date_local, deck_id) VALUES (?, ?)',
-          [dateLocal, id],
-        );
+        final scope = scopeOfDeck == null
+            ? <int>[id]
+            : _normalizeScope(id, scopeOfDeck(id));
+        scopes.add(scope);
+        // 集合里的每一科都要有今日计数器行，否则预留会写空。
+        for (final scopedId in scope) {
+          await _db.customStatement(
+            'INSERT OR IGNORE INTO daily_counters (date_local, deck_id) VALUES (?, ?)',
+            [dateLocal, scopedId],
+          );
+        }
       }
 
       // 逐科取候选池。
@@ -202,19 +212,26 @@ class DriftReviewRepository implements ReviewRepository {
       for (var i = 0; i < deckIds.length; i++) {
         final deckId = deckIds[i];
         final cfg = configs[i];
-        final quota = await _quota(deckId, dateLocal);
+        final scope = scopes[i];
+        final scopeFilter = ' AND deck_id IN ${deckScopePlaceholders(scope)}';
+        final scopeVars = <Variable<Object>>[
+          for (final id in scope) Variable.withInt(id),
+        ];
+        // 额度按整组汇总：父科目配置的上限结算全部子科目的已用量
+        // （与单科复习页 startSession 的口径一致）。
+        final quota = await _quota(deckId, dateLocal, scope: scope);
         final probe = math.max(cfg.sessionCap, 1);
         final dueRows = await _db
             .customSelect(
               '''
           SELECT id, due FROM cards
-           WHERE deck_id = ? AND deleted_at IS NULL AND suspended = 0
+           WHERE deleted_at IS NULL AND suspended = 0$scopeFilter
              AND (buried_until IS NULL OR buried_until <= ?)
              AND state IN (1, 2, 3) AND due <= ?
            ORDER BY due ASC LIMIT ?
           ''',
               variables: [
-                Variable.withInt(deckId),
+                ...scopeVars,
                 Variable.withInt(nowMs),
                 Variable.withInt(nowMs),
                 Variable.withInt(probe),
@@ -226,12 +243,12 @@ class DriftReviewRepository implements ReviewRepository {
             .customSelect(
               '''
           SELECT id, due FROM cards
-           WHERE deck_id = ? AND deleted_at IS NULL AND suspended = 0
+           WHERE deleted_at IS NULL AND suspended = 0$scopeFilter
              AND (buried_until IS NULL OR buried_until <= ?) AND state = 0
            ORDER BY due ASC LIMIT ?
           ''',
               variables: [
-                Variable.withInt(deckId),
+                ...scopeVars,
                 Variable.withInt(nowMs),
                 Variable.withInt(probe),
               ],

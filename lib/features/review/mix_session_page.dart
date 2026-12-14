@@ -88,9 +88,14 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
       final repo = ref.read(reviewRepositoryProvider);
       await repo.expireStaleSessions(now: now);
       final settings = await ref.read(mixSettingsStoreProvider).load();
+      // v3.9：把「父科目」展开成「父 + 全部子科目」再取卡。
+      // 之前这里是精确按 deck_id 取的，子科目的卡一张都进不来，
+      // 而单科复习从 v3.3 起就合并子科目了——两个入口语义不一致。
+      final tree = ref.read(deckTreeProvider);
       final session = await repo.startMixedSession(
         now: now,
         settings: settings,
+        scopeOfDeck: (deckId) => tree.subtreeIds(deckId),
       );
       final cards = <CardItem>[];
       if (session != null) {

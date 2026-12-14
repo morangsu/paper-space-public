@@ -107,10 +107,17 @@ abstract interface class ReviewRepository {
   /// v3.0.1：混合复习取卡。deck_id 为 NULL 的会话即混合会话。
   ///
   /// [mixDecks] 是用户选中的科目；传空表示「所有有到期卡的科目」。
+  ///
+  /// v3.9：[scopeOfDeck] 用来把「父科目」展开成「父 + 其全部子科目」再取卡。
+  /// 之前混合复习是按 `deck_id = ?` 精确匹配的，**子科目的卡一张都进不来**——
+  /// 而单科复习从 v3.3 起就合并子科目了，两个入口的语义一直不一致
+  /// （V3.3 验收里记作「混合复习与子科目叠加未验证」）。
+  /// 不传时保持旧语义（每个科目各自为战），旧调用与旧测试不受影响。
   Future<MixSessionStart?> startMixedSession({
     required DateTime now,
     required MixSettings settings,
     List<int>? mixDecks,
+    List<int> Function(int deckId)? scopeOfDeck,
   });
 
   /// [scopeIds] 同 [startSession]：额度取 [deckId] 的配置，计数按 scope 汇总。
