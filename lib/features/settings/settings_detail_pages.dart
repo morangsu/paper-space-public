@@ -480,7 +480,7 @@ class _DataPageState extends ConsumerState<DataPage> {
               FilledButton.icon(
                 onPressed: _busy ? null : _export,
                 icon: const Icon(Icons.ios_share, size: 18),
-                label: Text(_busy ? '导出中…' : AppStrings.exportJson),
+                label: Text(_busy ? '导出中…' : AppStrings.exportBackup),
               ),
               if (_lastExport != null)
                 Padding(
@@ -504,8 +504,8 @@ class _DataPageState extends ConsumerState<DataPage> {
               ),
               const SizedBox(height: 6),
               Text(
-                '合并式恢复：同名科目合并、冲突内容按去重键跳过、复习日志与计数器随包恢复；'
-                '恢复前会先归还本地未完成会话的名额。兼容 M1a 导出的 v1 文件。',
+                '合并式恢复：同名科目合并、冲突内容按去重键跳过、图片与复习日志随包恢复；'
+                '恢复前会先归还本地未完成会话的名额。兼容旧版导出的纯 JSON 文件。',
                 style: TextStyle(
                   fontSize: 11,
                   height: 1.6,
@@ -516,7 +516,7 @@ class _DataPageState extends ConsumerState<DataPage> {
               FilledButton.icon(
                 onPressed: _busy ? null : _restore,
                 icon: const Icon(Icons.settings_backup_restore, size: 18),
-                label: Text(_busy ? '恢复中…' : '从备份恢复（JSON）'),
+                label: Text(_busy ? '恢复中…' : AppStrings.restoreBackup),
               ),
             ],
           ),

@@ -400,31 +400,20 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                             children: [
                               // v3.1 契约 §2.8：卡型切换条 → 模板选择。
                               const _FieldLabel('模板'),
-                              Row(
+                              // 模板多了会被裁成半个胶囊（真机见过只剩一条弧），
+                              // 所以用 Wrap 换行，不用横向滚动。
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  Expanded(
-                                    child: SingleChildScrollView(
-                                      scrollDirection: Axis.horizontal,
-                                      child: Row(
-                                        children: [
-                                          for (final template in _templates)
-                                            Padding(
-                                              padding: const EdgeInsets.only(
-                                                right: 8,
-                                              ),
-                                              child: _TemplateChip(
-                                                template: template,
-                                                selected:
-                                                    _template?.name ==
-                                                    template.name,
-                                                onTap: () =>
-                                                    _selectTemplate(template),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
+                                  for (final template in _templates)
+                                    _TemplateChip(
+                                      template: template,
+                                      selected: _template?.name ==
+                                          template.name,
+                                      onTap: () => _selectTemplate(template),
                                     ),
-                                  ),
                                   TextButton(
                                     onPressed: () async {
                                       await context.push('/templates');

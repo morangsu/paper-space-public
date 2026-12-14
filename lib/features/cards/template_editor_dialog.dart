@@ -63,17 +63,30 @@ class _TemplateEditorDialogState extends State<TemplateEditorDialog> {
 
   void _submit() {
     final name = _name.text.trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('模板名不能为空')));
+      return;
+    }
     final fields = <TemplateField>[];
     for (var i = 0; i < _fields.length; i++) {
       final label = _fields[i].label.text.trim();
-      if (label.isEmpty) continue;
+      // 空名字段**不能静默丢掉**：用户在界面上加了这一行，
+      // 保存后它凭空消失，等于「我加的东西没了」。真机就踩到过：
+      // 加了图片字段但名字没填，保存后模板里只剩两个字段。
+      if (label.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('字段 ${i + 1} 还没填名字')),
+        );
+        return;
+      }
       fields.add(
         TemplateField(key: _keyFor(i), label: label, type: _fields[i].type),
       );
     }
-    if (name.isEmpty || fields.isEmpty) {
+    if (fields.isEmpty) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('模板名和至少一个字段都要填')));
+          .showSnackBar(const SnackBar(content: Text('至少加一个字段')));
       return;
     }
     Navigator.pop(

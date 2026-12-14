@@ -47,23 +47,38 @@ class _TemplateManagerPageState extends ConsumerState<TemplateManagerPage> {
     });
   }
 
-  Future<void> _createOrEdit({CardTemplate? base}) async {
+  /// [base] 是对话框里预填的原型；[asNew] 决定保存到哪。
+  ///
+  /// 「以此为模板新建」会带 base（预填字段）但必须**新建**：
+  /// 之前用 `base == null` 判断，复制时传的是 `id: 0`，
+  /// 于是走 update → `模板不存在` 异常被异步回调吞掉 →
+  /// 对话框关了、提示也没有、库里什么都没写。真机就是这么踩到的。
+  Future<void> _createOrEdit({CardTemplate? base, bool asNew = false}) async {
     final result = await showDialog<CardTemplate>(
       context: context,
       builder: (_) => TemplateEditorDialog(base: base),
     );
     if (result == null) return;
     final store = ref.read(templateStoreProvider);
-    if (base == null) {
-      await store.create(name: result.name, fields: result.fields);
-    } else {
-      await store.update(result.copyWith(id: base.id));
+    final creating = base == null || asNew;
+    try {
+      if (creating) {
+        await store.create(name: result.name, fields: result.fields);
+      } else {
+        await store.update(result.copyWith(id: base.id));
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('保存模板失败：$e')));
+      return;
     }
     await _load();
     if (!mounted) return;
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text(base == null ? '模板已创建' : '模板已更新')));
+    ).showSnackBar(SnackBar(content: Text(creating ? '模板已创建' : '模板已更新')));
   }
 
   Future<void> _delete(CardTemplate t) async {
@@ -138,6 +153,7 @@ class _TemplateManagerPageState extends ConsumerState<TemplateManagerPage> {
                                       ? null
                                       : () => _createOrEdit(base: template),
                                   onDuplicate: () => _createOrEdit(
+                                    asNew: true,
                                     base: template.copyWith(
                                       id: 0,
                                       name: '${template.name} 副本',
