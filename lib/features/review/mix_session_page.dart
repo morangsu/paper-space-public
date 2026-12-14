@@ -52,6 +52,15 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
   /// 本次会话里每个科目还剩几张未评的卡（用尽时提示「已完成」）。
   final Set<int> _finishedDecks = {};
 
+  /// 恢复时会话里**已经做过**的张数与本轮总数（v3.16）。
+  ///
+  /// 光看 _index/_queue.length 会显示 0/18，用户会以为进度被重置；
+  /// 实际是「本轮 23 张里已做 2 张，还剩 21」。与单科复习页同一口径。
+  int _resumedDone = 0;
+  int _resumedTotal = 0;
+
+
+
   List<CardItem> get _queue => _typeFilter == null
       ? _cards
       : _cards.where((c) => c.modelType == _typeFilter).toList(growable: false);
@@ -68,6 +77,17 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
   @override
   void dispose() {
     _leaseTimer?.cancel();
+    // v3.16：**离开页面不结束会话**，故意留着供下次恢复。
+    //
+    // 第一版这里写成了 dispose 里调 finishSession 归还预留，那是错的：
+    // 会话一结束（status 变 1）就永远恢复不了，用户退出再回来还是新一批，
+    // 进度照样丢——等于用一个 bug 换另一个。
+    //
+    // 真正的解法是恢复：会话留着，下次进来复用同一个会话，
+    // 也就不会新开一批、不会叠加预留。额度的问题由「不重复开批」自然消失，
+    // 而不是靠提前归还。
+    //
+    // 用户真的一去不回时，5 分钟租约到期由 expireStaleSessions 归还。
     super.dispose();
   }
 
@@ -92,6 +112,58 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
       // 之前这里是精确按 deck_id 取的，子科目的卡一张都进不来，
       // 而单科复习从 v3.3 起就合并子科目了——两个入口语义不一致。
       final tree = ref.read(deckTreeProvider);
+
+      // v3.16：优先**接着上次做**。
+      //
+      // 只有今天还有未完成的混合会话时才恢复。不恢复的话每次都新开一批：
+      // 上一批的预留留在库里要等 5 分钟租约才归还，来回进出几次
+      // 各科 reserved_review 就叠加起来，当天的额度被悄悄吃掉。
+      final resume = await repo.resumableMixedSession(now: now);
+      if (resume != null) {
+        final cards = <CardItem>[];
+        for (final id in resume.cardIds) {
+          final card = await ref.read(cardRepositoryProvider).findCard(id);
+          if (card != null) cards.add(card);
+        }
+        if (!mounted) return;
+        if (cards.isNotEmpty) {
+          setState(() {
+            _session = MixSessionStart(
+              sessionId: resume.sessionId,
+              cardIds: resume.cardIds,
+              cardDeckIds: resume.cardDeckIds,
+              deckNames: resume.deckNames,
+              reservedReviewByDeck: resume.reservedReviewByDeck,
+              reservedNewByDeck: resume.reservedNewByDeck,
+              expiresAt: resume.expiresAt,
+            );
+            _cards = cards;
+            _index = 0;
+            _showAnswer = false;
+            _selectedOption = null;
+            _loading = false;
+            _shownAt = DateTime.now().toUtc();
+            _resumedDone = resume.total - resume.remaining;
+            _resumedTotal = resume.total;
+            _finishedDecks.clear();
+          });
+          _leaseTimer?.cancel();
+          _leaseTimer = Timer.periodic(
+            const Duration(seconds: 30),
+            (_) => repo.renewLease(
+              sessionId: resume.sessionId,
+              now: DateTime.now().toUtc(),
+            ),
+          );
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('接着上次继续，还剩 ${resume.remaining} 张')),
+            );
+          }
+          return;
+        }
+      }
+
       final session = await repo.startMixedSession(
         now: now,
         settings: settings,
@@ -114,6 +186,9 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
         _loading = false;
         _shownAt = DateTime.now().toUtc();
         _finishedDecks.clear();
+        // 新开一批：进度从 0 起算，且这个会话还没结算过。
+        _resumedDone = 0;
+        _resumedTotal = 0;
       });
       if (session != null) {
         _leaseTimer?.cancel();
@@ -297,8 +372,12 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
                   child: SessionProgress(
-                    done: _index,
-                    total: _queue.isEmpty ? 0 : _queue.length,
+                    done: _index + _resumedDone,
+                    total: _queue.isEmpty
+                        ? 0
+                        : (_queue.length + _resumedDone > _resumedTotal
+                              ? _queue.length + _resumedDone
+                              : _resumedTotal),
                   ),
                 ),
                 if (_finishedDecks.isNotEmpty)

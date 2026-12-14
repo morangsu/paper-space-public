@@ -189,6 +189,42 @@ class DriftReviewRepository implements ReviewRepository {
           .get();
       if (deckRows.isEmpty) return null;
 
+      // v3.16：开新一批之前，先把**今天还开着、但恢复不了**的混合会话关掉并归还预留。
+      //
+      // 走到这里说明 resumableMixedSession 没找到可用的（队列为空 / 已全部评完 /
+      // 老会话根本没存队列）。这些会话停在 status=0 会一直占着各科的
+      // reserved_review，直到 5 分钟租约过期——而 v3.15 起启动清理只关
+      // 「不是今天」的，所以当天反复进出就会一直累加
+      // （真机实测：deck 4 的 reserved_review 从 57 涨到 77）。
+      //
+      // 顺序是「先关旧的、再算新的额度」，否则新一批的 quota 还会看到旧预留。
+      final staleSessions = await (_db.select(_db.reviewSessions)..where(
+            (t) =>
+                t.deckId.isNull() &
+                t.dateLocal.equals(dateLocal) &
+                t.status.equals(0),
+          ))
+          .get();
+      for (final stale in staleSessions) {
+        final updated = await _db.customUpdate(
+          'UPDATE review_sessions SET status = 2, finished_at = ? '
+          'WHERE id = ? AND status = 0',
+          variables: [
+            Variable.withInt(nowMs),
+            Variable.withString(stale.id),
+          ],
+          updates: {_db.reviewSessions},
+        );
+        if (updated != 1) continue;
+        await _releaseReservations(
+          dateLocal: stale.dateLocal,
+          deckId: stale.deckId,
+          reservedReview: stale.reservedReview,
+          reservedNew: stale.reservedNew,
+          reservedByDeck: stale.reservedByDeck,
+        );
+      }
+
       final deckIds = <int>[];
       final configs = <DeckConfig>[];
       final deckNames = <int, String>{};
@@ -297,7 +333,17 @@ class DriftReviewRepository implements ReviewRepository {
       // 契约 §2.2：≥2 个科目有到期卡才该出现入口；只有一科时混合没有意义。
       if (plan.deckCount < 2) return null;
 
-      final sessionId = 'm-$nowMs-${plan.total}';
+      // 会话 id 用时间戳，但同一毫秒内开两次会撞主键
+      // （真机上是「杀进程后立刻重进」；测试里连续调用也会撞）。
+      // 撞了就让 id 加后缀，不让整个开批失败。
+      var sessionId = 'm-$nowMs-${plan.total}';
+      for (var bump = 1;; bump++) {
+        final clash = await (_db.select(_db.reviewSessions)
+              ..where((t) => t.id.equals(sessionId)))
+            .getSingleOrNull();
+        if (clash == null) break;
+        sessionId = 'm-$nowMs-${plan.total}-$bump';
+      }
       final expiresAt = now.add(leaseTtl);
       // 账本：「借了多少」+「有没有真的写进 daily_counters」。
       // 后者是归还时的开关——模式 B 记了账但没写计数器，还原时不能去减。
@@ -323,6 +369,24 @@ class DriftReviewRepository implements ReviewRepository {
               reservedReview: plan.reviewTotal,
               reservedNew: plan.newTotal,
               reservedByDeck: Value(reservedJson),
+              // v3.16：混合队列 + 每张卡的科目，供「同一天内」中断恢复。
+              //
+              // 之前这一列**从来没被写过**（tables.dart 里写了注释、加了列，
+              // 但 startMixedSession 没接上），所以混合会话退出再进就是新开一批：
+              // 上一批的预留留在库里等 5 分钟租约过期才归还，来回进出几次
+              // 各科 reserved_review 就按「次数 × 会话上限」叠加，当天额度被吃光。
+              //
+              // 存科目名是为了恢复时不用再查一次库就能画科目胶囊与「已完成」提示。
+              mixQueueJson: Value(
+                jsonEncode({
+                  'cardIds': plan.cardIds,
+                  'deckIds': plan.cardDeckIds,
+                  'deckNames': {
+                    for (final entry in deckNames.entries)
+                      '${entry.key}': entry.value,
+                  },
+                }),
+              ),
             ),
           );
 
@@ -819,6 +883,108 @@ class DriftReviewRepository implements ReviewRepository {
       remaining: remaining.length,
       total: queue.length,
     );
+  }
+
+  @override
+  Future<MixSessionResume?> resumableMixedSession({
+    required DateTime now,
+  }) async {
+    final dateLocal = localDateKey(now);
+    // 混合会话的 deck_id 是 NULL——这正是「不属于任何单科」的表达。
+    final rows = await (_db.select(_db.reviewSessions)..where(
+          (t) =>
+              t.deckId.isNull() &
+              t.dateLocal.equals(dateLocal) &
+              t.status.equals(0),
+        ))
+        .get();
+    if (rows.isEmpty) return null;
+
+    // 可能同时有几条（旧的自动清理只关「不是今天」的，当天会累积）。
+    // 取最新的那条：它是用户最后停留的一批。
+    rows.sort((a, b) => b.startedAt.compareTo(a.startedAt));
+
+    for (final session in rows) {
+      final raw = session.mixQueueJson;
+      if (raw == null || raw.isEmpty) continue;
+      final parsed = _parseMixQueue(raw);
+      if (parsed == null || parsed.cardIds.isEmpty) continue;
+      final cardIds = parsed.cardIds;
+      final deckIds = parsed.deckIds;
+
+      // 剔除本轮内已评分的卡（同单科口径：reviewed_at >= started_at）。
+      final doneRows = await _db
+          .customSelect(
+            'SELECT DISTINCT card_id FROM review_logs '
+            'WHERE reviewed_at >= ? AND card_id IS NOT NULL',
+            variables: [Variable.withInt(session.startedAt)],
+            readsFrom: {_db.reviewLogs},
+          )
+          .get();
+      final done = {for (final r in doneRows) r.read<int>('card_id')};
+
+      final keepCards = <int>[];
+      final keepDecks = <int>[];
+      for (var i = 0; i < cardIds.length; i++) {
+        if (done.contains(cardIds[i])) continue;
+        keepCards.add(cardIds[i]);
+        keepDecks.add(i < deckIds.length ? deckIds[i] : 0);
+      }
+      if (keepCards.isEmpty) continue;
+
+      final names = <int, String>{};
+      for (final entry in parsed.deckNames.entries) {
+        names[entry.key] = entry.value;
+      }
+
+      return MixSessionResume(
+        sessionId: session.id,
+        cardIds: keepCards,
+        cardDeckIds: keepDecks,
+        deckNames: names,
+        reservedReviewByDeck: {
+          for (final entry in _reservedByDeckOf(session.reservedByDeck).entries)
+            entry.key: entry.value.review,
+        },
+        reservedNewByDeck: {
+          for (final entry in _reservedByDeckOf(session.reservedByDeck).entries)
+            entry.key: entry.value.newCards,
+        },
+        expiresAt: DateTime.fromMillisecondsSinceEpoch(
+          session.expiresAt,
+          isUtc: true,
+        ),
+        remaining: keepCards.length,
+        total: cardIds.length,
+      );
+    }
+    return null;
+  }
+
+  /// 解析 `mix_queue_json`。坏数据一律返回 null（当作「不可恢复」），
+  /// 让调用方安静地开新一批，而不是抛异常把复习页变成错误页。
+  ({List<int> cardIds, List<int> deckIds, Map<int, String> deckNames})?
+  _parseMixQueue(String raw) {
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final cards = decoded['cardIds'];
+      if (cards is! List) return null;
+      final decks = decoded['deckIds'];
+      final names = decoded['deckNames'];
+      return (
+        cardIds: [for (final v in cards) if (v is int) v],
+        deckIds: [for (final v in decks is List ? decks : const []) if (v is int) v],
+        deckNames: {
+          if (names is Map)
+            for (final entry in names.entries)
+              if (int.tryParse('${entry.key}') != null)
+                int.parse('${entry.key}'): '${entry.value}',
+        },
+      );
+    } on FormatException {
+      return null;
+    }
   }
 
   @override

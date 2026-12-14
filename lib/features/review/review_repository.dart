@@ -107,6 +107,41 @@ class MixSessionStart {
   int get deckCount => {for (final d in cardDeckIds) d}.length;
 }
 
+/// 混合会话的中断恢复结果（v3.16）。
+///
+/// 与单科 [SessionResume] 的差别：混合会话跨科目，恢复时既要卡片顺序，
+/// 也要每张卡属于哪一科——科目胶囊、「{科目} 已完成」提示、按科目结算都靠它。
+class MixSessionResume {
+  const MixSessionResume({
+    required this.sessionId,
+    required this.cardIds,
+    required this.cardDeckIds,
+    required this.deckNames,
+    required this.reservedReviewByDeck,
+    required this.reservedNewByDeck,
+    required this.expiresAt,
+    required this.remaining,
+    required this.total,
+  });
+
+  final String sessionId;
+  final List<int> cardIds;
+
+  /// 与 [cardIds] 一一对应的科目 id。
+  final List<int> cardDeckIds;
+
+  final Map<int, String> deckNames;
+  final Map<int, int> reservedReviewByDeck;
+  final Map<int, int> reservedNewByDeck;
+  final DateTime expiresAt;
+
+  /// 还没评的张数。
+  final int remaining;
+
+  /// 本轮原本的张数（进度条分母）。
+  final int total;
+}
+
 abstract interface class ReviewRepository {
   /// 取卡 + 预留，同一事务（§6.1 步骤 3）。
   ///
@@ -141,6 +176,16 @@ abstract interface class ReviewRepository {
     List<int>? mixDecks,
     List<int> Function(int deckId)? scopeOfDeck,
   });
+
+  /// 取「今天」尚未完成的**混合**会话，供中断恢复（v3.16）。
+  ///
+  /// 与 [resumableSession] 同一条边界：只认同一天（隔天该进新一天的复习）。
+  ///
+  /// 为什么混合也要恢复：混合会话每次都新开一批，而上一批的预留留在库里
+  /// 要等 5 分钟租约过期才归还。用户来回进出混合复习几次，
+  /// 各科 reserved_review 就按「次数 × 会话上限」累加，当天额度被吃光。
+  /// 恢复同一个会话既保住了进度，也不会再堆预留。
+  Future<MixSessionResume?> resumableMixedSession({required DateTime now});
 
   /// [scopeIds] 同 [startSession]：额度取 [deckId] 的配置，计数按 scope 汇总。
   Future<DailyQuota> quota({
