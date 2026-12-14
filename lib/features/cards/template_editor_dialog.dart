@@ -26,10 +26,15 @@ class _TemplateEditorDialogState extends State<TemplateEditorDialog> {
     final base = widget.base;
     _name = TextEditingController(text: base?.name ?? '');
     _fields = base == null
-        ? [_FieldDraft(label: '', type: FieldType.text)]
+        ? [_newDraft(label: '')]
         : [
             for (final f in base.fields)
-              _FieldDraft(label: f.label, type: f.type, originalKey: f.key),
+              _FieldDraft(
+                label: f.label,
+                type: f.type,
+                draftKey: f.key,
+                originalKey: f.key,
+              ),
           ];
   }
 
@@ -42,23 +47,40 @@ class _TemplateEditorDialogState extends State<TemplateEditorDialog> {
     super.dispose();
   }
 
-  /// 生成稳定的字段 key。
+  /// 新字段的草稿：key 在这里**当场定下**，此后跟着这一行走。
   ///
-  /// 老字段沿用原 key（这样编辑已有模板时，卡片里同名字段的内容不会丢）；
-  /// 新字段用 fieldN，保证不与既有 key 撞。
-  String _keyFor(int index) {
-    final draft = _fields[index];
-    if (draft.originalKey != null) return draft.originalKey!;
-    final used = {
-      for (var i = 0; i < _fields.length; i++)
-        if (i != index && _fields[i].originalKey != null)
-          _fields[i].originalKey!,
-    };
-    var n = index + 1;
+  /// 老字段沿用原 key（编辑已有模板时，卡片里同名字段的内容不会丢）；
+  /// 新字段用没被占用的 fieldN。
+  ///
+  /// v3.6 为什么要提前定 key：契约 §2.9 要求字段可排序。若 key 仍按行号
+  /// 现算，把第 1 行拖到第 2 行后两行的 key 就互换了——那等于把卡片里
+  /// 两个字段的内容对调，比不能排序还糟。
+  /// 传 existing 而不是读 _fields：initState 里 _fields 还没赋值，
+  /// 直接读 late 字段会抛 LateInitializationError。
+  static _FieldDraft _newDraft({
+    required String label,
+    FieldType? type,
+    List<_FieldDraft> existing = const [],
+  }) {
+    final used = {for (final f in existing) f.draftKey};
+    var n = existing.length + 1;
     while (used.contains('field$n')) {
       n++;
     }
-    return 'field$n';
+    return _FieldDraft(
+      label: label,
+      type: type ?? FieldType.text,
+      draftKey: 'field$n',
+    );
+  }
+
+  /// 拖拽重排：只交换草稿位置，不动每个草稿自己绑的 key。
+  void _reorder(int from, int to) {
+    if (from == to) return;
+    setState(() {
+      final moved = _fields.removeAt(from);
+      _fields.insert(to, moved);
+    });
   }
 
   void _submit() {
@@ -81,7 +103,11 @@ class _TemplateEditorDialogState extends State<TemplateEditorDialog> {
         return;
       }
       fields.add(
-        TemplateField(key: _keyFor(i), label: label, type: _fields[i].type),
+        TemplateField(
+          key: _fields[i].draftKey,
+          label: label,
+          type: _fields[i].type,
+        ),
       );
     }
     if (fields.isEmpty) {
@@ -126,59 +152,87 @@ class _TemplateEditorDialogState extends State<TemplateEditorDialog> {
                 style: TextStyle(fontSize: 12, color: t.colors.text2),
               ),
               const SizedBox(height: 8),
-              for (var i = 0; i < _fields.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _fields[i].label,
-                          decoration: InputDecoration(
-                            labelText: '字段 ${i + 1}',
-                            isDense: true,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      // 类型选择：v3.1.0 只有 text 真正可用。
-                      DropdownButton<FieldType>(
-                        value: _fields[i].type,
-                        items: [
-                          for (final type in FieldType.values)
-                            DropdownMenuItem(
-                              value: type,
-                              child: Text(
-                                type.label,
-                                style: const TextStyle(fontSize: 12),
+              // 契约 §2.9「字段可增删、**可排序**」：拖左侧把手上下移动。
+              // 用 ReorderableListView 而不是自己算拖拽坐标——它已经处理了
+              // 长按启动、自动滚动与动画，自己写只会少几个边界情况。
+              ReorderableListView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                buildDefaultDragHandles: false,
+                itemCount: _fields.length,
+                // onReorderItem 的 newIndex 已经按「摘掉旧位置」修正过，
+                // 不用再 to > from ? to - 1 : to 那套老算术。
+                onReorderItem: _reorder,
+                itemBuilder: (context, i) {
+                  final draft = _fields[i];
+                  return Padding(
+                    key: ValueKey(draft.draftKey),
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      children: [
+                        ReorderableDragStartListener(
+                          index: i,
+                          child: Semantics(
+                            label: '拖动字段 ${i + 1} 调整顺序',
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(0, 4, 8, 4),
+                              child: Icon(
+                                Icons.drag_indicator,
+                                size: 18,
+                                color: t.colors.hint,
                               ),
                             ),
-                        ],
-                        onChanged: (value) {
-                          if (value == null) return;
-                          // v3.2：三种类型都可选了。
-                          // 注意 audio 契约写的是「只在导入时自动带」——
-                          // 手动建模板允许选，但编辑器里不给录音入口，
-                          // 只能像图片一样从文件里挑已有音频。
-                          setState(() => _fields[i].type = value);
-                        },
-                      ),
-                      IconButton(
-                        tooltip: '删除字段',
-                        onPressed: _fields.length <= 1
-                            ? null
-                            : () => setState(() {
-                                _fields.removeAt(i).dispose();
-                              }),
-                        icon: const Icon(Icons.close, size: 16),
-                      ),
-                    ],
-                  ),
-                ),
+                          ),
+                        ),
+                        Expanded(
+                          child: TextField(
+                            controller: draft.label,
+                            decoration: InputDecoration(
+                              labelText: '字段 ${i + 1}',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        // 类型选择：v3.1.0 只有 text 真正可用。
+                        DropdownButton<FieldType>(
+                          value: draft.type,
+                          items: [
+                            for (final type in FieldType.values)
+                              DropdownMenuItem(
+                                value: type,
+                                child: Text(
+                                  type.label,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ),
+                          ],
+                          onChanged: (value) {
+                            if (value == null) return;
+                            // v3.2：三种类型都可选了。
+                            // 注意 audio 契约写的是「只在导入时自动带」——
+                            // 手动建模板允许选，但编辑器里不给录音入口，
+                            // 只能像图片一样从文件里挑已有音频。
+                            setState(() => draft.type = value);
+                          },
+                        ),
+                        IconButton(
+                          tooltip: '删除字段',
+                          onPressed: _fields.length <= 1
+                              ? null
+                              : () => setState(() {
+                                  _fields.removeAt(i).dispose();
+                                }),
+                          icon: const Icon(Icons.close, size: 16),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
               TextButton.icon(
                 onPressed: () => setState(
-                  () =>
-                      _fields.add(_FieldDraft(label: '', type: FieldType.text)),
+                  () => _fields.add(_newDraft(label: '', existing: _fields)),
                 ),
                 icon: const Icon(Icons.add, size: 16),
                 label: const Text('加一个字段', style: TextStyle(fontSize: 12)),
@@ -199,11 +253,20 @@ class _TemplateEditorDialogState extends State<TemplateEditorDialog> {
 }
 
 class _FieldDraft {
-  _FieldDraft({required String label, required this.type, this.originalKey})
-    : label = TextEditingController(text: label);
+  _FieldDraft({
+    required String label,
+    required this.type,
+    required this.draftKey,
+    this.originalKey,
+  }) : label = TextEditingController(text: label);
 
   final TextEditingController label;
   FieldType type;
+
+  /// 这一行写进 fields_json 的 key。跟行走、不跟行号走。
+  final String draftKey;
+
+  /// 编辑已有模板时的原始 key（为空表示这是新加的行）。
   final String? originalKey;
 
   void dispose() => label.dispose();

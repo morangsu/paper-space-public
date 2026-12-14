@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart' show kDebugMode, debugPrint;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:rusto_flutter/rusto_flutter.dart';
 
@@ -70,10 +71,16 @@ class OcrEngine {
           ? Isolate.run(() => _runSync(imagePath, dir))
           : Future.value(_runSync(imagePath, dir)));
       final ordered = OcrResult.readingOrder(blocks);
+      final elapsed = DateTime.now().difference(started).inMilliseconds;
+      // 耗时只落日志、不上界面：界面上多一行「识别耗时 xx ms」
+      // 对复习没有帮助，但排查「为什么这次特别慢」时必须有读数。
+      if (kDebugMode) {
+        debugPrint('[ocr] $elapsed ms · ${ordered.length} blocks · $imagePath');
+      }
       return OcrResult(
         blocks: ordered,
         outcome: OcrResult.outcomeOf(ordered),
-        elapsedMs: DateTime.now().difference(started).inMilliseconds,
+        elapsedMs: elapsed,
       );
     } catch (e) {
       return OcrResult.failed('$e');
