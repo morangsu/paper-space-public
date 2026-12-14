@@ -10,6 +10,14 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
 
+    <!-- v3.12 复习提醒。
+         POST_NOTIFICATIONS：Android 13+ 的通知是运行时权限，不声明就发不出。
+         RECEIVE_BOOT_COMPLETED：重启后闹钟会丢，需要重新排（插件自带 receiver 处理）。
+         USE_EXACT_ALARM **故意不声明**：那要用户在系统设置里手动开，提醒差几分钟
+         无所谓，不值得把用户卡在权限页。走的是不精确闹钟。 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+
     <application
         android:label="纸间"
         android:name="${applicationName}"
@@ -39,6 +47,21 @@
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
+        <!-- v3.12：系统重启后让插件把已排的闹钟重新挂上。
+             缺了这段，用户重启手机后提醒会静默消失。 -->
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.QUICKBOOT_POWERON"/>
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
+            android:exported="false" />
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

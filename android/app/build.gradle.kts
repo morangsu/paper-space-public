@@ -23,6 +23,10 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // v3.12：flutter_local_notifications 用了 java.time（zonedSchedule 要按
+        // 本地时区算触发时刻），在 minSdk 24 上必须开 desugaring 才能用。
+        // 不开的话 Gradle 会直接拒绝构建（CheckAarMetadata 报错）。
+        isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
@@ -88,6 +92,11 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    // 与上方的 isCoreLibraryDesugaringEnabled 配套，缺一不可。
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
 
 flutter {

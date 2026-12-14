@@ -1,5 +1,45 @@
 # 更新记录
 
+## 3.12.0 — 2026-12-14
+
+**复习提醒**
+
+补上间隔重复产品的最后一环：让到期的卡主动来找用户。此前纸间是纯被动的——
+FSRS-6 算得很准，但用户必须自己想起来打开 App，而到期日恰恰最容易被忘掉。
+
+### 只在「今天确实有到期卡」时才发
+
+无条件每天弹通知最省事，但那会把提醒变成噪音，用户休学两天就会关掉通知、
+再也不会开。所以每次重排前先查库，没卡就取消已排的闹钟。
+设置页有「当前状态」卡实时说明为什么今晚不会响。
+
+### 其余取舍
+
+- **默认关闭**，理由同 v3.2 音频自动播放：默认弹通知的 App 会让人第一时间去关权限
+- **非精确闹钟**：Android 14 起精确闹钟权限要用户手动去系统设置开，
+  提醒差 1–2 分钟无所谓，不值得把用户卡在权限页
+- **文案带真实数字**：「今天还有 2835 张卡等你复习」比「该复习了」有效
+- 点通知直接进复习页
+
+### 真机实测抓到两个只有真机能发现的问题
+
+1. **第一版通知是静默的**：`sound=null vibrate=null defaults=0x0`，
+   只在通知栏躺着。改 high importance 修复。
+2. **渠道重要性一旦创建就永久锁定**：改 importance 后重装仍 `mImportance=3`。
+   只能换新渠道 id（`review_reminder` → `review_reminder_v2`）重建。
+   单测/analyze/构建全绿，问题只体现在系统最终怎么对待那条通知。
+
+### 依赖与构建
+
+- `flutter_local_notifications` **刻意停在 22.x**：23.x 要求 compileSdk 37，
+  本工程是 36，升级会连带影响 camera / rusto_flutter / onnxruntime
+- 必须开 **core library desugaring**（插件用 `java.time`，minSdk 24）
+- manifest 加 `POST_NOTIFICATIONS`、`RECEIVE_BOOT_COMPLETED` 和
+  `ScheduledNotificationBootReceiver`——**缺了重启后提醒会静默消失**
+
+`flutter test` 503 通过 / 1 跳过；`dart analyze` 无问题。
+反向验证：把 `nextOccurrence` 的边界判断改错 → 测试立刻变红。
+
 ## 3.10.0 — 2026-12-14
 
 **平板宽屏适配**（首次在真实平板上跑断点，抓到两个真 bug）

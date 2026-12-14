@@ -61,6 +61,11 @@ class SettingsPage extends ConsumerWidget {
                           onTap: () => context.push('/settings/appearance'),
                         ),
                         _Tile(
+                          icon: Icons.notifications_none,
+                          title: '复习提醒',
+                          onTap: () => context.push('/settings/reminder'),
+                        ),
+                        _Tile(
                           icon: Icons.accessibility_new_outlined,
                           title: AppStrings.a11y,
                           onTap: () => context.push('/settings/a11y'),

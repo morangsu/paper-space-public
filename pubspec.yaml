@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 3.11.0+20
+version: 3.12.0+21
 
 environment:
   sdk: ^3.14.3
@@ -74,6 +74,22 @@ dependencies:
   # 权限不引 permission_handler：它 13.x 要求 compileSdk 37，而本工程是 36。
   # camera 自己会在 initialize() 时申请相机权限，拒绝会抛 CameraAccessDenied，
   # 按异常分支处理即可（见 scan_page）。
+
+  # v3.12 复习提醒。
+  #
+  # 为什么必须带 timezone：zonedSchedule 按**本地时区**算触发时刻，
+  # 只传 Duration 会在跨时区/夏令时后偏一小时。flutter_timezone 负责把
+  # 系统当前时区名读出来喂给 timezone。
+  #
+  # 同样不引 permission_handler：Android 13+ 的通知权限由
+  # flutter_local_notifications 自己的 requestNotificationsPermission() 申请。
+  # 刻意停在 22.x：23.x 要求 compileSdk 37，而本工程是 36。
+  # 升级 compileSdk 会连带影响 camera / rusto_flutter / onnxruntime 等原生插件
+  # （本机虽有 android-37.0，但那是全局改动，风险远大于收益）。
+  # 22.x 已够用：zonedSchedule、通知渠道、Android 13 权限申请都在。
+  flutter_local_notifications: ^22.3.3
+  timezone: ^0.11.2
+  flutter_timezone: ^5.1.1
 
 dev_dependencies:
   flutter_test:

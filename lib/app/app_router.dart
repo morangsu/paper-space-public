@@ -27,6 +27,7 @@ import '../features/review/mix_result_page.dart';
 import '../features/review/mix_session_page.dart';
 import '../features/review/review_page.dart';
 import '../features/review/session_page.dart';
+import '../features/settings/reminder_page.dart';
 import '../features/settings/settings_detail_pages.dart';
 import '../features/settings/settings_page.dart';
 import '../features/stats/stats_page.dart';
@@ -285,6 +286,10 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/settings/ai',
       builder: (context, state) => const ShelledPage(child: AiSettingsPage()),
+    ),
+    GoRoute(
+      path: '/settings/reminder',
+      builder: (context, state) => const ShelledPage(child: ReminderPage()),
     ),
     GoRoute(
       path: '/settings/appearance',

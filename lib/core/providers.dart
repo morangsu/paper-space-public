@@ -22,6 +22,8 @@ import '../features/import/import_service.dart';
 import '../features/review/review_repository.dart';
 import '../features/review/review_repository_impl.dart';
 import '../features/settings/export_service.dart';
+import '../features/settings/reminder_service.dart';
+import '../features/settings/reminder_settings.dart';
 import '../features/settings/restore_service.dart';
 import '../features/settings/seed_service.dart';
 import '../features/tags/tag_repository.dart';
@@ -141,6 +143,17 @@ final mediaStoreProvider = Provider<MediaStore>((ref) => MediaStore());
 /// 卡片模板（v3.1，复用 app_settings 键值表，不新增 schema）。
 final templateStoreProvider = Provider<TemplateStore>(
   (ref) => TemplateStore(ref.watch(databaseProvider)),
+);
+
+/// 复习提醒（v3.12，复用 app_settings 键值表，不新增 schema）。
+final reminderSettingsRepositoryProvider = Provider<ReminderSettingsRepository>(
+  (ref) => ReminderSettingsRepository(ref.watch(databaseProvider)),
+);
+
+/// 提醒调度器。整个 App 共用一个实例：通知渠道和已排的闹钟都是全局的，
+/// 各页面各 new 一个会互相覆盖。
+final reminderServiceProvider = Provider<ReminderService>(
+  (ref) => ReminderService(ref.watch(databaseProvider)),
 );
 
 /// 混合复习设置（v3.0.1，复用 app_settings 键值表，不新增 schema）。
