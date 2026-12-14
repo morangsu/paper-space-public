@@ -20,14 +20,15 @@ void main() {
   tearDown(() async => db.close());
 
   group('备份格式版本号', () {
-    test('备份 format 是 5、schema 跟着数据库到 7', () async {
+    test('备份 format 是 5、schema 跟着数据库走', () async {
       final pkg = await ExportService(db).buildPackage();
       // format 5（v3.8）：cards 表多一列 starred（收藏）。旧包缺这列 → 恢复时取 0。
       expect(pkg['format_version'], 5);
-      // v7 = cards.starred。上一版是 6（v3.0.1 的 review_sessions 重建）。
-      expect(pkg['schema_version'], 7);
       expect(backupFormatVersion, 5);
-      expect(backupSchemaVersion, 7);
+      // schema 不写死数字：每加一版都要改测试的话，这条断言很快就会变成
+      // 「改一下让它过」的摆设。真正要守的是**跟着数据库走**（下一条测试）。
+      expect(pkg['schema_version'], db.schemaVersion);
+      expect(backupSchemaVersion, db.schemaVersion);
     });
 
     test('schema 不低于数据库 schema（防再次漂移）', () async {

@@ -15,6 +15,13 @@ void main() {
   late DriftReviewRepository repo;
   final now = DateTime.utc(2026, 12, 14, 3);
 
+  /// 会话开在**昨天**、清理发生在**今天**。
+  ///
+  /// v3.15 起清理只关「不是今天」的会话（今天的要留着供中断恢复），
+  /// 所以测跨天清理必须真的跨天——同一个 `now` 开的会话现在**不会**被清，
+  /// 那是新行为，见最后一条测试。
+  final yesterday = now.subtract(const Duration(days: 1));
+
   setUp(() {
     db = AppDatabase.inMemory();
     repo = DriftReviewRepository(db);
@@ -52,19 +59,27 @@ void main() {
             deckId: deckId,
             ord: i,
             state: 2,
-            due: now.subtract(const Duration(hours: 1)).millisecondsSinceEpoch,
+            // 相对**昨天**算到期：会话在昨天开，卡必须在那时已经 due，
+            // 否则 startSession 取不到卡（它按传入的 now 比 due）。
+            due: yesterday
+                .subtract(const Duration(hours: 1))
+                .millisecondsSinceEpoch,
             stability: const Value(5.0),
             difficulty: const Value(5.0),
           ),
         );
   }
 
-  Future<int> reserved(int deckId) async {
+  /// 某一天某科的预留。
+  ///
+  /// [at] 默认今天；查**昨天**开的会话要用 `at: yesterday` —— 那笔预留
+  /// 记在昨天的计数器行上（会话按它自己的 date_local 记账）。
+  Future<int> reserved(int deckId, {DateTime? at}) async {
     final r = await db
         .customSelect(
           'SELECT reserved_review AS v FROM daily_counters WHERE date_local = ? AND deck_id = ?',
           variables: [
-            Variable.withString(localDateKey(now)),
+            Variable.withString(localDateKey(at ?? now)),
             Variable.withInt(deckId),
           ],
         )
@@ -78,15 +93,15 @@ void main() {
     await mkDue(d1, 0);
     await mkDue(d2, 0);
 
-    // 各开一轮单科会话（不结束），模拟进程被杀。
-    final s1 = await repo.startSession(deckId: d1, now: now);
+    // 各开一轮单科会话（不结束），模拟进程被杀。会话是**昨天**的。
+    final s1 = await repo.startSession(deckId: d1, now: yesterday);
     expect(s1, isNotNull);
-    expect(await reserved(d1), s1!.total);
+    expect(await reserved(d1, at: yesterday), s1!.total);
 
-    // 启动清理
+    // 今天启动清理：昨天的会话要作废，额度归还。
     final closed = await repo.closeAllActiveSessions(now: now);
     expect(closed, 1);
-    expect(await reserved(d1), 0, reason: '预留必须还回去');
+    expect(await reserved(d1, at: yesterday), 0, reason: '预留必须还回去');
 
     // 会话行还在（只是状态变了），便于排查
     final row = await db
@@ -109,40 +124,40 @@ void main() {
     }
 
     final s = await repo.startMixedSession(
-      now: now,
+      now: yesterday,
       settings: const MixSettings(mode: MixQuotaMode.sum),
     );
     expect(s, isNotNull);
     expect(s!.total, 7);
-    expect(await reserved(d1), 3);
-    expect(await reserved(d2), 4);
+    expect(await reserved(d1, at: yesterday), 3);
+    expect(await reserved(d2, at: yesterday), 4);
 
     await repo.closeAllActiveSessions(now: now);
 
-    expect(await reserved(d1), 0);
-    expect(await reserved(d2), 0);
+    expect(await reserved(d1, at: yesterday), 0);
+    expect(await reserved(d2, at: yesterday), 0);
   });
 
   test('启动清理：已结束的会话不受影响，不重复归还', () async {
     final d1 = await mkDeck('甲');
     await mkDue(d1, 0);
 
-    final s = await repo.startSession(deckId: d1, now: now);
-    await repo.finishSession(sessionId: s!.sessionId, now: now);
-    expect(await reserved(d1), 0);
+    final s = await repo.startSession(deckId: d1, now: yesterday);
+    await repo.finishSession(sessionId: s!.sessionId, now: yesterday);
+    expect(await reserved(d1, at: yesterday), 0);
 
     // 再清理一次：不能把 reserved 减成负数
     final closed = await repo.closeAllActiveSessions(now: now);
     expect(closed, 0);
-    expect(await reserved(d1), 0);
+    expect(await reserved(d1, at: yesterday), 0);
   });
 
   test('反复清理不会把预留减成负数（真机踩过 -5）', () async {
     final d1 = await mkDeck('甲');
     await mkDue(d1, 0);
-    final s = await repo.startSession(deckId: d1, now: now);
+    final s = await repo.startSession(deckId: d1, now: yesterday);
     expect(s, isNotNull);
-    expect(await reserved(d1), 1);
+    expect(await reserved(d1, at: yesterday), 1);
 
     // 模拟真机状态：会话行说预留了 5，但计数器只加过 1（历史脏数据/
     // 重复清理都会造成这种不一致）。清理必须把它夹到 0，不能减成 -4。
@@ -152,18 +167,40 @@ void main() {
     );
     await repo.closeAllActiveSessions(now: now);
 
-    expect(await reserved(d1), 0, reason: '夹到 0，绝不能为负');
+    expect(await reserved(d1, at: yesterday), 0, reason: '夹到 0，绝不能为负');
+  });
+
+  test('启动清理**不关今天的会话**（v3.15：要留着供中断恢复）', () async {
+    final d1 = await mkDeck('甲');
+    await mkDue(d1, 0);
+    final s = await repo.startSession(deckId: d1, now: now);
+    expect(s, isNotNull);
+    final before = await reserved(d1);
+    expect(before, 1);
+
+    final closed = await repo.closeAllActiveSessions(now: now);
+
+    expect(closed, 0, reason: '今天的会话不该被关掉');
+    expect(await reserved(d1), before, reason: '额度也留着，用户回来还要用');
+
+    final row = await db
+        .customSelect(
+          'SELECT status FROM review_sessions WHERE id = ?',
+          variables: [Variable.withString(s!.sessionId)],
+        )
+        .getSingle();
+    expect(row.read<int>('status'), 0, reason: '仍是活跃态，才谈得上恢复');
   });
 
   test('启动清理不动复习日志与卡片（只碰会话与预留）', () async {
     final d1 = await mkDeck('甲');
     final c1 = await mkDue(d1, 0);
-    final s = await repo.startSession(deckId: d1, now: now);
+    final s = await repo.startSession(deckId: d1, now: yesterday);
     await repo.submitReview(
       sessionId: s!.sessionId,
       cardId: c1,
       grade: Grade.good,
-      at: now,
+      at: yesterday,
       elapsedMs: 1000,
     );
 

@@ -72,7 +72,10 @@ class SyncMergeService {
     }
     final at = now ?? DateTime.now().toUtc();
     // 合并会改卡片，先把本地进行中的会话归还，避免预留与状态打架（同 §10.1）。
-    await DriftReviewRepository(_db).closeAllActiveSessions(now: at);
+    // 同 restore：同步合并也会覆盖计数器，本地预留必须全部归还。
+    await DriftReviewRepository(
+      _db,
+    ).closeAllActiveSessions(now: at, forceAll: true);
     late SyncMergeReport report;
     await _db.transaction(() async {
       report = await _merge(package, at);

@@ -32,7 +32,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.inMemory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -134,6 +134,14 @@ class AppDatabase extends _$AppDatabase {
       // 旧的备份包也照常恢复（restore 对缺失列取 0）。
       if (from < 7) {
         await m.addColumn(cards, cards.starred);
+      }
+      // v8（v3.15）：复习会话记住本轮的卡片队列，供「同一天内」中断恢复。
+      //
+      // 纯加列，旧会话行的队列为 NULL —— 那些会话本来也恢复不了（队列
+      // 已经丢了），行为与升级前一致。
+      if (from < 8) {
+        await m.addColumn(reviewSessions, reviewSessions.cardIdsJson);
+        await m.addColumn(reviewSessions, reviewSessions.mixQueueJson);
       }
     },
     beforeOpen: (details) async {

@@ -82,6 +82,14 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
 
   bool _autoKick = false;
 
+  /// 中断恢复时的进度偏移（v3.15）。
+  ///
+  /// 恢复出来的队列只含**还没做**的卡，进度条若只用 _index/队列长度
+  /// 会显示 0/N，看起来像"进度被重置"。这两个字段把本轮已完成的量
+  /// 补回分母分子，显示成「本轮 20 张里做到第 2 张」。
+  int _resumedDone = 0;
+  int _resumedTotal = 0;
+
   /// 卡型筛选（契约 §7.2）：null = 不限，跟随队列原顺序。
   NoteModelType? _typeFilter;
 
@@ -130,6 +138,68 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
       // v3.8：结束页点「再学 N 张新卡」时，这里取走一次性加量并清零，
       // 所以它只对紧接着的这一批生效，不会因为返回再进而重复。
       final extraNew = ref.read(extraNewRequestProvider.notifier).take();
+
+      // v3.15：优先**接着上次做**。
+      //
+      // 只要今天还有未完成的会话（切后台、被杀、重启），就恢复它而不是
+      // 另开一批——另开会把上一次的预留和队列一起作废，用户等于白做一半。
+      //
+      // 显式点了「再学 N 张新卡」时不恢复：那是用户明确要开新批的意思。
+      if (extraNew == 0) {
+        final resume = await repo.resumableSession(
+          deckId: deck.id,
+          now: now,
+          scopeIds: ref.read(cardScopeIdsProvider),
+        );
+        if (resume != null) {
+          final cards = <CardItem>[];
+          for (final id in resume.cardIds) {
+            final card = await ref.read(cardRepositoryProvider).findCard(id);
+            if (card != null) cards.add(card);
+          }
+          if (!mounted) return;
+          if (cards.isNotEmpty) {
+            setState(() {
+              _session = SessionStart(
+                sessionId: resume.sessionId,
+                cardIds: resume.cardIds,
+                reservedReview: resume.remaining,
+                reservedNew: 0,
+                expiresAt: now.add(const Duration(minutes: 5)),
+              );
+              _cards = cards;
+              _index = 0;
+              _showAnswer = false;
+              _selectedOption = null;
+              _loading = false;
+              _shownAt = DateTime.now().toUtc();
+              // 进度条要把「本轮已经做掉的」算进分母与分子。
+              //
+              // 光看 _index/_queue.length 会显示 0/18，用户会以为进度被重置了；
+              // 实际是「本轮 20 张里已做 2 张，还剩 18」。所以记下偏移量。
+              _resumedDone = resume.total - resume.remaining;
+              _resumedTotal = resume.total;
+            });
+            _leaseTimer?.cancel();
+            _leaseTimer = Timer.periodic(
+              const Duration(seconds: 30),
+              (_) => repo.renewLease(
+                sessionId: resume.sessionId,
+                now: DateTime.now().toUtc(),
+              ),
+            );
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('接着上次继续，还剩 ${resume.remaining} 张'),
+                ),
+              );
+            }
+            return;
+          }
+        }
+      }
+
       final session = await repo.startSession(
         deckId: deck.id,
         now: now,
@@ -467,8 +537,12 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
                   child: SessionProgress(
-                    done: _index,
-                    total: _queue.isEmpty ? 0 : _queue.length,
+                    done: _index + _resumedDone,
+                    total: _queue.isEmpty
+                        ? 0
+                        : (_queue.length + _resumedDone > _resumedTotal
+                              ? _queue.length + _resumedDone
+                              : _resumedTotal),
                   ),
                 ),
                 Expanded(child: _buildBody(t, deck, reduceMotion)),

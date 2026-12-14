@@ -81,7 +81,11 @@ class RestoreService {
   }) async {
     final at = now ?? DateTime.now().toUtc();
     final manifest = _validate(json);
-    await DriftReviewRepository(_db).closeAllActiveSessions(now: at);
+    // forceAll：恢复会用备份的计数器整表覆盖本地账本，本地预留必须全部
+    // 归还——留着一个"活跃"却对不上账本的会话，之后归还会把额度减成负数。
+    await DriftReviewRepository(
+      _db,
+    ).closeAllActiveSessions(now: at, forceAll: true);
     late RestoreReport report;
     await _db.transaction(() async {
       final result = await _run(json, manifest, at, dryRun: false);

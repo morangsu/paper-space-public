@@ -114,6 +114,26 @@ class ReviewSessions extends Table {
   IntColumn get reservedNew => integer()();
   IntColumn get finishedAt => integer().nullable()();
 
+  /// 这一轮的完整卡片队列（JSON 数组，v3.15 / schema v8）。
+  ///
+  /// 会话原本只存额度预留，**不存「这一批有哪几张」**——队列只活在内存里。
+  /// 进程被杀 / 切后台被回收 / 重启后队列就没了：已评过的卡记在
+  /// review_logs 里，但「还剩哪几张没做」无从得知，用户只能重新开一批。
+  ///
+  /// 恢复只在**同一天内**发生：隔天回来应该直接进新一天的复习。
+  /// 昨天的队列今天可能已经不 due（用户可能在别的设备复习过），
+  /// 硬恢复等于给出一个过期队列；而且昨天的剩余额度对今天没有意义。
+  ///
+  /// NULL = 旧会话，或混合会话（混合的队列另存 mixQueueJson）。
+  TextColumn get cardIdsJson => text().nullable()();
+
+  /// 混合会话的队列 + 每张卡的科目 id。
+  ///
+  /// 混合复习跨科目，恢复时既要卡片顺序，也要每张卡属于哪一科
+  /// （画科目胶囊、按科目结算都靠它），所以单独一列存
+  /// {"cardIds":[],"deckIds":[]}。
+  TextColumn get mixQueueJson => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }

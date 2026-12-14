@@ -42,6 +42,27 @@ class DailyQuota {
   int get newRemaining => newPerDay - newCount - reservedNew;
 }
 
+/// 可恢复的复习会话（v3.15）。
+class SessionResume {
+  const SessionResume({
+    required this.sessionId,
+    required this.cardIds,
+    required this.remaining,
+    required this.total,
+  });
+
+  final String sessionId;
+
+  /// 还没评分的卡（按原顺序）。
+  final List<int> cardIds;
+
+  /// 剩余张数（= cardIds.length，单独给是为了调用处读起来清楚）。
+  final int remaining;
+
+  /// 本轮原本的张数。
+  final int total;
+}
+
 class SubmitOutcome {
   const SubmitOutcome({
     required this.result,
@@ -140,6 +161,24 @@ abstract interface class ReviewRepository {
   /// 读一张卡的当前快照，供 [undoLastReview] 回滚用（v3.14）。
   Future<CardSnapshot> snapshotOf(int cardId);
 
+  /// 取「今天这一科」尚未完成的会话，供中断恢复（v3.15）。
+  ///
+  /// 只认 [DateTime] 落在**同一本地日**、`status = 0`、且队列非空的会话。
+  ///
+  /// 为什么限定同一天：隔天回来应该直接进新一天的复习——昨天的队列今天
+  /// 可能已经不 due（用户可能在别的设备复习过），硬恢复等于给出过期队列；
+  /// 而且昨天的剩余额度对今天没有意义。
+  ///
+  /// 租约超时（5 分钟）**不影响恢复**：用户可能只是切出去接了个电话。
+  /// 真正的边界是「跨天」。
+  ///
+  /// 返回的 cardIds 已经**剔除本轮内已评分的卡**，所以「还剩 N 张」是真实数字。
+  Future<SessionResume?> resumableSession({
+    required int deckId,
+    required DateTime now,
+    List<int>? scopeIds,
+  });
+
   /// 撤销**刚刚**的一次评分（v3.14）。
   ///
   /// 为什么需要：复习时点错档位（该点「简单」点了「重来」）代价很大——
@@ -170,5 +209,17 @@ abstract interface class ReviewRepository {
   Future<void> renewLease({required String sessionId, required DateTime now});
 
   /// §10.1：恢复前置——无论是否超时，归还所有本地 active 会话的预留。
-  Future<int> closeAllActiveSessions({required DateTime now});
+  ///
+  /// [forceAll] = true 时**连今天的也算**。
+  ///
+  /// 为什么恢复/同步要强制全关：这两个场景会用备份里的计数器整表覆盖
+  /// 本地账本，本地任何尚未归还的预留都会被覆盖掉——留着一个「活跃」
+  /// 会话却对应不上账本，之后归还时会把别人的额度减成负数。
+  ///
+  /// 而启动清理（`[forceAll] = false`）只关**不是今天**的：今天的会话
+  /// 要留着供中断恢复（v3.15）。
+  Future<int> closeAllActiveSessions({
+    required DateTime now,
+    bool forceAll = false,
+  });
 }

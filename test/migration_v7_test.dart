@@ -66,6 +66,23 @@ void main() {
         embedding_model_version TEXT NULL
       )
     ''');
+    // v8 的迁移会给 review_sessions 加两列，所以这个 v6 形状的库里必须有它。
+    // 缺了会在 onUpgrade 抛 "no such table: review_sessions"——
+    // 真机升级时那张表一定存在，所以这是**测试夹具不完整**，不是迁移有问题。
+    raw.execute('''
+      CREATE TABLE review_sessions (
+        id TEXT NOT NULL PRIMARY KEY,
+        deck_id INTEGER NULL REFERENCES decks(id),
+        reserved_by_deck TEXT NULL,
+        date_local TEXT NOT NULL,
+        started_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        status INTEGER NOT NULL,
+        reserved_review INTEGER NOT NULL,
+        reserved_new INTEGER NOT NULL,
+        finished_at INTEGER NULL
+      )
+    ''');
     raw.execute(
       'CREATE UNIQUE INDEX idx_cards_note_ord_active ON cards(note_id, ord) '
       'WHERE deleted_at IS NULL',

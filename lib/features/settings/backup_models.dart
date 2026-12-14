@@ -23,7 +23,7 @@ const int backupFormatVersion = 5;
 /// v6（v3.0.1）只改了 `review_sessions`（deck_id 可空 + 按科目预留列），
 /// **这张表不进备份**，所以包的**内容结构**没有变化，format 仍是 3；
 /// 这个数字跟着 DB 走只是为了让「备份不得高于本机」的校验有意义。
-const int backupSchemaVersion = 7;
+const int backupSchemaVersion = 8;
 
 /// 导出时必须剔除的 app_settings 键。
 ///

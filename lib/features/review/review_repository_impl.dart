@@ -141,6 +141,11 @@ class DriftReviewRepository implements ReviewRepository {
               reservedByDeck: Value(
                 scope.length > 1 ? jsonEncode({'scope': scope}) : null,
               ),
+              // v3.15：把本轮队列存进会话行，供「同一天内」中断恢复。
+              // 不存的话队列只活在内存里，进程一被杀就丢了。
+              cardIdsJson: Value(
+                jsonEncode([...plan.dueCardIds, ...plan.newCardIds]),
+              ),
             ),
           );
       await _db.customStatement(
@@ -757,6 +762,66 @@ class DriftReviewRepository implements ReviewRepository {
   }
 
   @override
+  Future<SessionResume?> resumableSession({
+    required int deckId,
+    required DateTime now,
+    List<int>? scopeIds,
+  }) async {
+    final dateLocal = localDateKey(now);
+    // 只找**今天**、这一科、还开着、且存过队列的会话。
+    final rows = await (_db.select(_db.reviewSessions)
+          ..where(
+            (t) =>
+                t.deckId.equals(deckId) &
+                t.dateLocal.equals(dateLocal) &
+                t.status.equals(0),
+          )
+          ..orderBy([(t) => OrderingTerm.desc(t.startedAt)])
+          ..limit(1))
+        .get();
+    if (rows.isEmpty) return null;
+    final session = rows.first;
+    final raw = session.cardIdsJson;
+    if (raw == null || raw.isEmpty) return null;
+
+    final List<int> queue;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return null;
+      queue = [for (final v in decoded) if (v is int) v];
+    } on FormatException {
+      return null;
+    }
+    if (queue.isEmpty) return null;
+
+    // 剔除本轮内**已经评过**的卡。
+    //
+    // 用 reviewed_at >= started_at 圈出「本轮」的日志：同一张卡上一轮也
+    // 复过的话，旧日志不该让它被误判成"已做"。这样「还剩 N 张」是真数字。
+    final doneRows = await _db
+        .customSelect(
+          'SELECT DISTINCT card_id FROM review_logs '
+          'WHERE reviewed_at >= ? AND card_id IS NOT NULL',
+          variables: [Variable.withInt(session.startedAt)],
+          readsFrom: {_db.reviewLogs},
+        )
+        .get();
+    final done = {for (final r in doneRows) r.read<int>('card_id')};
+    final remaining = [for (final id in queue) if (!done.contains(id)) id];
+
+    // 全都做完了就不算「可恢复」——那是该正常结束的会话，
+    // 恢复它只会给用户一个空队列。
+    if (remaining.isEmpty) return null;
+
+    return SessionResume(
+      sessionId: session.id,
+      cardIds: remaining,
+      remaining: remaining.length,
+      total: queue.length,
+    );
+  }
+
+  @override
   Future<CardSnapshot> snapshotOf(int cardId) async {
     final rows = await (_db.select(
       _db.cards,
@@ -946,10 +1011,25 @@ class DriftReviewRepository implements ReviewRepository {
   }
 
   @override
-  Future<int> closeAllActiveSessions({required DateTime now}) async {
-    final rows = await (_db.select(
-      _db.reviewSessions,
-    )..where((t) => t.status.equals(0))).get();
+  Future<int> closeAllActiveSessions({
+    required DateTime now,
+    bool forceAll = false,
+  }) async {
+    // v3.15：**今天的会话不关**，保留下来供中断恢复。
+    //
+    // 原来的实现无条件关掉所有 status=0 的会话。那样确实修掉了
+    // 「预留永远挂着」的老 bug，但也把「本轮还剩哪几张」一起丢了——
+    // 用户切出去接个电话回来，进度就没了。
+    //
+    // 现在只关「不是今天」的：昨天的会话今天本来就该作废（队列可能已过期），
+    // 而且它们的额度必须归还，否则昨天的预留会一直占着今天的名额。
+    final today = localDateKey(now);
+    final rows = await (_db.select(_db.reviewSessions)..where(
+          (t) => forceAll
+              ? t.status.equals(0)
+              : (t.status.equals(0) & t.dateLocal.equals(today).not()),
+        ))
+        .get();
     var closed = 0;
     for (final session in rows) {
       await _db.transaction(() async {
