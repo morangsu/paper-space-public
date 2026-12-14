@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/db/database.dart';
+import 'core/frame_trace.dart';
 import 'core/onboarding_gate.dart';
 import 'core/providers.dart';
 import 'features/ai/embedding_index.dart';
@@ -29,6 +30,10 @@ void _traceBoot(String stage) {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   _traceBoot('binding');
+  // 掉帧测量的读数层：只在 --dart-define=frame_trace=true 时挂，
+  // 平时是编译期常量 false，一行也不执行。落外部文件，不走 logcat
+  // （这台机器的 logcat 会间歇性收不到应用的 flutter 行，见 frame_trace.dart）。
+  unawaited(installFrameTrace());
 
   // 全局错误钩子：脱敏后记入内存环（不落盘），/error 页可查看。
   // 设计文档 §11 要求日志不得含卡片/笔记正文，钩子只记类型与首行摘要。

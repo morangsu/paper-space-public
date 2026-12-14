@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/frame_trace.dart';
 import '../core/providers.dart';
 import '../core/strings.dart';
 import '../core/theme/tokens.dart';
@@ -191,7 +192,11 @@ class AppNavChrome extends StatelessWidget {
 
     return Scaffold(
       extendBody: extendBodyBehindNav,
-      body: child,
+      // 性能测量：把手势滚动活动打点进帧流（只在 frame_trace 构建里生效）。
+      // 打点必须包在**真正承载滚动的那一层**——放在 ShelledPage 上收不到主壳
+      // 里的滚动通知（第一轮就是这么漏的，marks=0）。这里包 Scaffold 的 body，
+      // 主壳五页全都经过它。
+      body: ScrollActivityProbe(child: child),
       bottomNavigationBar: SafeArea(
         top: false,
         child: Padding(

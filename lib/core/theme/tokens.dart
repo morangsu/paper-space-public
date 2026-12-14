@@ -243,6 +243,14 @@ class PaperTheme extends ThemeExtension<PaperTheme> {
     colors: [colors.accentGradientStart, colors.accentGradientEnd],
   );
 
+  /// 卡片投影。`blurRadius` 是高斯核的 sigma，成本随它增长得很快，
+  /// 而这里 alpha 只有 4%–7%——是「用最贵的模糊画最淡的影」。
+  ///
+  /// v3.7 实测（见 docs/V3.7-掉帧优化.md）：
+  /// 真机上滚动时 raster p50 一度是 **16.06ms**，正好顶着一帧预算 16.67ms。
+  /// 但**没有靠调小半径来修**——那会改变视觉。修法是让卡片自带
+  /// `RepaintBoundary`（`PaperCard` 里），滚动时复用光栅结果，
+  /// 半径 30/40 原样保留，raster 落到 **4.2ms**、滚动段 0% 掉帧。
   List<BoxShadow> get shadow1 => const [
     BoxShadow(color: Color(0x0A000000), blurRadius: 30, offset: Offset(0, 8)),
     BoxShadow(color: Color(0x05000000), blurRadius: 2, offset: Offset(0, 1)),
