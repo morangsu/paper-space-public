@@ -26,12 +26,39 @@ String clozeDedupeKey(String text) {
 }
 
 /// 选择题的去重键：题干 + 选项序列（顺序影响正确项，因此按原顺序拼接）。
-String choiceDedupeKey({required String question, required List<String> options}) {
+String choiceDedupeKey({
+  required String question,
+  required List<String> options,
+}) {
   return dedupeKey(front: question, back: options.join('\u0001'));
+}
+
+/// 自定义模板卡的去重键（v3.1）。
+///
+/// 按**模板定义的字段顺序**拼接全部文本值：字段集合相同、内容相同才算重复。
+/// 顺序固定是为了让「同一份内容、字段顺序不同」也算同一张——
+/// 用户看不出区别，存两份没有意义。
+String templateDedupeKey({
+  required List<String> fieldKeys,
+  required Map<String, dynamic> fields,
+}) {
+  final parts = <String>[
+    for (final key in fieldKeys) _normalize((fields[key] as String?) ?? ''),
+  ];
+  return sha256.convert(parts.join('\u0000').codeUnits).toString();
 }
 
 /// 按字段内容选一条去重键（basic / cloze / choice），供恢复与同步共用。
 String noteDedupeKey(Map<String, dynamic> fields) {
+  // 自定义模板卡：按快照里的字段顺序拼。
+  final snapshot = fields['_template'];
+  if (snapshot is Map) {
+    final order = <String>[
+      for (final f in (snapshot['fields'] as List?) ?? const [])
+        if (f is Map && f['key'] is String) f['key'] as String,
+    ];
+    return templateDedupeKey(fieldKeys: order, fields: fields);
+  }
   if (fields.containsKey('text')) {
     return clozeDedupeKey((fields['text'] as String?) ?? '');
   }
@@ -64,7 +91,9 @@ String stripHtml(String input) {
 }
 
 void _dropUnsafeNodes(DocumentFragment fragment) {
-  for (final node in fragment.querySelectorAll('script, style, iframe, object, embed')) {
+  for (final node in fragment.querySelectorAll(
+    'script, style, iframe, object, embed',
+  )) {
     node.remove();
   }
 }

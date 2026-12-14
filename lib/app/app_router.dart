@@ -10,6 +10,7 @@ import '../features/ai/ai_sessions_page.dart';
 import '../features/cards/card_detail_page.dart';
 import '../features/cards/card_history_page.dart';
 import '../features/cards/editor_page.dart';
+import '../features/cards/template_manager_page.dart';
 import '../features/cards/library_page.dart';
 import '../features/decks/deck_detail_page.dart';
 import '../features/decks/deck_settings_page.dart';
@@ -132,6 +133,12 @@ final appRouter = GoRouter(
           cardId: int.tryParse(state.uri.queryParameters['cardId'] ?? ''),
         ),
       ),
+    ),
+    // v3.1：模板管理。入口固定在编辑器的「管理模板」（契约 §2.9）。
+    GoRoute(
+      path: '/templates',
+      builder: (context, state) =>
+          const ShelledPage(child: TemplateManagerPage()),
     ),
     GoRoute(
       path: '/decks',
