@@ -5,6 +5,11 @@
       不开启的话 Android 14+ 上返回仍然是老式的「直接跳转」，没有预览。
       前提是页面别自己拦返回——本应用没有 PopScope/WillPopScope，正好符合。
     -->
+    <!-- v3.4 契约 §2.5：扫描页要拍照；相册选图走 image_picker（Android 13+
+         自动用 READ_MEDIA_IMAGES，无需在这里声明）。 -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+
     <application
         android:label="纸间"
         android:name="${applicationName}"

@@ -169,12 +169,33 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           ? null
           : Padding(
               padding: const EdgeInsets.only(bottom: 84),
-              child: FloatingActionButton.extended(
-                onPressed: () => context.push('/editor'),
-                backgroundColor: t.colors.accent,
-                foregroundColor: t.colors.onAccent,
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text(AppStrings.newCard),
+              // v3.4 契约 §2.5：FAB 分裂成「新建 / 扫描」。
+              //
+              // 不用两个叠起来的 extended FAB（手机上会盖住列表底行），
+              // 而是「扫描」小圆 + 「新建」小圆并排：两者都是一次性动作，
+              // 平级的两个圆比主次按钮更好点，也不会互相挡。
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FloatingActionButton(
+                    heroTag: 'scan',
+                    tooltip: '扫描文字',
+                    mini: true,
+                    onPressed: () => context.push('/scan'),
+                    backgroundColor: t.colors.surface,
+                    foregroundColor: t.colors.accentStrong,
+                    child: const Icon(Icons.document_scanner_outlined, size: 20),
+                  ),
+                  const SizedBox(width: 10),
+                  FloatingActionButton.extended(
+                    heroTag: 'newCard',
+                    onPressed: () => context.push('/editor'),
+                    backgroundColor: t.colors.accent,
+                    foregroundColor: t.colors.onAccent,
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text(AppStrings.newCard),
+                  ),
+                ],
               ),
             ),
       body: Stack(

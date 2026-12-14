@@ -18,6 +18,9 @@ import '../features/decks/decks_page.dart';
 import '../core/onboarding_gate.dart';
 import '../features/error/error_page.dart';
 import '../features/import/import_page.dart';
+import '../features/ocr/ocr_result.dart';
+import '../features/ocr/scan_page.dart';
+import '../features/ocr/scan_result_page.dart';
 import '../features/onboarding/onboarding_page.dart';
 import '../features/overview/overview_page.dart';
 import '../features/review/mix_result_page.dart';
@@ -131,8 +134,35 @@ final appRouter = GoRouter(
       builder: (context, state) => ShelledPage(
         child: EditorPage(
           cardId: int.tryParse(state.uri.queryParameters['cardId'] ?? ''),
+          // v3.4：识别结果页「填入正面/背面」「用选中的建卡」带正文进来。
+          initialFront: state.uri.queryParameters['front'],
+          initialBack: state.uri.queryParameters['back'],
         ),
       ),
+    ),
+    // v3.4 契约 §2.5：扫描取景 + 识别结果。
+    //
+    // 两者都**不进底部导航**：扫描是一次性动作，做完就回卡库/编辑器，
+    // 给了 tab 反而让人以为那是一个常驻页面。
+    GoRoute(
+      path: '/scan',
+      builder: (context, state) => const ShelledPage(child: ScanPage()),
+    ),
+    GoRoute(
+      path: '/scan/result',
+      builder: (context, state) {
+        final extra = state.extra;
+        if (extra is! ({String path, OcrResult result})) {
+          // 直接开链接/热重载丢 extra 时不要白屏：回扫描页重来。
+          return const ShelledPage(child: ScanPage());
+        }
+        return ShelledPage(
+          child: ScanResultPage(
+            imagePath: extra.path,
+            result: extra.result,
+          ),
+        );
+      },
     ),
     // v3.1：模板管理。入口固定在编辑器的「管理模板」（契约 §2.9）。
     GoRoute(

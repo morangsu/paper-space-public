@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 3.3.0+12
+version: 3.4.0+13
 
 environment:
   sdk: ^3.14.3
@@ -64,6 +64,16 @@ dependencies:
   # v3.2 音频只做「导入保留 + 播放」；audioplayers 的
   # onPosition/onDuration/onPlayerComplete 正好对应契约要求的四态。
   audioplayers: ^6.8.1
+  # v3.4 OCR：纯 Rust OCR（MNN int8 模型 3.4MB），不引 OpenCV/ONNX 原生栈。
+  # 该包的 pub 产物**没有带 librusto.so**，二进制已手工放进
+  # android/app/src/main/jniLibs/arm64-v8a/（见 docs/V3.4-选型.md）。
+  rusto_flutter: ^0.4.1
+  # v3.4 契约 §2.5：扫描取景。用 camera（拍静态照片 → 文件 → OCR），
+  # 不做逐帧流式识别——手机平放时也能稳定走到「没发现文字」而不是卡死。
+  camera: ^0.12.2
+  # 权限不引 permission_handler：它 13.x 要求 compileSdk 37，而本工程是 36。
+  # camera 自己会在 initialize() 时申请相机权限，拒绝会抛 CameraAccessDenied，
+  # 按异常分支处理即可（见 scan_page）。
 
 dev_dependencies:
   flutter_test:
@@ -97,6 +107,11 @@ flutter:
     # 23MB 模型只在首次用到时按需加载，不参与启动路径。
     - assets/models/bge-small-zh-int8.onnx
     - assets/models/bge-tokenizer.json
+    # v3.4 OCR：PP-OCRv6 small int8（MNN 格式，纯 Rust 推理，无 OpenCV 依赖）。
+    # det 2.6MB + rec 14MB + dict 75KB；首次识别时解包到临时目录。
+    - assets/models/ocr/small-int8/det.mnn
+    - assets/models/ocr/small-int8/rec.mnn
+    - assets/models/ocr/small-int8/dict.txt
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

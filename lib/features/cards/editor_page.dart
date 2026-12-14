@@ -14,9 +14,16 @@ import 'models.dart';
 import 'templates.dart';
 
 class EditorPage extends ConsumerStatefulWidget {
-  const EditorPage({super.key, this.cardId});
+  const EditorPage({super.key, this.cardId, this.initialFront, this.initialBack});
 
   final int? cardId;
+
+  /// v3.4：从「识别结果」带进来的预填正文（正面 / 背面）。
+  ///
+  /// 只在新建时生效——编辑已有卡片时以库里的内容为准，
+  /// 否则一进编辑器就把用户的旧内容顶掉了。
+  final String? initialFront;
+  final String? initialBack;
 
   @override
   ConsumerState<EditorPage> createState() => _EditorPageState();
@@ -53,6 +60,10 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   @override
   void initState() {
     super.initState();
+    if (!_isEditing) {
+      if (widget.initialFront != null) _front.text = widget.initialFront!;
+      if (widget.initialBack != null) _back.text = widget.initialBack!;
+    }
     _loadTemplates();
     if (_isEditing) _load(widget.cardId!);
   }

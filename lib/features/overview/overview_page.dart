@@ -449,6 +449,8 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
   Widget _quickLinks(BuildContext context, PaperTheme t) {
     final items = <(IconData, String, String)>[
       (Icons.add_circle_outline, AppStrings.newCard, '/editor'),
+      // v3.4 契约 §2.5：总览快捷入口在「新建卡片」旁加「扫描」。
+      (Icons.document_scanner_outlined, '扫描', '/scan'),
       (Icons.file_upload_outlined, AppStrings.importAction, '/import'),
       (Icons.sync_outlined, '同步', '/sync'),
       (Icons.insights_outlined, AppStrings.statsTitle, '/stats'),
@@ -463,7 +465,9 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
               child: InkWell(
                 borderRadius: BorderRadius.circular(t.radii.md),
                 onTap: () {
-                  if (items[i].$3 == '/editor' || items[i].$3 == '/import') {
+                  if (items[i].$3 == '/editor' ||
+                      items[i].$3 == '/import' ||
+                      items[i].$3 == '/scan') {
                     context.push(items[i].$3);
                   } else {
                     context.go(items[i].$3);
