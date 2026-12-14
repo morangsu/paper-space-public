@@ -14,6 +14,8 @@ import '../cards/cloze_view.dart';
 import '../../app/app_shell.dart';
 import '../cards/models.dart';
 import 'fsrs.dart';
+import 'review_chips.dart';
+import 'review_controls.dart';
 import 'review_repository.dart';
 import 'review_stage.dart';
 
@@ -408,9 +410,9 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
       badges: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _MixFaceChip(label: card.modelType.label),
+          ReviewFaceChip(label: card.modelType.label),
           const SizedBox(width: 8),
-          _MixFaceChip(label: card.state.label, soft: true),
+          ReviewFaceChip(label: card.state.label, soft: true),
         ],
       ),
       badgeLabels: [card.modelType.label, card.state.label],
@@ -423,7 +425,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
         _selectedOption = null;
       }),
       chipBuilder: (label, selected, onTap) =>
-          _MixTypeChip(label: label, selected: selected, onTap: onTap),
+          ReviewTypeChip(label: label, selected: selected, onTap: onTap),
     );
   }
 
@@ -475,7 +477,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
       Text(card.choiceQuestion, style: titleStyle),
       const SizedBox(height: 16),
       for (var i = 0; i < card.choiceOptions.length; i++) ...[
-        _MixChoiceOption(
+        ReviewChoiceOption(
           index: i,
           label: card.choiceOptions[i],
           answered: answered,
@@ -518,64 +520,19 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
     return '';
   }
 
-  Widget _buildControls(CardItem card, bool reduceMotion) {
-    final t = PaperTheme.of(context);
-    if (card.modelType == NoteModelType.choice && _selectedOption == null) {
-      return Center(
-        child: Text(
-          '选一个选项后评分',
-          style: TextStyle(fontSize: 12, color: t.colors.hint),
-        ),
-      );
-    }
-    final suggested =
-        card.modelType == NoteModelType.choice && _selectedOption != null
-        ? (_selectedOption == card.choiceAnswer ? Grade.good : Grade.again)
-        : null;
-    final ratings = _ratingBar(suggested);
-    if (reduceMotion) return _showAnswer ? ratings : _showAnswerButton();
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 180),
-      child: _showAnswer ? ratings : _showAnswerButton(),
-    );
-  }
-
-  Widget _showAnswerButton() => SizedBox(
-    key: const ValueKey('mix-show-answer'),
-    width: double.infinity,
-    height: 56,
-    child: FilledButton(
-      onPressed: () => setState(() => _showAnswer = true),
-      style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(56),
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-      ),
-      child: const Text(AppStrings.showAnswer),
-    ),
+  /// 底部操作区交给共享组件（v3.8）。
+  ///
+  /// 这里原来是自己的一份拷贝，v3.8 给「显示答案」加 80% 透明度时漏改了，
+  /// 两页视觉不一致——正是抽出共享组件要解决的问题。
+  Widget _buildControls(CardItem card, bool reduceMotion) => ReviewControls(
+    card: card,
+    selectedOption: _selectedOption,
+    showAnswer: _showAnswer,
+    reduceMotion: reduceMotion,
+    onGrade: _grade,
+    onShowAnswer: () => setState(() => _showAnswer = true),
+    keyPrefix: 'mix-',
   );
-
-  Widget _ratingBar(Grade? suggested) {
-    final t = PaperTheme.of(context);
-    final colors = <Grade, Color>{
-      Grade.again: t.colors.danger,
-      Grade.hard: t.colors.warning,
-      Grade.good: t.colors.accentStrong,
-      Grade.easy: t.colors.success,
-    };
-    return Row(
-      key: const ValueKey('mix-ratings'),
-      children: [
-        for (final grade in Grade.values)
-          GradeButton(
-            label: grade.label,
-            color: colors[grade]!,
-            background: grade == Grade.good ? t.colors.heat[1] : null,
-            highlighted: grade == suggested,
-            onPressed: () => _grade(grade),
-          ),
-      ],
-    );
-  }
 }
 
 /// 顶栏胶囊：「混合复习（n 科目）」+ 剩余张数。
@@ -681,182 +638,7 @@ class _FinishedBanner extends StatelessWidget {
   }
 }
 
-class _MixTypeChip extends StatelessWidget {
-  const _MixTypeChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
 
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = PaperTheme.of(context);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Ink(
-          decoration: BoxDecoration(
-            color: selected ? t.colors.accentSoft : Colors.transparent,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: selected
-                  ? t.colors.accent.withValues(alpha: 0.45)
-                  : t.colors.border,
-            ),
-          ),
-          // 与 CardStageHeader 的量宽常数保持一致（见单科复习页同一处注释）。
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              color: selected ? t.colors.accentStrong : t.colors.text3,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MixFaceChip extends StatelessWidget {
-  const _MixFaceChip({required this.label, this.soft = false});
-
-  final String label;
-  final bool soft;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = PaperTheme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: soft ? t.colors.surface2 : t.colors.accentSoft,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: t.colors.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            soft ? Icons.timelapse : Icons.description_outlined,
-            size: 12,
-            color: t.colors.hint,
-          ),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: t.colors.text2,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MixChoiceOption extends StatelessWidget {
-  const _MixChoiceOption({
-    required this.index,
-    required this.label,
-    required this.answered,
-    required this.selected,
-    required this.correct,
-    required this.wrongSelected,
-    this.onTap,
-  });
-
-  final int index;
-  final String label;
-  final bool answered;
-  final bool selected;
-  final bool correct;
-  final bool wrongSelected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = PaperTheme.of(context);
-    final Color border;
-    final Color background;
-    final Color foreground;
-    IconData? trailing;
-    if (wrongSelected) {
-      border = t.colors.danger;
-      background = t.colors.danger.withValues(alpha: 0.10);
-      foreground = t.colors.danger;
-      trailing = Icons.close;
-    } else if (correct) {
-      border = t.colors.success;
-      background = t.colors.success.withValues(alpha: 0.10);
-      foreground = t.colors.success;
-      trailing = Icons.check;
-    } else if (selected) {
-      border = t.colors.accentStrong;
-      background = t.colors.accentSoft;
-      foreground = t.colors.accentStrong;
-    } else {
-      border = t.colors.border;
-      background = t.colors.surface2;
-      foreground = t.colors.text2;
-    }
-    final emphasized = selected || correct || wrongSelected;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(t.radii.md),
-        onTap: onTap,
-        child: Ink(
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: BorderRadius.circular(t.radii.md),
-            border: Border.all(color: border, width: emphasized ? 2 : 1),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                Text(
-                  String.fromCharCode(65 + index),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: foreground,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 14,
-                      height: 1.5,
-                      color: foreground,
-                    ),
-                  ),
-                ),
-                if (trailing != null) ...[
-                  const SizedBox(width: 8),
-                  Icon(trailing, size: 16, color: foreground),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 class _MixRibbon extends StatelessWidget {
   const _MixRibbon({required this.color});

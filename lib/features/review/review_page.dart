@@ -18,6 +18,8 @@ import '../decks/models.dart';
 import 'fsrs.dart';
 import '../../app/app_shell.dart';
 import 'mix_entry.dart';
+import 'review_chips.dart';
+import 'review_controls.dart';
 import 'review_repository.dart';
 import 'review_stage.dart';
 
@@ -512,9 +514,9 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
       badges: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _FaceChip(label: card.modelType.label),
+          ReviewFaceChip(label: card.modelType.label),
           const SizedBox(width: 8),
-          _FaceChip(label: card.state.label, soft: true),
+          ReviewFaceChip(label: card.state.label, soft: true),
         ],
       ),
       badgeLabels: [card.modelType.label, card.state.label],
@@ -527,7 +529,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         _selectedOption = null;
       }),
       chipBuilder: (label, selected, onTap) =>
-          _TypeChip(label: label, selected: selected, onTap: onTap),
+          ReviewTypeChip(label: label, selected: selected, onTap: onTap),
     );
   }
 
@@ -585,7 +587,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
       Text(card.choiceQuestion, style: titleStyle),
       const SizedBox(height: 16),
       for (var i = 0; i < card.choiceOptions.length; i++) ...[
-        _ChoiceOption(
+        ReviewChoiceOption(
           index: i,
           label: card.choiceOptions[i],
           answered: answered,
@@ -629,77 +631,16 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     return '';
   }
 
-  Widget _buildControls(CardItem card, bool reduceMotion) {
-    final t = PaperTheme.of(context);
-    if (card.modelType == NoteModelType.choice && _selectedOption == null) {
-      return Center(
-        child: Text(
-          '选一个选项后评分',
-          style: TextStyle(fontSize: 12, color: t.colors.hint),
-        ),
-      );
-    }
-    final suggested =
-        card.modelType == NoteModelType.choice && _selectedOption != null
-        ? (_selectedOption == card.choiceAnswer ? Grade.good : Grade.again)
-        : null;
-    final ratings = _ratingBar(suggested);
-    if (reduceMotion) return _showAnswer ? ratings : _showAnswerButton();
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 180),
-      child: _showAnswer ? ratings : _showAnswerButton(),
-    );
-  }
-
-  /// 「显示答案」按钮（契约 §3.2：占满底部整宽）。
-  ///
-  /// v3.8 用户口径：「显示答案」按钮降低透明度（现行 80% 不透明），
-  /// 点击后仍然隐藏、换成四档评分占同一块位置。
-  ///
-  /// 注意这里只调透明度，不是换成次要按钮样式：
-  /// 视觉上仍是一整块橙色底板，只是淡下来，所以四档评分叠上去时
-  /// 底下那层淡橙还在，位置感不丢。
-  Widget _showAnswerButton() => Opacity(
-    key: const ValueKey('show-answer'),
-    opacity: 0.8,
-    child: SizedBox(
-      width: double.infinity,
-      height: 56,
-      child: FilledButton(
-        onPressed: () => setState(() => _showAnswer = true),
-        style: FilledButton.styleFrom(
-          minimumSize: const Size.fromHeight(56),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-        ),
-        child: const Text(AppStrings.showAnswer),
-      ),
-    ),
+  /// 底部操作区交给共享组件（v3.8）：单科与混合复习共用同一份，
+  /// 改一次两页同时生效。
+  Widget _buildControls(CardItem card, bool reduceMotion) => ReviewControls(
+    card: card,
+    selectedOption: _selectedOption,
+    showAnswer: _showAnswer,
+    reduceMotion: reduceMotion,
+    onGrade: _grade,
+    onShowAnswer: () => setState(() => _showAnswer = true),
   );
-
-  /// 四档评分：只显示档位词，不带预计间隔（契约 §7.9）；
-  /// 统一浅底 + 同色系深字，良好用 heat[1] 浅桃底。
-  Widget _ratingBar(Grade? suggested) {
-    final t = PaperTheme.of(context);
-    final colors = <Grade, Color>{
-      Grade.again: t.colors.danger,
-      Grade.hard: t.colors.warning,
-      Grade.good: t.colors.accentStrong,
-      Grade.easy: t.colors.success,
-    };
-    return Row(
-      key: const ValueKey('ratings'),
-      children: [
-        for (final grade in Grade.values)
-          GradeButton(
-            label: grade.label,
-            color: colors[grade]!,
-            background: grade == Grade.good ? t.colors.heat[1] : null,
-            highlighted: grade == suggested,
-            onPressed: () => _grade(grade),
-          ),
-      ],
-    );
-  }
 
   Future<void> _switchSubject(Deck? current) async {
     final tree = ref.read(deckTreeProvider);
@@ -718,183 +659,5 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   }
 }
 
-class _ChoiceOption extends StatelessWidget {
-  const _ChoiceOption({
-    required this.index,
-    required this.label,
-    required this.answered,
-    required this.selected,
-    required this.correct,
-    required this.wrongSelected,
-    this.onTap,
-  });
-
-  final int index;
-  final String label;
-  final bool answered;
-  final bool selected;
-  final bool correct;
-  final bool wrongSelected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = PaperTheme.of(context);
-    final Color border;
-    final Color background;
-    final Color foreground;
-    IconData? trailing;
-    if (wrongSelected) {
-      border = t.colors.danger;
-      background = t.colors.danger.withValues(alpha: 0.10);
-      foreground = t.colors.danger;
-      trailing = Icons.close;
-    } else if (correct) {
-      border = t.colors.success;
-      background = t.colors.success.withValues(alpha: 0.10);
-      foreground = t.colors.success;
-      trailing = Icons.check;
-    } else if (selected) {
-      border = t.colors.accentStrong;
-      background = t.colors.accentSoft;
-      foreground = t.colors.accentStrong;
-    } else {
-      border = t.colors.border;
-      background = t.colors.surface2;
-      foreground = t.colors.text2;
-    }
-    final emphasized = selected || correct || wrongSelected;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(t.radii.md),
-        onTap: onTap,
-        child: Ink(
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: BorderRadius.circular(t.radii.md),
-            border: Border.all(color: border, width: emphasized ? 2 : 1),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                Text(
-                  String.fromCharCode(65 + index),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: foreground,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 14,
-                      height: 1.5,
-                      color: foreground,
-                    ),
-                  ),
-                ),
-                if (trailing != null) ...[
-                  const SizedBox(width: 8),
-                  Icon(trailing, size: 16, color: foreground),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 卡型切换条上的小胶囊（全部 / 正反面 / 填空 / 选择）。
-class _TypeChip extends StatelessWidget {
-  const _TypeChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = PaperTheme.of(context);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Ink(
-          decoration: BoxDecoration(
-            color: selected ? t.colors.accentSoft : Colors.transparent,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: selected
-                  ? t.colors.accent.withValues(alpha: 0.45)
-                  : t.colors.border,
-            ),
-          ),
-          // 与 CardStageHeader 的量宽常数保持一致（v3.8 真机调过：
-          // 5 个胶囊必须在第二行放下，否则顶栏会折成三行）。
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              color: selected ? t.colors.accentStrong : t.colors.text3,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _FaceChip extends StatelessWidget {
-  const _FaceChip({required this.label, this.soft = false});
-
-  final String label;
-  final bool soft;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = PaperTheme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: soft ? t.colors.surface2 : t.colors.accentSoft,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: t.colors.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            soft ? Icons.timelapse : Icons.description_outlined,
-            size: 12,
-            color: t.colors.hint,
-          ),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: t.colors.text2,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 
