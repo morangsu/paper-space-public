@@ -2,17 +2,23 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../core/db/database.dart';
+import 'ann_index.dart';
+import 'ann_index_store.dart';
 import 'bge_embedder.dart';
 import 'embedding_index.dart';
 
-/// 向量召回（ADR-001 决策 B）：给定问题，返回最相近的卡片 id。
+/// 向量召回（ADR-001 决策 B；v3.5 加了 ANN 索引）。
 ///
 /// 只在"有索引"时工作；任何一步失败都返回空列表，由调用方回退到关键词召回。
 /// 召回挂掉不该让用户问不了话——这是刻意的降级设计。
 class VectorRecall {
-  VectorRecall(this._db);
+  VectorRecall(this._db, {AnnIndexStore? index})
+    : _index = index ?? AnnIndexStore(_db);
 
   final AppDatabase _db;
+
+  /// v3.5：索引缓存。没到阈值时它返回 null，这里照旧暴力扫。
+  final AnnIndexStore _index;
 
   /// 相似度下限：低于它宁可不召回。
   ///
@@ -38,6 +44,7 @@ class VectorRecall {
     final text = query.trim();
     if (text.isEmpty || deckId <= 0) return const [];
 
+    final sw = Stopwatch()..start();
     final rows = await _db
         .customSelect(
           'SELECT id, embedding FROM cards '
@@ -47,6 +54,7 @@ class VectorRecall {
             Variable.withInt(deckId),
             Variable.withString(EmbeddingIndexer.modelVersion),
           ],
+          readsFrom: {_db.cards},
         )
         .get();
     if (rows.isEmpty) return const [];
@@ -62,20 +70,45 @@ class VectorRecall {
       return const [];
     }
 
+    final floorScore = minScore ?? VectorRecall.minScore;
+
+    // v3.5：先看有没有索引；没有就暴力扫，并记下耗时——
+    // 连读慢到超过阈值，下一次就会触发建索引（契约 §2.17 第二个条件）。
+    final index = await _index.ensure(deckId: deckId, cardCount: rows.length);
     final scored = <ScoredCard>[];
-    for (final row in rows) {
-      final v = EmbeddingIndexer.fromBytes(row.read<Uint8List?>('embedding'));
-      if (v == null) continue; // 维度不符（旧模型残留），跳过即可
-      final s = cosine(qv, v);
-      if (s < (minScore ?? VectorRecall.minScore)) continue;
-      scored.add(ScoredCard(row.read<int>('id'), s));
+    if (index != null) {
+      // 索引只给候选与分数，阈值/相对门槛仍然在这里判定——
+      // 门槛语义只该有一处，拆开就一定会不一致。
+      final hits = index.topK(qv, rows.length);
+      for (final (cardId, score) in hits) {
+        if (score < floorScore) continue;
+        scored.add(ScoredCard(cardId, score));
+      }
+    } else {
+      for (final row in rows) {
+        final v = EmbeddingIndexer.fromBytes(row.read<Uint8List?>('embedding'));
+        if (v == null) continue; // 维度不符（旧模型残留），跳过即可
+        final s = cosine(qv, v);
+        if (s < floorScore) continue;
+        scored.add(ScoredCard(row.read<int>('id'), s));
+      }
+      scored.sort((a, b) => b.score.compareTo(a.score));
+      _index.noteBruteLatency(deckId, sw.elapsedMilliseconds);
     }
-    scored.sort((a, b) => b.score.compareTo(a.score));
     if (scored.isEmpty) return const [];
     // 相对门槛：只留与第一名差距在 relativeMargin 内的。
     final floor = scored.first.score - relativeMargin;
     final kept = scored.where((s) => s.score >= floor).toList();
     return kept.length > k ? kept.sublist(0, k) : kept;
+  }
+
+  /// 重建某科索引（设置页「重建向量索引」）。
+  Future<AnnIndex?> rebuildIndex(int deckId) => _index.rebuild(deckId: deckId);
+
+  /// 判断某科当前是暴力扫还是走索引（诊断展示用）。
+  String modeFor(int deckId) {
+    final cached = _index.cached(deckId);
+    return cached == null ? 'brute' : (cached.hasIvf ? 'ivf' : 'brute');
   }
 }
 

@@ -12,6 +12,7 @@ import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import '../ai/ann_index.dart';
 import 'backup_bundle.dart';
 import 'backup_models.dart';
 import 'mix_quota_block.dart';
@@ -406,6 +407,40 @@ class _DataPageState extends ConsumerState<DataPage> {
   bool _busy = false;
   String? _lastExport;
 
+  /// v3.5：重建向量索引的进行中状态与上一次结果。
+  bool _indexBusy = false;
+  String? _indexNote;
+
+  /// v3.5：「重建向量索引」（契约 §2.17 的诊断入口）。
+  ///
+  /// 平时不用点：卡片增删改后召回会自动重建。它存在的意义是
+  /// 「怀疑索引和库不一致」时有个确定性的复位手段。
+  Future<void> _rebuildIndex() async {
+    final deck = ref.read(currentDeckProvider);
+    if (deck == null) return;
+    setState(() => _indexBusy = true);
+    try {
+      final index = await ref.read(vectorRecallProvider).rebuildIndex(deck.id);
+      if (!mounted) return;
+      setState(() {
+        _indexBusy = false;
+        _indexNote = index == null
+            ? '「${deck.name}」还没有可索引的卡片'
+            : '已重建「${deck.name}」：${index.length} 张卡'
+                  '${index.skipped > 0 ? '（跳过 ${index.skipped} 张没有可嵌入文本的）' : ''}'
+                  ' · ${index.hasIvf ? '${index.clusterCount} 簇' : '暴力扫描'}'
+                  ' · ${index.buildMs}ms';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _indexBusy = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('重建索引失败：$e')));
+    }
+  }
+
+
   Future<void> _export() async {
     setState(() => _busy = true);
     try {
@@ -617,6 +652,42 @@ class _DataPageState extends ConsumerState<DataPage> {
           ),
         ),
         const SizedBox(height: 16),
+        PaperCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                '向量索引',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '本地检索默认逐条比对；卡量超过 ${AnnConfig.cardThreshold} 张、'
+                '或一次召回超过 ${AnnConfig.latencyThresholdMs}ms 时自动建倒排索引。'
+                '重建不会改变任何卡片内容，只是重算索引。',
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.6,
+                  color: t.colors.hint,
+                ),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _indexBusy ? null : _rebuildIndex,
+                icon: const Icon(Icons.speed, size: 18),
+                label: Text(_indexBusy ? '重建中…' : '重建向量索引'),
+              ),
+              if (_indexNote != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    _indexNote!,
+                    style: TextStyle(fontSize: 10, color: t.colors.hint),
+                  ),
+                ),
+            ],
+          ),
+        ),
         PaperCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

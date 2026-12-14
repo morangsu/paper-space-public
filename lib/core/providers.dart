@@ -117,11 +117,21 @@ final aiCloudConfigStoreProvider = Provider<AiCloudConfigStore>(
   (ref) => AiCloudConfigStore(ref.watch(databaseProvider)),
 );
 
+/// 向量召回（ADR-001 B + v3.5 ANN 索引）。
+///
+/// 单独暴露一个 provider 是为了让设置页能调「重建向量索引」——
+/// 它必须和提问时用的是**同一个**索引缓存，否则重建完提问还是走旧索引。
+final vectorRecallProvider = Provider<VectorRecall>(
+  (ref) => VectorRecall(ref.watch(databaseProvider)),
+);
+
 /// 本地检索召回（ADR-001 B）：语义向量优先，关键词兜底，全程不发网络。
 final aiRecallServiceProvider = Provider<AiRecallService>(
   (ref) => AiRecallService(
     ref.watch(cardRepositoryProvider),
-    vectors: VectorRecall(ref.watch(databaseProvider)),
+    // 复用同一个 VectorRecall：它持有 AnnIndexStore 的缓存，
+    // 各自 new 一个就等于每次提问都从空索引开始。
+    vectors: ref.watch(vectorRecallProvider),
   ),
 );
 
