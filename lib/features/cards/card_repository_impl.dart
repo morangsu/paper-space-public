@@ -524,6 +524,23 @@ class DriftCardRepository implements CardRepository {
     );
   }
 
+  /// v3.8 契约 §2.16：收藏 / 取消收藏。
+  ///
+  /// 只写 starred 一列。**刻意不动 due**：收藏不是「让它别到期」，
+  /// 改 due 就等于偷偷改了调度。也不动 notes.updated_at —— 那是内容时间戳，
+  /// 动了会让同步把这条笔记判成「本机更新过」而互相覆盖。
+  @override
+  Future<bool> toggleStar(int cardId) async {
+    final rows = await (_db.select(
+      _db.cards,
+    )..where((t) => t.id.equals(cardId))).get();
+    if (rows.isEmpty) return false;
+    final next = rows.first.starred == 1 ? 0 : 1;
+    await (_db.update(_db.cards)..where((t) => t.id.equals(cardId)))
+        .write(CardsCompanion(starred: Value(next)));
+    return next == 1;
+  }
+
   String _noteDedupeKey(String modelType, Map<String, dynamic> fields) {
     if (fields.containsKey('text')) {
       return clozeDedupeKey((fields['text'] as String?) ?? '');
@@ -625,6 +642,7 @@ class DriftCardRepository implements CardRepository {
           : DateTime.fromMillisecondsSinceEpoch(buriedUntil, isUtc: true),
       leech: row.read<int>('leech') == 1,
       suspended: row.read<int>('suspended') == 1,
+      starred: row.read<int>('starred') == 1,
       tags: tags,
       state: CardState.fromValue(row.read<int>('state')),
       stepIdx: row.read<int>('step_idx'),

@@ -561,3 +561,101 @@ EdgeInsets contentPadding(
       : horizontal;
   return EdgeInsets.fromLTRB(side, top, side, bottom);
 }
+
+/// 卡片右上角的收藏飘带（v3.8 契约 §2.16）。
+///
+/// 之前它只是个 [ClipPath] 装饰。现在它是**按钮**：点一下收藏，再点取消。
+/// 未收藏 = 浅填充 + 描边（保持原视觉），已收藏 = 实心。
+/// 绘制仍是 22×44，点击区补到 48 宽，不挡正文。
+class BookmarkRibbon extends StatelessWidget {
+  const BookmarkRibbon({
+    super.key,
+    required this.starred,
+    required this.color,
+    this.onTap,
+  });
+
+  /// 已收藏？决定空心还是实心。
+  final bool starred;
+
+  /// 主色（取主题 accent）。
+  final Color color;
+
+  /// 为 null 时是不可点的纯装饰（混合复习页等只需展示的地方）。
+  final VoidCallback? onTap;
+
+  static const double _w = 22;
+  static const double _h = 44;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = starred ? color : color.withValues(alpha: 0.22);
+    final painter = CustomPaint(
+      size: const Size(_w, _h),
+      painter: _RibbonPainter(fill: fill, stroke: color, starred: starred),
+    );
+    if (onTap == null) {
+      return SizedBox(width: _w, height: _h, child: painter);
+    }
+    return Semantics(
+      button: true,
+      label: starred ? '取消收藏' : '收藏这张卡',
+      child: Tooltip(
+        message: starred ? '取消收藏' : '收藏',
+        child: InkResponse(
+          onTap: onTap,
+          radius: 26,
+          containedInkWell: false,
+          child: SizedBox(
+            width: 48,
+            height: _h,
+            child: Align(
+              alignment: Alignment.topRight,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 26),
+                child: painter,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RibbonPainter extends CustomPainter {
+  const _RibbonPainter({
+    required this.fill,
+    required this.stroke,
+    required this.starred,
+  });
+
+  final Color fill;
+  final Color stroke;
+  final bool starred;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width, size.height)
+      ..lineTo(size.width / 2, size.height - 8)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = fill);
+    if (!starred) {
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1
+          ..color = stroke.withValues(alpha: 0.55),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RibbonPainter old) =>
+      old.fill != fill || old.starred != starred;
+}
+

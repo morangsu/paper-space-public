@@ -124,6 +124,7 @@ class CardItem {
     this.buriedUntil,
     this.leech = false,
     this.suspended = false,
+    this.starred = false,
   });
 
   final int id;
@@ -192,6 +193,11 @@ class CardItem {
 
   /// 被挂起（leech 动作，或手动挂起）。
   final bool suspended;
+
+  /// 已收藏（v3.8 契约 §2.16）。
+  ///
+  /// 纯标记，不参与调度：收藏的卡照常到期、照常出队。
+  final bool starred;
 
   bool get isBuried {
     final until = buriedUntil;
@@ -341,6 +347,12 @@ abstract interface class CardRepository {
 
   /// 取消挂起并清除 leech 标记。
   Future<void> clearLeech(int cardId);
+
+  /// 收藏 / 取消收藏（v3.8 契约 §2.16）。
+  ///
+  /// 纯标记，**不碰 due / state / 计数**：收藏不是「保留它别到期」，
+  /// 只是给它一个能找到回来的入口。返回写入后的状态。
+  Future<bool> toggleStar(int cardId);
 
   Future<CardStats> stats({
     required int deckId,

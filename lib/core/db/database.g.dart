@@ -1179,6 +1179,18 @@ class $CardsTable extends Cards with TableInfo<$CardsTable, CardRow> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _starredMeta = const VerificationMeta(
+    'starred',
+  );
+  @override
+  late final GeneratedColumn<int> starred = GeneratedColumn<int>(
+    'starred',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _deletedAtMeta = const VerificationMeta(
     'deletedAt',
   );
@@ -1230,6 +1242,7 @@ class $CardsTable extends Cards with TableInfo<$CardsTable, CardRow> {
     suspended,
     buriedUntil,
     leech,
+    starred,
     deletedAt,
     embedding,
     embeddingModelVersion,
@@ -1355,6 +1368,12 @@ class $CardsTable extends Cards with TableInfo<$CardsTable, CardRow> {
         leech.isAcceptableOrUnknown(data['leech']!, _leechMeta),
       );
     }
+    if (data.containsKey('starred')) {
+      context.handle(
+        _starredMeta,
+        starred.isAcceptableOrUnknown(data['starred']!, _starredMeta),
+      );
+    }
     if (data.containsKey('deleted_at')) {
       context.handle(
         _deletedAtMeta,
@@ -1449,6 +1468,10 @@ class $CardsTable extends Cards with TableInfo<$CardsTable, CardRow> {
         DriftSqlType.int,
         data['${effectivePrefix}leech'],
       )!,
+      starred: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}starred'],
+      )!,
       deletedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}deleted_at'],
@@ -1487,6 +1510,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
   final int suspended;
   final int? buriedUntil;
   final int leech;
+  final int starred;
   final int? deletedAt;
   final Uint8List? embedding;
   final String? embeddingModelVersion;
@@ -1507,6 +1531,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
     required this.suspended,
     this.buriedUntil,
     required this.leech,
+    required this.starred,
     this.deletedAt,
     this.embedding,
     this.embeddingModelVersion,
@@ -1536,6 +1561,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
       map['buried_until'] = Variable<int>(buriedUntil);
     }
     map['leech'] = Variable<int>(leech);
+    map['starred'] = Variable<int>(starred);
     if (!nullToAbsent || deletedAt != null) {
       map['deleted_at'] = Variable<int>(deletedAt);
     }
@@ -1572,6 +1598,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
           ? const Value.absent()
           : Value(buriedUntil),
       leech: Value(leech),
+      starred: Value(starred),
       deletedAt: deletedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(deletedAt),
@@ -1606,6 +1633,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
       suspended: serializer.fromJson<int>(json['suspended']),
       buriedUntil: serializer.fromJson<int?>(json['buriedUntil']),
       leech: serializer.fromJson<int>(json['leech']),
+      starred: serializer.fromJson<int>(json['starred']),
       deletedAt: serializer.fromJson<int?>(json['deletedAt']),
       embedding: serializer.fromJson<Uint8List?>(json['embedding']),
       embeddingModelVersion: serializer.fromJson<String?>(
@@ -1633,6 +1661,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
       'suspended': serializer.toJson<int>(suspended),
       'buriedUntil': serializer.toJson<int?>(buriedUntil),
       'leech': serializer.toJson<int>(leech),
+      'starred': serializer.toJson<int>(starred),
       'deletedAt': serializer.toJson<int?>(deletedAt),
       'embedding': serializer.toJson<Uint8List?>(embedding),
       'embeddingModelVersion': serializer.toJson<String?>(
@@ -1658,6 +1687,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
     int? suspended,
     Value<int?> buriedUntil = const Value.absent(),
     int? leech,
+    int? starred,
     Value<int?> deletedAt = const Value.absent(),
     Value<Uint8List?> embedding = const Value.absent(),
     Value<String?> embeddingModelVersion = const Value.absent(),
@@ -1678,6 +1708,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
     suspended: suspended ?? this.suspended,
     buriedUntil: buriedUntil.present ? buriedUntil.value : this.buriedUntil,
     leech: leech ?? this.leech,
+    starred: starred ?? this.starred,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
     embedding: embedding.present ? embedding.value : this.embedding,
     embeddingModelVersion: embeddingModelVersion.present
@@ -1710,6 +1741,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
           ? data.buriedUntil.value
           : this.buriedUntil,
       leech: data.leech.present ? data.leech.value : this.leech,
+      starred: data.starred.present ? data.starred.value : this.starred,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
       embedding: data.embedding.present ? data.embedding.value : this.embedding,
       embeddingModelVersion: data.embeddingModelVersion.present
@@ -1737,6 +1769,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
           ..write('suspended: $suspended, ')
           ..write('buriedUntil: $buriedUntil, ')
           ..write('leech: $leech, ')
+          ..write('starred: $starred, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('embedding: $embedding, ')
           ..write('embeddingModelVersion: $embeddingModelVersion')
@@ -1762,6 +1795,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
     suspended,
     buriedUntil,
     leech,
+    starred,
     deletedAt,
     $driftBlobEquality.hash(embedding),
     embeddingModelVersion,
@@ -1786,6 +1820,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
           other.suspended == this.suspended &&
           other.buriedUntil == this.buriedUntil &&
           other.leech == this.leech &&
+          other.starred == this.starred &&
           other.deletedAt == this.deletedAt &&
           $driftBlobEquality.equals(other.embedding, this.embedding) &&
           other.embeddingModelVersion == this.embeddingModelVersion);
@@ -1808,6 +1843,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
   final Value<int> suspended;
   final Value<int?> buriedUntil;
   final Value<int> leech;
+  final Value<int> starred;
   final Value<int?> deletedAt;
   final Value<Uint8List?> embedding;
   final Value<String?> embeddingModelVersion;
@@ -1828,6 +1864,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
     this.suspended = const Value.absent(),
     this.buriedUntil = const Value.absent(),
     this.leech = const Value.absent(),
+    this.starred = const Value.absent(),
     this.deletedAt = const Value.absent(),
     this.embedding = const Value.absent(),
     this.embeddingModelVersion = const Value.absent(),
@@ -1849,6 +1886,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
     this.suspended = const Value.absent(),
     this.buriedUntil = const Value.absent(),
     this.leech = const Value.absent(),
+    this.starred = const Value.absent(),
     this.deletedAt = const Value.absent(),
     this.embedding = const Value.absent(),
     this.embeddingModelVersion = const Value.absent(),
@@ -1874,6 +1912,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
     Expression<int>? suspended,
     Expression<int>? buriedUntil,
     Expression<int>? leech,
+    Expression<int>? starred,
     Expression<int>? deletedAt,
     Expression<Uint8List>? embedding,
     Expression<String>? embeddingModelVersion,
@@ -1895,6 +1934,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
       if (suspended != null) 'suspended': suspended,
       if (buriedUntil != null) 'buried_until': buriedUntil,
       if (leech != null) 'leech': leech,
+      if (starred != null) 'starred': starred,
       if (deletedAt != null) 'deleted_at': deletedAt,
       if (embedding != null) 'embedding': embedding,
       if (embeddingModelVersion != null)
@@ -1919,6 +1959,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
     Value<int>? suspended,
     Value<int?>? buriedUntil,
     Value<int>? leech,
+    Value<int>? starred,
     Value<int?>? deletedAt,
     Value<Uint8List?>? embedding,
     Value<String?>? embeddingModelVersion,
@@ -1940,6 +1981,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
       suspended: suspended ?? this.suspended,
       buriedUntil: buriedUntil ?? this.buriedUntil,
       leech: leech ?? this.leech,
+      starred: starred ?? this.starred,
       deletedAt: deletedAt ?? this.deletedAt,
       embedding: embedding ?? this.embedding,
       embeddingModelVersion:
@@ -1998,6 +2040,9 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
     if (leech.present) {
       map['leech'] = Variable<int>(leech.value);
     }
+    if (starred.present) {
+      map['starred'] = Variable<int>(starred.value);
+    }
     if (deletedAt.present) {
       map['deleted_at'] = Variable<int>(deletedAt.value);
     }
@@ -2031,6 +2076,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
           ..write('suspended: $suspended, ')
           ..write('buriedUntil: $buriedUntil, ')
           ..write('leech: $leech, ')
+          ..write('starred: $starred, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('embedding: $embedding, ')
           ..write('embeddingModelVersion: $embeddingModelVersion')
@@ -7412,6 +7458,7 @@ typedef $$CardsTableCreateCompanionBuilder = CardsCompanion Function({
   Value<int> suspended,
   Value<int?> buriedUntil,
   Value<int> leech,
+  Value<int> starred,
   Value<int?> deletedAt,
   Value<Uint8List?> embedding,
   Value<String?> embeddingModelVersion,
@@ -7433,6 +7480,7 @@ typedef $$CardsTableUpdateCompanionBuilder = CardsCompanion Function({
   Value<int> suspended,
   Value<int?> buriedUntil,
   Value<int> leech,
+  Value<int> starred,
   Value<int?> deletedAt,
   Value<Uint8List?> embedding,
   Value<String?> embeddingModelVersion,
@@ -7552,6 +7600,11 @@ class $$CardsTableFilterComposer extends Composer<_$AppDatabase, $CardsTable> {
 
   ColumnFilters<int> get leech => $composableBuilder(
     column: $table.leech,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get starred => $composableBuilder(
+    column: $table.starred,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7696,6 +7749,11 @@ class $$CardsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get starred => $composableBuilder(
+    column: $table.starred,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get deletedAt => $composableBuilder(
     column: $table.deletedAt,
     builder: (column) => ColumnOrderings(column),
@@ -7817,6 +7875,9 @@ class $$CardsTableAnnotationComposer
   GeneratedColumn<int> get leech =>
       $composableBuilder(column: $table.leech, builder: (column) => column);
 
+  GeneratedColumn<int> get starred =>
+      $composableBuilder(column: $table.starred, builder: (column) => column);
+
   GeneratedColumn<int> get deletedAt =>
       $composableBuilder(column: $table.deletedAt, builder: (column) => column);
 
@@ -7919,6 +7980,7 @@ class $$CardsTableTableManager
                 Value<int> suspended = const Value.absent(),
                 Value<int?> buriedUntil = const Value.absent(),
                 Value<int> leech = const Value.absent(),
+                Value<int> starred = const Value.absent(),
                 Value<int?> deletedAt = const Value.absent(),
                 Value<Uint8List?> embedding = const Value.absent(),
                 Value<String?> embeddingModelVersion = const Value.absent(),
@@ -7939,6 +8001,7 @@ class $$CardsTableTableManager
                 suspended: suspended,
                 buriedUntil: buriedUntil,
                 leech: leech,
+                starred: starred,
                 deletedAt: deletedAt,
                 embedding: embedding,
                 embeddingModelVersion: embeddingModelVersion,
@@ -7961,6 +8024,7 @@ class $$CardsTableTableManager
                 Value<int> suspended = const Value.absent(),
                 Value<int?> buriedUntil = const Value.absent(),
                 Value<int> leech = const Value.absent(),
+                Value<int> starred = const Value.absent(),
                 Value<int?> deletedAt = const Value.absent(),
                 Value<Uint8List?> embedding = const Value.absent(),
                 Value<String?> embeddingModelVersion = const Value.absent(),
@@ -7981,6 +8045,7 @@ class $$CardsTableTableManager
                 suspended: suspended,
                 buriedUntil: buriedUntil,
                 leech: leech,
+                starred: starred,
                 deletedAt: deletedAt,
                 embedding: embedding,
                 embeddingModelVersion: embeddingModelVersion,

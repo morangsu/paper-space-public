@@ -20,16 +20,14 @@ void main() {
   tearDown(() async => db.close());
 
   group('备份格式版本号', () {
-    test('备份 format 是 4、schema 跟着数据库到 6', () async {
+    test('备份 format 是 5、schema 跟着数据库到 7', () async {
       final pkg = await ExportService(db).buildPackage();
-      // format 4（v3.1.1）：本地导出改成 zip（data.json + media/），
-      // JSON 内部结构没变。buildPackage 本身不变，变的是落盘封装。
-      expect(pkg['format_version'], 4);
-      // v6 只动了 review_sessions（不进备份）；
-      // schema 数字只是给「备份不得高于本机」用的。
-      expect(pkg['schema_version'], 6);
-      expect(backupFormatVersion, 4);
-      expect(backupSchemaVersion, 6);
+      // format 5（v3.8）：cards 表多一列 starred（收藏）。旧包缺这列 → 恢复时取 0。
+      expect(pkg['format_version'], 5);
+      // v7 = cards.starred。上一版是 6（v3.0.1 的 review_sessions 重建）。
+      expect(pkg['schema_version'], 7);
+      expect(backupFormatVersion, 5);
+      expect(backupSchemaVersion, 7);
     });
 
     test('schema 不低于数据库 schema（防再次漂移）', () async {

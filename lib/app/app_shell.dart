@@ -58,8 +58,11 @@ const List<NavDest> kNavDestinations = [
   (
     id: 'review',
     label: AppStrings.navReview,
-    icon: Icons.style_outlined,
-    active: Icons.style,
+    // v3.8（用户口径）：复习是「读书」，图标换成一本翻开的书。
+    // 卡库已占用 library_books（一摞书），auto_stories（摊开的书页）
+    // 与它在 24dp 下区分度足够，且和侧栏 logo 同源。
+    icon: Icons.auto_stories_outlined,
+    active: Icons.auto_stories,
   ),
   (
     id: 'library',

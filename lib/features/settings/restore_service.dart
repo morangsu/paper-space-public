@@ -387,6 +387,8 @@ class RestoreService {
               suspended: Value(_int(row, 'suspended') ?? 0),
               buriedUntil: Value(_int(row, 'buried_until')),
               leech: Value(_int(row, 'leech') ?? 0),
+              // v3.8 format 5：旧包没有这一列，取 0（未收藏）。
+              starred: Value(_int(row, 'starred') ?? 0),
               deletedAt: const Value(null),
             ),
           );

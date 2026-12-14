@@ -179,6 +179,29 @@ final dataRevisionProvider = NotifierProvider<DataRevision, int>(
   DataRevision.new,
 );
 
+/// 「再学 N 张新卡」的一次性请求（v3.8）。
+///
+/// 为什么用 provider 而不是路由参数：这个额度只对**紧接着开的那一批**生效，
+/// 用完就该消失。挂在路由上，用户返回再进就会重复生效；
+/// 存在这里由 ReviewPage 的 _start() 取走并清零，语义正好是「一次性」。
+class ExtraNewRequest extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void request(int count) => state = count;
+
+  /// 取走并清零。没申请过就是 0，不影响普通开批。
+  int take() {
+    final value = state;
+    if (value != 0) state = 0;
+    return value;
+  }
+}
+
+final extraNewRequestProvider = NotifierProvider<ExtraNewRequest, int>(
+  ExtraNewRequest.new,
+);
+
 /// 恢复期间的维护态：UI 禁止开始复习（§10.1 第 1 条）。
 class RestoreGate extends Notifier<bool> {
   @override

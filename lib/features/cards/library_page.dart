@@ -58,6 +58,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   bool _selectionMode = false;
   final Set<int> _selectedCardIds = {};
 
+  /// 只看收藏（v3.8 契约 §2.16）。顶栏「卡库」右边的星星按钮切它。
+  bool _starredOnly = false;
+
   @override
   void initState() {
     super.initState();
@@ -98,7 +101,13 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       now: DateTime.now().toUtc(),
     );
     final tags = await repo.availableTags(deck.id, deckIds: scope);
-    return (cards: cards, stats: stats, tags: tags);
+    // v3.8：只看收藏。筛选放在内存里做——
+    // starredCardIds 是一次索引查询，listCards 已经把这一屏的卡都取回来了，
+    // 再回库按 id 取一遍纯属多此一举。
+    final visible = _starredOnly
+        ? [for (final c in cards) if (c.starred) c]
+        : cards;
+    return (cards: visible, stats: stats, tags: tags);
   }
 
   void _toggleTag(String tag) {
@@ -227,6 +236,11 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   )
                 else
                   _LibraryHeader(
+                    starredOnly: _starredOnly,
+                    onToggleStarredOnly: () {
+                      setState(() => _starredOnly = !_starredOnly);
+                      _reload();
+                    },
                     // 契约 §2.14：顶栏显示当前路径（父显示「（全部）」+ 子科目数）。
                     deckName: deck == null
                         ? '未选择科目'
@@ -577,12 +591,20 @@ class _LibraryHeader extends StatelessWidget {
     required this.mode,
     required this.onToggleMode,
     required this.actions,
+    required this.starredOnly,
+    required this.onToggleStarredOnly,
   });
 
   final String deckName;
   final _ViewMode mode;
   final VoidCallback onToggleMode;
   final List<Widget> actions;
+
+  /// 当前是否「只看收藏」。
+  final bool starredOnly;
+
+  /// 切换「只看收藏」。
+  final VoidCallback onToggleStarredOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -592,27 +614,29 @@ class _LibraryHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // v3.8 用户口径：「卡库」文字右边、整行右对齐放一颗星星，
+          // 点它只看收藏的卡片，再点回全部。
+          // 星星跟标题同一行（不在图标条里），因为它筛的是「内容」不是「工具」。
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      AppStrings.libraryTitle,
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      deckName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, color: t.colors.hint),
-                    ),
-                  ],
-                ),
+              Text(
+                AppStrings.libraryTitle,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const Spacer(),
+              _StarFilterButton(
+                active: starredOnly,
+                onTap: onToggleStarredOnly,
               ),
             ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            deckName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, color: t.colors.hint),
           ),
           const SizedBox(height: 6),
           Wrap(
@@ -649,6 +673,60 @@ class _IconAction extends StatelessWidget {
       tooltip: action.label,
       onPressed: () => onTap(action),
       icon: Icon(action.icon),
+    );
+  }
+}
+
+/// 「只看收藏」的星星按钮（v3.8 契约 §2.16）。
+///
+/// 与图标条里的那排工具区分开：它是**筛选状态**，所以选中时实心 + 浅底，
+/// 未选中时只有一个描边星星。点击区 40×40，比纯 24dp 图标好点。
+class _StarFilterButton extends StatelessWidget {
+  const _StarFilterButton({required this.active, required this.onTap});
+
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    return Semantics(
+      button: true,
+      toggled: active,
+      label: active ? '显示全部卡片' : '只看收藏的卡片',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: Ink(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            decoration: BoxDecoration(
+              color: active ? t.colors.accentSoft : Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  active ? Icons.star : Icons.star_border,
+                  size: 20,
+                  color: active ? t.colors.accentStrong : t.colors.text3,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  active ? '收藏中' : '只看收藏',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: active ? t.colors.accentStrong : t.colors.hint,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

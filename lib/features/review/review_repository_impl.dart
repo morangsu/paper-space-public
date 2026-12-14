@@ -26,6 +26,7 @@ class DriftReviewRepository implements ReviewRepository {
     required int deckId,
     required DateTime now,
     List<int>? scopeIds,
+    int extraNew = 0,
   }) {
     // 取卡范围：v3.3 起父科目的复习队列**合并子科目**（契约 §2.13 决策 A）。
     // 没传 scopeIds 就是老语义（只有这一科），旧调用与旧测试不受影响。
@@ -88,9 +89,11 @@ class DriftReviewRepository implements ReviewRepository {
           )
           .get();
 
+      // v3.8「再学 N 张新卡」：只把**新卡额度**临时加上去。
+      // reviewRemaining 保持原样 —— 每日复习总闸不放宽（见接口注释）。
       final plan = planQueue(
         reviewRemaining: remaining,
-        newRemaining: quota.newRemaining,
+        newRemaining: quota.newRemaining + (extraNew > 0 ? extraNew : 0),
         sessionCap: cfg.sessionCap,
         dueCards: [
           for (final row in dueRows)

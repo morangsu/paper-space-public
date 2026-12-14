@@ -32,7 +32,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.inMemory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -127,6 +127,13 @@ class AppDatabase extends _$AppDatabase {
           'ON review_sessions(status, expires_at)',
         );
         await customStatement('PRAGMA foreign_keys = ON');
+      }
+      // v7（v3.8）：cards.starred —— 收藏标记。
+      //
+      // 纯加列，不对既有行做任何计算：旧库打开后每张卡都是 0（未收藏），
+      // 旧的备份包也照常恢复（restore 对缺失列取 0）。
+      if (from < 7) {
+        await m.addColumn(cards, cards.starred);
       }
     },
     beforeOpen: (details) async {

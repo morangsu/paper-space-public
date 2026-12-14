@@ -48,6 +48,11 @@ class Cards extends Table {
   // V1.1（附录 G）：埋藏到本地次日 0 点；leech 为永久标记（1 = 已触发阈值）。
   IntColumn get buriedUntil => integer().nullable()();
   IntColumn get leech => integer().withDefault(const Constant(0))();
+  // v3.8（schema v7）：收藏标记。
+  //
+  // 纯标记，不参与调度：收藏的卡照常到期、照常出队，只是飘带变实心、
+  // 卡库可以按它筛。用 0/1 而不是 BoolColumn，与 leech/suspended 一致。
+  IntColumn get starred => integer().withDefault(const Constant(0))();
   IntColumn get deletedAt => integer().nullable()();
   BlobColumn get embedding => blob().nullable()();
   TextColumn get embeddingModelVersion => text().nullable()();

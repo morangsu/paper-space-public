@@ -11,9 +11,11 @@ import '../../core/theme/tokens.dart';
 import '../cards/cloze.dart';
 import '../cards/card_fields_view.dart';
 import '../cards/cloze_view.dart';
+import '../../app/app_shell.dart';
 import '../cards/models.dart';
 import 'fsrs.dart';
 import 'review_repository.dart';
+import 'review_stage.dart';
 
 /// /review/mix —— 多学科混合复习（v3.0.1 契约 §2.5 / §2.7）。
 ///
@@ -372,137 +374,59 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
     final maxWidth = MediaQuery.sizeOf(context).width;
     final cardMaxWidth = maxWidth >= 900 ? 800.0 : 600.0;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+    // v3.8：与单科复习页同一套 ReviewStage —— 答题区固定、按钮/四档同位、
+    // 「第几张」挂在卡片外面。混合页额外把科目胶囊放进 trailingBadge。
+    // 与单科复习页同样的底部让位（见那里注释）：不能让「第 N / M 张」
+    // 落在悬浮导航栏下面。
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        8,
+        20,
+        8 + navContentBottomInset(context),
+      ),
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: cardMaxWidth),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              PaperCard(
-                padding: EdgeInsets.zero,
-                radius: t.radii.xl,
-                elevated: true,
-                child: Stack(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 24, 56, 24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          LayoutBuilder(
-                            builder: (context, constraints) {
-                              final compact = constraints.maxWidth < 420;
-                              final chips = Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  for (final type in [
-                                    null,
-                                    ...NoteModelType.values,
-                                  ])
-                                    _MixTypeChip(
-                                      label: type?.label ?? '全部',
-                                      selected: _typeFilter == type,
-                                      onTap: () => setState(() {
-                                        _typeFilter = type;
-                                        _index = 0;
-                                        _showAnswer = false;
-                                        _selectedOption = null;
-                                      }),
-                                    ),
-                                ],
-                              );
-                              final badges = Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _MixFaceChip(label: card.modelType.label),
-                                  const SizedBox(width: 8),
-                                  _MixFaceChip(
-                                    label: card.state.label,
-                                    soft: true,
-                                  ),
-                                ],
-                              );
-                              if (compact) {
-                                return Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: badges,
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Padding(
-                                      padding: const EdgeInsets.only(right: 64),
-                                      child: Align(
-                                        alignment: Alignment.centerRight,
-                                        child: chips,
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              }
-                              return Row(
-                                children: [
-                                  badges,
-                                  const Spacer(),
-                                  Flexible(child: chips),
-                                  const SizedBox(width: 64),
-                                ],
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 16),
-                          ..._cardContent(card, t),
-                          const SizedBox(height: 6),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: Text(
-                              '第 ${_index + 1} / ${queue.length} 张',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: t.colors.hint,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    // 契约 §2.5：卡片右上角（书签丝带左侧）显示科目名小胶囊。
-                    if (deckName != null)
-                      Positioned(
-                        top: 16,
-                        right: 56,
-                        child: _DeckTag(name: deckName),
-                      ),
-                    Positioned(
-                      top: 0,
-                      right: 20,
-                      child: _MixRibbon(color: t.colors.accent),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 56),
-                child: _buildControls(card, reduceMotion),
-              ),
-              const SizedBox(height: 12),
-              if (_showAnswer)
-                Center(
-                  child: Text(
-                    AppStrings.gradeHint,
-                    style: TextStyle(fontSize: 12, color: t.colors.hint),
-                  ),
-                ),
-            ],
+          child: ReviewStage(
+            index: _index + 1,
+            total: queue.length,
+            trailingBadge: deckName == null ? null : _DeckTag(name: deckName),
+            ribbon: _MixRibbon(color: t.colors.accent),
+            header: _stageHeader(card, t),
+            content: _cardContent(card, t),
+            controls: _buildControls(card, reduceMotion),
+            footerHint: _showAnswer ? AppStrings.gradeHint : null,
           ),
         ),
       ),
+    );
+  }
+
+  /// 卡片顶栏：卡型 / 状态徽标 + 卡型筛选条（与单科复习页同一条规则：
+  /// 优先同一行，实测放不下才把筛选条整排落到第二行）。
+  Widget _stageHeader(CardItem card, PaperTheme t) {
+    final labels = <NoteModelType?>[null, ...NoteModelType.values];
+    return CardStageHeader(
+      badges: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _MixFaceChip(label: card.modelType.label),
+          const SizedBox(width: 8),
+          _MixFaceChip(label: card.state.label, soft: true),
+        ],
+      ),
+      badgeLabels: [card.modelType.label, card.state.label],
+      chipLabels: [for (final type in labels) type?.label ?? '全部'],
+      isSelected: (i) => _typeFilter == labels[i],
+      onChipTap: (i) => setState(() {
+        _typeFilter = labels[i];
+        _index = 0;
+        _showAnswer = false;
+        _selectedOption = null;
+      }),
+      chipBuilder: (label, selected, onTap) =>
+          _MixTypeChip(label: label, selected: selected, onTap: onTap),
     );
   }
 
@@ -789,11 +713,12 @@ class _MixTypeChip extends StatelessWidget {
                   : t.colors.border,
             ),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          // 与 CardStageHeader 的量宽常数保持一致（见单科复习页同一处注释）。
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 10,
               fontWeight: FontWeight.w600,
               color: selected ? t.colors.accentStrong : t.colors.text3,
             ),

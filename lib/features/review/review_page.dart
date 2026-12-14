@@ -16,8 +16,10 @@ import '../cards/models.dart';
 import '../decks/deck_picker.dart';
 import '../decks/models.dart';
 import 'fsrs.dart';
+import '../../app/app_shell.dart';
 import 'mix_entry.dart';
 import 'review_repository.dart';
+import 'review_stage.dart';
 
 class ReviewPage extends ConsumerStatefulWidget {
   const ReviewPage({super.key});
@@ -84,10 +86,14 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
       final repo = ref.read(reviewRepositoryProvider);
       await repo.expireStaleSessions(now: now);
       // v3.3 契约 §2.13 决策 A：选父科目时子科目的卡一起进来。
+      // v3.8：结束页点「再学 N 张新卡」时，这里取走一次性加量并清零，
+      // 所以它只对紧接着的这一批生效，不会因为返回再进而重复。
+      final extraNew = ref.read(extraNewRequestProvider.notifier).take();
       final session = await repo.startSession(
         deckId: deck.id,
         now: now,
         scopeIds: ref.read(cardScopeIdsProvider),
+        extraNew: extraNew,
       );
       final cards = <CardItem>[];
       if (session != null) {
@@ -408,134 +414,118 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     final maxWidth = MediaQuery.sizeOf(context).width;
     final cardMaxWidth = maxWidth >= 900 ? 800.0 : 600.0;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+    // v3.8：整块换成 ReviewStage —— 答题区固定高度、按钮与四档同位、
+    // 「第几张」移到卡片外面。外面的 Padding 只负责契约 §3.2 的正文留白。
+    // 底部必须让出悬浮导航栏 + 系统手势条的高度（v3.8 真机发现的 bug：
+    // 原来写死 16，结果「第 N / M 张」正好被半透明底栏压在下面，看不清）。
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        8,
+        20,
+        8 + navContentBottomInset(context),
+      ),
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: cardMaxWidth),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              PaperCard(
-                padding: EdgeInsets.zero,
-                radius: t.radii.xl,
-                elevated: true,
-                child: Stack(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 24, 56, 24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // 契约 §7.2：卡型切换条并入卡片顶栏、右对齐，
-                          // 右侧留 ≥64 避让书签丝带；<640 换行到第二行、整行右对齐。
-                          LayoutBuilder(
-                            builder: (context, constraints) {
-                              final compact = constraints.maxWidth < 420;
-                              final chips = Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  for (final type in [
-                                    null,
-                                    ...NoteModelType.values,
-                                  ])
-                                    _TypeChip(
-                                      label: type?.label ?? '全部',
-                                      selected: _typeFilter == type,
-                                      onTap: () => setState(() {
-                                        _typeFilter = type;
-                                        _index = 0;
-                                        _showAnswer = false;
-                                        _selectedOption = null;
-                                      }),
-                                    ),
-                                ],
-                              );
-                              final badges = Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _FaceChip(label: card.modelType.label),
-                                  const SizedBox(width: 8),
-                                  _FaceChip(
-                                    label: card.state.label,
-                                    soft: true,
-                                  ),
-                                ],
-                              );
-                              if (compact) {
-                                return Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: badges,
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Padding(
-                                      padding: const EdgeInsets.only(right: 64),
-                                      child: Align(
-                                        alignment: Alignment.centerRight,
-                                        child: chips,
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              }
-                              return Row(
-                                children: [
-                                  badges,
-                                  const Spacer(),
-                                  Flexible(child: chips),
-                                  // 书签丝带位（§7.2 右侧 ≥64）。
-                                  const SizedBox(width: 64),
-                                ],
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 16),
-                          ..._cardContent(card, t),
-                          const SizedBox(height: 6),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: Text(
-                              '第 ${_index + 1} / ${queue.length} 张',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: t.colors.hint,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Positioned(
-                      top: 0,
-                      right: 20,
-                      child: _Ribbon(color: t.colors.accent),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              // 原来固定 56 高，系统字号 1.3 倍时四档按钮会溢出（真机巡检抓到 5–17px）。
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 56),
-                child: _buildControls(card, reduceMotion),
-              ),
-              const SizedBox(height: 12),
-              if (_showAnswer)
-                Center(
-                  child: Text(
-                    AppStrings.gradeHint,
-                    style: TextStyle(fontSize: 12, color: t.colors.hint),
-                  ),
-                ),
-            ],
+          child: ReviewStage(
+            index: _index + 1,
+            total: queue.length,
+            ribbon: BookmarkRibbon(
+              starred: card.starred,
+              color: t.colors.accent,
+              onTap: () => _toggleStar(card),
+            ),
+            header: _stageHeader(card, t),
+            content: _cardContent(card, t),
+            controls: _buildControls(card, reduceMotion),
+            footerHint: _showAnswer ? AppStrings.gradeHint : null,
           ),
         ),
       ),
+    );
+  }
+
+  /// 收藏 / 取消收藏（v3.8 契约 §2.16）。
+  ///
+  /// 只写 cards.starred：不碰 due、不碰 state、不重排队列。
+  /// 收藏的意义是「以后还能找回这张」，不是「让它别到期」。
+  Future<void> _toggleStar(CardItem card) async {
+    final starred = await ref
+        .read(cardRepositoryProvider)
+        .toggleStar(card.id);
+    if (!mounted) return;
+    // 队列里存的是不可变值对象：换掉当前这张，飘带立刻跟着变实/变空。
+    setState(() {
+      _cards = [
+        for (final c in _cards)
+          if (c.id == card.id) _copyCardWithStar(c, starred) else c,
+      ];
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(milliseconds: 900),
+        content: Text(starred ? '已收藏' : '已取消收藏'),
+      ),
+    );
+  }
+
+  /// 只改 starred 一位，其余原样（CardItem 没有 copyWith）。
+  CardItem _copyCardWithStar(CardItem c, bool starred) => CardItem(
+    id: c.id,
+    noteId: c.noteId,
+    deckId: c.deckId,
+    ord: c.ord,
+    modelType: c.modelType,
+    front: c.front,
+    back: c.back,
+    tags: c.tags,
+    state: c.state,
+    stepIdx: c.stepIdx,
+    stability: c.stability,
+    difficulty: c.difficulty,
+    due: c.due,
+    lastReview: c.lastReview,
+    reps: c.reps,
+    lapses: c.lapses,
+    clozeText: c.clozeText,
+    choiceQuestion: c.choiceQuestion,
+    choiceOptions: c.choiceOptions,
+    choiceAnswer: c.choiceAnswer,
+    templateSnapshot: c.templateSnapshot,
+    templateValues: c.templateValues,
+    buriedUntil: c.buriedUntil,
+    leech: c.leech,
+    suspended: c.suspended,
+    starred: starred,
+  );
+
+  /// 卡片顶栏：卡型 / 状态徽标 + 卡型筛选条。
+  ///
+  /// 排布交给 CardStageHeader 按**实测文字宽**判定（v3.8）：
+  /// 优先同一行，放不下才把筛选条整排落到第二行——不再用 420 那个魔法阈值。
+  Widget _stageHeader(CardItem card, PaperTheme t) {
+    final labels = <NoteModelType?>[null, ...NoteModelType.values];
+    return CardStageHeader(
+      badges: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _FaceChip(label: card.modelType.label),
+          const SizedBox(width: 8),
+          _FaceChip(label: card.state.label, soft: true),
+        ],
+      ),
+      badgeLabels: [card.modelType.label, card.state.label],
+      chipLabels: [for (final type in labels) type?.label ?? '全部'],
+      isSelected: (i) => _typeFilter == labels[i],
+      onChipTap: (i) => setState(() {
+        _typeFilter = labels[i];
+        _index = 0;
+        _showAnswer = false;
+        _selectedOption = null;
+      }),
+      chipBuilder: (label, selected, onTap) =>
+          _TypeChip(label: label, selected: selected, onTap: onTap),
     );
   }
 
@@ -659,18 +649,28 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     );
   }
 
-  /// 契约 §3.2：显示答案按钮占满底部（100% × 56）。
-  Widget _showAnswerButton() => SizedBox(
+  /// 「显示答案」按钮（契约 §3.2：占满底部整宽）。
+  ///
+  /// v3.8 用户口径：「显示答案」按钮**从当前状态降低 50% 透明度**，
+  /// 点击后仍然隐藏、换成四档评分占同一块位置。
+  ///
+  /// 注意这里只调透明度，不是换成次要按钮样式：
+  /// 视觉上仍是一整块橙色底板，只是淡下来，所以四档评分叠上去时
+  /// 底下那层淡橙还在，位置感不丢。
+  Widget _showAnswerButton() => Opacity(
     key: const ValueKey('show-answer'),
-    width: double.infinity,
-    height: 56,
-    child: FilledButton(
-      onPressed: () => setState(() => _showAnswer = true),
-      style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(56),
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+    opacity: 0.5,
+    child: SizedBox(
+      width: double.infinity,
+      height: 56,
+      child: FilledButton(
+        onPressed: () => setState(() => _showAnswer = true),
+        style: FilledButton.styleFrom(
+          minimumSize: const Size.fromHeight(56),
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+        child: const Text(AppStrings.showAnswer),
       ),
-      child: const Text(AppStrings.showAnswer),
     ),
   );
 
@@ -839,11 +839,13 @@ class _TypeChip extends StatelessWidget {
                   : t.colors.border,
             ),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          // 与 CardStageHeader 的量宽常数保持一致（v3.8 真机调过：
+          // 5 个胶囊必须在第二行放下，否则顶栏会折成三行）。
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 10,
               fontWeight: FontWeight.w600,
               color: selected ? t.colors.accentStrong : t.colors.text3,
             ),
@@ -893,36 +895,4 @@ class _FaceChip extends StatelessWidget {
   }
 }
 
-class _Ribbon extends StatelessWidget {
-  const _Ribbon({required this.color});
 
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipPath(
-      clipper: _RibbonClipper(),
-      child: Container(
-        width: 22,
-        height: 44,
-        color: color.withValues(alpha: 0.85),
-      ),
-    );
-  }
-}
-
-class _RibbonClipper extends CustomClipper<Path> {
-  @override
-  Path getClip(Size size) {
-    final path = Path()
-      ..lineTo(size.width, 0)
-      ..lineTo(size.width, size.height)
-      ..lineTo(size.width / 2, size.height - 8)
-      ..lineTo(0, size.height)
-      ..close();
-    return path;
-  }
-
-  @override
-  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
-}

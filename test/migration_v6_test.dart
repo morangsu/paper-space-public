@@ -38,6 +38,32 @@ void main() {
         finished_at INTEGER NULL
       )
     ''');
+    // v3.8 起本机会一路迁到 v7，v7 会对 cards 加 starred 列。
+    // 这条测试只关心 review_sessions，但库必须有一个 cards 表，
+    // 否则 addColumn 找不到表直接抛。列按 v5 形状给（无 starred）。
+    raw.execute('''
+      CREATE TABLE cards (
+        id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+        note_id INTEGER NOT NULL,
+        deck_id INTEGER NOT NULL REFERENCES decks(id),
+        ord INTEGER NOT NULL,
+        state INTEGER NOT NULL,
+        step_idx INTEGER NOT NULL DEFAULT 0,
+        stability REAL NOT NULL DEFAULT 0,
+        difficulty REAL NOT NULL DEFAULT 0,
+        fsrs_version TEXT NULL,
+        due INTEGER NOT NULL,
+        last_review INTEGER NULL,
+        reps INTEGER NOT NULL DEFAULT 0,
+        lapses INTEGER NOT NULL DEFAULT 0,
+        suspended INTEGER NOT NULL DEFAULT 0,
+        buried_until INTEGER NULL,
+        leech INTEGER NOT NULL DEFAULT 0,
+        deleted_at INTEGER NULL,
+        embedding BLOB NULL,
+        embedding_model_version TEXT NULL
+      )
+    ''');
     raw.execute(
       "INSERT INTO decks (id, name, created_at) VALUES (7, '日语 N2', 1000)",
     );

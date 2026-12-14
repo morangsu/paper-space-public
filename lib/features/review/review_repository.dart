@@ -92,10 +92,16 @@ abstract interface class ReviewRepository {
   /// 契约 §2.13 决策 A 第 1 条「复习队列合并子科目」）。省略时只取 [deckId] 一科。
   /// 额度按 [deckId] 自己的配置算，已用/预留按整个 scope 汇总——
   /// 「今日进度按当前选中节点（含所有子节点）」。
+  /// v3.8：[extraNew] 是「再学 N 张新卡」的临时加量。
+  ///
+  /// 只放宽**每日新卡上限**（newPerDay），**不放宽每日复习总闸**
+  /// （reviewPerDay）——总闸是防止一天刷爆的那道闸，不能由一次点击绕开。
+  /// 因此 reviewRemaining <= 0 时本方法仍返回 null。
   Future<SessionStart?> startSession({
     required int deckId,
     required DateTime now,
     List<int>? scopeIds,
+    int extraNew = 0,
   });
 
   /// v3.0.1：混合复习取卡。deck_id 为 NULL 的会话即混合会话。

@@ -309,6 +309,7 @@ class SyncMergeService {
             suspended: Value(_int(row, 'suspended') ?? 0),
             buriedUntil: Value(_int(row, 'buried_until')),
             leech: Value(_int(row, 'leech') ?? 0),
+            starred: Value(_int(row, 'starred') ?? 0),
           ),
         );
         if (oldCardId != null) cardMap[oldCardId] = newId;
@@ -334,7 +335,7 @@ class SyncMergeService {
         '''
         UPDATE cards SET state = ?, due = ?, step_idx = ?, stability = ?, difficulty = ?,
           fsrs_version = ?, last_review = ?, reps = ?, lapses = ?, suspended = ?,
-          buried_until = ?, leech = ?
+          buried_until = ?, leech = ?, starred = ?
         WHERE id = ?
         ''',
         [
@@ -350,6 +351,7 @@ class SyncMergeService {
           _int(row, 'suspended') ?? local.suspended,
           _int(row, 'buried_until') ?? local.buriedUntil,
           _int(row, 'leech') ?? local.leech,
+          _int(row, 'starred') ?? local.starred,
           local.id,
         ],
       );
