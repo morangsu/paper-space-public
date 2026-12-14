@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../cards/models.dart';
+import '../decks/deck_tree.dart';
 import '../decks/models.dart';
 import 'fsrs.dart';
 import 'mix_review.dart';
@@ -24,14 +25,28 @@ class DriftReviewRepository implements ReviewRepository {
   Future<SessionStart?> startSession({
     required int deckId,
     required DateTime now,
+    List<int>? scopeIds,
   }) {
+    // 取卡范围：v3.3 起父科目的复习队列**合并子科目**（契约 §2.13 决策 A）。
+    // 没传 scopeIds 就是老语义（只有这一科），旧调用与旧测试不受影响。
+    final scope = _normalizeScope(deckId, scopeIds);
+    final deckFilter =
+        ' AND deck_id IN ${deckScopePlaceholders(scope)}';
+    final deckVars = <Variable<Object>>[
+      for (final id in scope) Variable.withInt(id),
+    ];
     return _db.transaction(() async {
       final dateLocal = localDateKey(now);
-      await _db.customStatement(
-        'INSERT OR IGNORE INTO daily_counters (date_local, deck_id) VALUES (?, ?)',
-        [dateLocal, deckId],
-      );
-      final quota = await _quota(deckId, dateLocal);
+      // 每个参与取卡的科目都要有今日计数器行：评分时按**卡片所属科目**查它
+      // 做总闸校验（reviewCount >= reviewPerDay），行不存在会 .first 抛
+      // 「Bad state: No element」。预留仍只记在会话的 deck_id 那一行上。
+      for (final id in scope) {
+        await _db.customStatement(
+          'INSERT OR IGNORE INTO daily_counters (date_local, deck_id) VALUES (?, ?)',
+          [dateLocal, id],
+        );
+      }
+      final quota = await _quota(deckId, dateLocal, scope: scope);
       final cfg = await _config(deckId);
       final remaining = quota.reviewRemaining;
       if (remaining <= 0) return null;
@@ -42,13 +57,13 @@ class DriftReviewRepository implements ReviewRepository {
           .customSelect(
             '''
         SELECT id, due FROM cards
-         WHERE deck_id = ? AND deleted_at IS NULL AND suspended = 0
+         WHERE deleted_at IS NULL AND suspended = 0$deckFilter
            AND (buried_until IS NULL OR buried_until <= ?)
            AND state IN (1, 2, 3) AND due <= ?
          ORDER BY due ASC LIMIT ?
         ''',
             variables: [
-              Variable.withInt(deckId),
+              ...deckVars,
               Variable.withInt(nowMs),
               Variable.withInt(nowMs),
               Variable.withInt(cap),
@@ -60,12 +75,12 @@ class DriftReviewRepository implements ReviewRepository {
           .customSelect(
             '''
         SELECT id, due FROM cards
-         WHERE deck_id = ? AND deleted_at IS NULL AND suspended = 0
+         WHERE deleted_at IS NULL AND suspended = 0$deckFilter
            AND (buried_until IS NULL OR buried_until <= ?) AND state = 0
          ORDER BY due ASC LIMIT ?
         ''',
             variables: [
-              Variable.withInt(deckId),
+              ...deckVars,
               Variable.withInt(nowMs),
               Variable.withInt(cap),
             ],
@@ -114,6 +129,14 @@ class DriftReviewRepository implements ReviewRepository {
               status: 0,
               reservedReview: plan.total,
               reservedNew: plan.newCardIds.length,
+              // v3.3：会话 = 这个 scope（父 + 子科目）。留一份科目清单，
+              // 评分时据此判「这张卡属于本次会话」——只认 deck_id 一列的话，
+              // 选中父科目取到的子科目卡一评分就报「不属于当前科目」。
+              // 计数器 _counters 置 0：预留本来就只记在父科目的行上，
+              // 这一列在这里只当清单用，归还仍按会话的 deck_id 走单科路径。
+              reservedByDeck: Value(
+                scope.length > 1 ? jsonEncode({'scope': scope}) : null,
+              ),
             ),
           );
       await _db.customStatement(
@@ -307,20 +330,55 @@ class DriftReviewRepository implements ReviewRepository {
   }
 
   @override
-  Future<DailyQuota> quota({required int deckId, required DateTime now}) async {
+  Future<DailyQuota> quota({
+    required int deckId,
+    required DateTime now,
+    List<int>? scopeIds,
+  }) async {
     final dateLocal = localDateKey(now);
     await _db.customStatement(
       'INSERT OR IGNORE INTO daily_counters (date_local, deck_id) VALUES (?, ?)',
       [dateLocal, deckId],
     );
-    return _quota(deckId, dateLocal);
+    return _quota(
+      deckId,
+      dateLocal,
+      scope: _normalizeScope(deckId, scopeIds),
+    );
   }
 
-  Future<DailyQuota> _quota(int deckId, String dateLocal) async {
+  /// 取卡范围规范化：始终含 [deckId] 本身，去重，空表退化成单科。
+  List<int> _normalizeScope(int deckId, List<int>? scopeIds) {
+    if (scopeIds == null || scopeIds.isEmpty) return [deckId];
+    final out = <int>[deckId];
+    final seen = <int>{deckId};
+    for (final id in scopeIds) {
+      if (seen.add(id)) out.add(id);
+    }
+    return out;
+  }
+
+  /// 今日额度。[`scope`] 含多个科目时**已用/预留按整个 scope 汇总**，
+  /// 上限仍取 [deckId] 自己的配置——这正是契约 §2.13
+  /// 「今日进度按当前选中节点（含所有子节点）」的算法。
+  Future<DailyQuota> _quota(
+    int deckId,
+    String dateLocal, {
+    List<int>? scope,
+  }) async {
+    final ids = scope ?? [deckId];
     final rows = await _db
         .customSelect(
-          'SELECT * FROM daily_counters WHERE date_local = ? AND deck_id = ?',
-          variables: [Variable.withString(dateLocal), Variable.withInt(deckId)],
+          'SELECT COALESCE(SUM(review_count), 0) AS review_count, '
+          '       COALESCE(SUM(new_count), 0) AS new_count, '
+          '       COALESCE(SUM(reserved_review), 0) AS reserved_review, '
+          '       COALESCE(SUM(reserved_new), 0) AS reserved_new '
+          '  FROM daily_counters WHERE date_local = ? '
+          '   AND deck_id IN ${deckScopePlaceholders(ids)}',
+          variables: [
+            Variable.withString(dateLocal),
+            for (final id in ids) Variable.withInt(id),
+          ],
           readsFrom: {_db.dailyCounters},
         )
         .get();
@@ -334,6 +392,26 @@ class DriftReviewRepository implements ReviewRepository {
       reviewPerDay: cfg.reviewPerDay,
       newPerDay: cfg.newPerDay,
     );
+  }
+
+  /// 账本里记的取卡范围（v3.3 单科会话的父 + 子科目）。
+  ///
+  /// 没记（老会话、或本来就只有一科）时返回 null，调用方退回 deck_id。
+  List<int>? _scopeOf(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final scope = decoded['scope'];
+      if (scope is! List) return null;
+      final out = <int>[];
+      for (final item in scope) {
+        if (item is int) out.add(item);
+      }
+      return out.isEmpty ? null : out;
+    } on FormatException {
+      return null;
+    }
   }
 
   /// 账本里「这些预留有没有真的写进 daily_counters」。
@@ -365,9 +443,9 @@ class DriftReviewRepository implements ReviewRepository {
       }
       final out = <int, ({int review, int newCards})>{};
       for (final entry in decoded.entries) {
-        // '_counters' 是元信息，不是科目；跳过它（否则 int.tryParse 失败也刚好跳过，
-        // 但显式写出来更不容易被后来的改动破坏）。
-        if (entry.key.startsWith('_')) continue;
+        // '_counters' / 'scope' 是元信息，不是科目；跳过它们
+        // （否则 int.tryParse 失败也刚好跳过，但显式写出来更不容易被后来的改动破坏）。
+        if (entry.key.startsWith('_') || entry.key == 'scope') continue;
         final deckId = int.tryParse(entry.key);
         final value = entry.value;
         if (deckId == null || value is! Map) continue;
@@ -477,7 +555,11 @@ class DriftReviewRepository implements ReviewRepository {
       // 混合会话的 deck_id 是 NULL：它就该跨科目，不能拿会话的科目去卡。
       final sessionDeckId = session.deckId;
       final cardDeckId = row.read<int>('deck_id');
-      if (sessionDeckId != null && cardDeckId != sessionDeckId) {
+      // v3.3：单科会话时按 scope 判（父科目的会话本来就会取到子科目的卡）；
+      // 混合会话 deck_id 是 NULL，它就该跨科目，不卡。
+      final allowedScope =
+          _scopeOf(session.reservedByDeck) ?? [?sessionDeckId];
+      if (allowedScope.isNotEmpty && !allowedScope.contains(cardDeckId)) {
         throw StateError('卡片不属于当前会话的科目');
       }
 

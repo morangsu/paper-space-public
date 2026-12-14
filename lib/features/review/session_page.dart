@@ -54,7 +54,12 @@ class SessionPage extends ConsumerWidget {
                                 ))
                               : ref
                                   .read(reviewRepositoryProvider)
-                                  .quota(deckId: deck.id, now: DateTime.now().toUtc()),
+                                  .quota(
+                                    deckId: deck.id,
+                                    now: DateTime.now().toUtc(),
+                                    // v3.3：今日进度按「当前节点 + 其子科目」算。
+                                    scopeIds: ref.read(cardScopeIdsProvider),
+                                  ),
                           builder: (context, snapshot) {
                             final quota = snapshot.data;
                             return Row(

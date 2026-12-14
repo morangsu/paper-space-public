@@ -171,6 +171,9 @@ class RestoreService {
     var decksNew = 0;
     var decksMerged = 0;
     final skippedDeckIds = <int>{};
+    // v3.3：父科目 id 要等全部科目落库后才映射得到（子可能先于父出现），
+    // 所以先只记「这个新 id 原本挂在谁下面」，第二遍再补 parent_id。
+    final pendingParents = <int, int>{};
     for (final row in backupDecks) {
       final oldId = _int(row, 'id');
       if (oldId == null) continue;
@@ -220,6 +223,21 @@ class RestoreService {
         deckMap[oldId] = newId;
         localDeckByName[name] = newId;
         decksNew++;
+        final oldParent = _int(row, 'parent_id');
+        if (oldParent != null) pendingParents[newId] = oldParent;
+      }
+    }
+
+    // 第二遍：把父科目 id 映射到本机 id。父没被导入（已删/缺失）的子科目
+    // 留在顶层——contract 只允许 2 层，孤儿挂在根上比画不出来强。
+    if (!dryRun) {
+      for (final entry in pendingParents.entries) {
+        final newParent = deckMap[entry.value];
+        if (newParent == null || newParent < 0) continue;
+        await _db.customStatement(
+          'UPDATE decks SET parent_id = ? WHERE id = ?',
+          [newParent, entry.key],
+        );
       }
     }
 

@@ -87,7 +87,16 @@ class MixSessionStart {
 
 abstract interface class ReviewRepository {
   /// 取卡 + 预留，同一事务（§6.1 步骤 3）。
-  Future<SessionStart?> startSession({required int deckId, required DateTime now});
+  ///
+  /// v3.3：[`scopeIds`] 是本次可以取卡的科目集合（当前选中节点 + 其子科目，
+  /// 契约 §2.13 决策 A 第 1 条「复习队列合并子科目」）。省略时只取 [deckId] 一科。
+  /// 额度按 [deckId] 自己的配置算，已用/预留按整个 scope 汇总——
+  /// 「今日进度按当前选中节点（含所有子节点）」。
+  Future<SessionStart?> startSession({
+    required int deckId,
+    required DateTime now,
+    List<int>? scopeIds,
+  });
 
   /// v3.0.1：混合复习取卡。deck_id 为 NULL 的会话即混合会话。
   ///
@@ -98,7 +107,12 @@ abstract interface class ReviewRepository {
     List<int>? mixDecks,
   });
 
-  Future<DailyQuota> quota({required int deckId, required DateTime now});
+  /// [scopeIds] 同 [startSession]：额度取 [deckId] 的配置，计数按 scope 汇总。
+  Future<DailyQuota> quota({
+    required int deckId,
+    required DateTime now,
+    List<int>? scopeIds,
+  });
 
   /// 评分：计数器、卡片、日志、租约在同一事务内更新（§6.1 评分时）。
   Future<SubmitOutcome> submitReview({

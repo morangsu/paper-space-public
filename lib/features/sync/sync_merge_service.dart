@@ -96,6 +96,8 @@ class SyncMergeService {
 
     final deckMap = <int, int>{};
     var decksAdded = 0;
+    // v3.3：父科目可能排在子科目之后，parent_id 等第一遍落库后再补。
+    final pendingParents = <int, int>{};
     for (final row in backupDecks) {
       final oldId = _int(row, 'id');
       if (oldId == null) continue;
@@ -117,6 +119,17 @@ class SyncMergeService {
       deckMap[oldId] = newId;
       deckIdByName[name] = newId;
       decksAdded++;
+      final oldParent = _int(row, 'parent_id');
+      if (oldParent != null) pendingParents[newId] = oldParent;
+    }
+    // 父没被同步到（已删/缺失）的子科目留在顶层，不做三层。
+    for (final entry in pendingParents.entries) {
+      final newParent = deckMap[entry.value];
+      if (newParent == null) continue;
+      await _db.customStatement(
+        'UPDATE decks SET parent_id = ? WHERE id = ?',
+        [newParent, entry.key],
+      );
     }
 
     final localNotes = await _db.select(_db.notes).get();

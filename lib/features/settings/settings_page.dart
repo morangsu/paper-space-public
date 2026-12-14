@@ -111,7 +111,11 @@ class _QuotaCard extends ConsumerWidget {
       child: FutureBuilder<DailyQuota>(
         future: ref
             .read(reviewRepositoryProvider)
-            .quota(deckId: deckId, now: DateTime.now().toUtc()),
+            .quota(
+              deckId: deckId,
+              now: DateTime.now().toUtc(),
+              scopeIds: ref.read(cardScopeIdsProvider),
+            ),
         builder: (context, snapshot) {
           final quota = snapshot.data;
           return Column(

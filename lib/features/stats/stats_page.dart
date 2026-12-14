@@ -8,6 +8,7 @@ import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import '../decks/deck_picker.dart';
 import 'stats_repository.dart';
 
 /// /stats：当前科目或全部科目的复习量与正确率概览（附录 C）。
@@ -24,6 +25,9 @@ class _StatsPageState extends ConsumerState<StatsPage> {
   bool _scopeInitialized = false;
   Future<StatsSnapshot>? _future;
   List<DeckDue> _deckDue = const [];
+
+  /// 展开的父科目（契约 §2.14「可展开子级明细」）。不持久化。
+  final Set<int> _expandedDue = {};
 
   @override
   Widget build(BuildContext context) {
@@ -111,53 +115,31 @@ class _StatsPageState extends ConsumerState<StatsPage> {
   }
 
   Future<void> _pickScope() async {
-    final decks = ref.read(decksProvider).valueOrNull ?? const [];
-    final picked = await showModalBottomSheet<int>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                '统计范围',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-            ),
-            ListTile(
-              dense: true,
-              title: const Text(AppStrings.statsAllDecks),
-              trailing: _deckId == null
-                  ? const Icon(Icons.check, size: 18)
-                  : null,
-              onTap: () => Navigator.pop(context, -1),
-            ),
-            for (final deck in decks)
-              ListTile(
-                dense: true,
-                title: Text(deck.name),
-                trailing: _deckId == deck.id
-                    ? const Icon(Icons.check, size: 18)
-                    : null,
-                onTap: () => Navigator.pop(context, deck.id),
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+    final tree = ref.read(deckTreeProvider);
+    // v3.3 契约 §2.14：「筛选器改树形」。全部科目仍然是第一项。
+    final picked = await showDeckTreePicker(
+      context,
+      tree: tree,
+      selectedId: _deckId,
+      allowAll: true,
+      title: '统计范围',
     );
     if (picked == null) return;
-    _deckId = picked == -1 ? null : picked;
+    _deckId = picked.isAll ? null : picked.deckId;
     _reload();
   }
 
   void _reload() {
     final now = DateTime.now();
     setState(() {
-      _future = ref
-          .read(statsRepositoryProvider)
-          .load(deckId: _deckId, now: now);
+      // v3.3：选父科目 = 其下所有卡（契约 §2.14），范围交给树算。
+      _future = ref.read(statsRepositoryProvider).load(
+        deckId: _deckId,
+        scopeIds: _deckId == null
+            ? null
+            : ref.read(deckTreeProvider).subtreeIds(_deckId!),
+        now: now,
+      );
     });
     // 第六块「各科待复习」永远按全部科目榜（不论当前统计范围）。
     ref
@@ -413,11 +395,34 @@ class _StatsPageState extends ConsumerState<StatsPage> {
             Text('还没有科目', style: TextStyle(fontSize: 12, color: t.colors.hint))
           else
             for (final item in _deckDue) ...[
+              // v3.3 契约 §2.14：按父级聚合，父行可展开看子级明细。
               _DeckDueRow(
                 item: item,
                 maxCount: maxCount,
+                expanded: _expandedDue.contains(item.deckId),
+                onToggle: item.hasChildren
+                    ? () => setState(() {
+                        if (!_expandedDue.remove(item.deckId)) {
+                          _expandedDue.add(item.deckId);
+                        }
+                      })
+                    : null,
                 onTap: () => context.push('/deck/${item.deckId}'),
               ),
+              if (_expandedDue.contains(item.deckId))
+                for (final child in item.flatChildren) ...[
+                  // 第一个是父自己那一科（合计减掉各子），缩进一级显示。
+                  Padding(
+                    padding: const EdgeInsets.only(left: 18),
+                    child: _DeckDueRow(
+                      item: child,
+                      maxCount: maxCount,
+                      indent: true,
+                      onTap: () => context.push('/deck/${child.deckId}'),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                ],
               const SizedBox(height: 8),
             ],
         ],
@@ -483,11 +488,21 @@ class _DeckDueRow extends StatelessWidget {
     required this.item,
     required this.maxCount,
     required this.onTap,
+    this.onToggle,
+    this.expanded = false,
+    this.indent = false,
   });
 
   final DeckDue item;
   final int maxCount;
   final VoidCallback onTap;
+
+  /// 父行的展开开关；子行为 null（没有下一层）。
+  final VoidCallback? onToggle;
+  final bool expanded;
+
+  /// 子级明细行：右侧数字降一级强调，名字前不重复画箭头。
+  final bool indent;
 
   @override
   Widget build(BuildContext context) {
@@ -502,13 +517,33 @@ class _DeckDueRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
           child: Row(
             children: [
+              if (onToggle != null)
+                IconButton(
+                  tooltip: expanded ? '收起子科目' : '展开子科目',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 24,
+                    minHeight: 24,
+                  ),
+                  onPressed: onToggle,
+                  icon: Icon(
+                    expanded ? Icons.expand_more : Icons.chevron_right,
+                    size: 16,
+                    color: t.colors.hint,
+                  ),
+                )
+              else
+                SizedBox(width: indent ? 24 : 0),
               SizedBox(
-                width: 84,
+                width: indent ? 108 : 84,
                 child: Text(
                   item.name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: t.colors.text2),
+                  style: TextStyle(
+                    fontSize: indent ? 11 : 12,
+                    color: indent ? t.colors.hint : t.colors.text2,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),

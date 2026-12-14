@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../core/db/database.dart';
+import '../decks/deck_tree.dart';
 import 'cloze.dart';
 import 'dedupe.dart';
 import 'models.dart';
@@ -13,15 +14,19 @@ class DriftCardRepository implements CardRepository {
 
   final AppDatabase _db;
 
+  /// 取卡范围：v3.3 起父科目含子科目。占位串由 deck_tree 统一生成，
+  /// 空表是 `(NULL)`（恒假），不会变成全库查询。
   @override
   Future<List<CardItem>> listCards({
     required int deckId,
+    List<int>? deckIds,
     String query = '',
     List<String> tags = const [],
   }) async {
+    final scope = (deckIds == null || deckIds.isEmpty) ? [deckId] : deckIds;
     final like = '%${query.trim()}%';
     final variables = <Variable<Object>>[
-      Variable.withInt(deckId),
+      for (final id in scope) Variable.withInt(id),
       Variable.withString(like),
       Variable.withString(like),
     ];
@@ -43,7 +48,8 @@ class DriftCardRepository implements CardRepository {
              n.tags_json AS tags_json
         FROM cards c
         JOIN notes n ON n.id = c.note_id
-       WHERE c.deleted_at IS NULL AND n.deleted_at IS NULL AND c.deck_id = ?
+       WHERE c.deleted_at IS NULL AND n.deleted_at IS NULL
+         AND c.deck_id IN ${deckScopePlaceholders(scope)}
          AND (? = '%%' OR n.fields_json LIKE ?)
          $tagFilter
        ORDER BY c.due ASC
@@ -56,16 +62,18 @@ class DriftCardRepository implements CardRepository {
   }
 
   @override
-  Future<List<String>> availableTags(int deckId) async {
+  Future<List<String>> availableTags(int deckId, {List<int>? deckIds}) async {
+    final scope = (deckIds == null || deckIds.isEmpty) ? [deckId] : deckIds;
     final rows = await _db
         .customSelect(
           '''
       SELECT DISTINCT je.value AS tag
         FROM notes n, json_each(n.tags_json) je
-       WHERE n.deck_id = ? AND n.deleted_at IS NULL
+       WHERE n.deck_id IN ${deckScopePlaceholders(scope)}
+         AND n.deleted_at IS NULL
        ORDER BY tag ASC
       ''',
-          variables: [Variable.withInt(deckId)],
+          variables: [for (final id in scope) Variable.withInt(id)],
           readsFrom: {_db.notes},
         )
         .get();
@@ -387,7 +395,12 @@ class DriftCardRepository implements CardRepository {
   }
 
   @override
-  Future<CardStats> stats({required int deckId, required DateTime now}) async {
+  Future<CardStats> stats({
+    required int deckId,
+    required DateTime now,
+    List<int>? deckIds,
+  }) async {
+    final scope = (deckIds == null || deckIds.isEmpty) ? [deckId] : deckIds;
     final rows = await _db
         .customSelect(
           '''
@@ -397,12 +410,13 @@ class DriftCardRepository implements CardRepository {
         SUM(CASE WHEN state = 0 THEN 1 ELSE 0 END) AS new_cards,
         SUM(CASE WHEN state IN (1,3) THEN 1 ELSE 0 END) AS learning
        FROM cards
-      WHERE deck_id = ? AND deleted_at IS NULL AND suspended = 0
+      WHERE deck_id IN ${deckScopePlaceholders(scope)}
+        AND deleted_at IS NULL AND suspended = 0
       ''',
           variables: [
             Variable.withInt(now.millisecondsSinceEpoch),
             Variable.withInt(now.millisecondsSinceEpoch),
-            Variable.withInt(deckId),
+            for (final id in scope) Variable.withInt(id),
           ],
           readsFrom: {_db.cards},
         )
@@ -630,15 +644,17 @@ class DriftCardRepository implements CardRepository {
 
   /// 供导入去重使用：返回当前 Deck 已存在的去重键集合。
   @override
-  Future<Set<String>> existingDedupeKeys(int deckId) async {
+  Future<Set<String>> existingDedupeKeys(int deckId, {List<int>? deckIds}) async {
+    final scope = (deckIds == null || deckIds.isEmpty) ? [deckId] : deckIds;
     final rows = await _db
         .customSelect(
           '''
       SELECT n.fields_json AS fields_json
         FROM notes n
-       WHERE n.deck_id = ? AND n.deleted_at IS NULL
+       WHERE n.deck_id IN ${deckScopePlaceholders(scope)}
+         AND n.deleted_at IS NULL
       ''',
-          variables: [Variable.withInt(deckId)],
+          variables: [for (final id in scope) Variable.withInt(id)],
           readsFrom: {_db.notes},
         )
         .get();

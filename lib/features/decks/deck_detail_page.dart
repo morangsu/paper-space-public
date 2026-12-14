@@ -7,7 +7,6 @@ import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../cards/models.dart';
-import 'models.dart';
 
 class DeckDetailPage extends ConsumerStatefulWidget {
   const DeckDetailPage({super.key, required this.deckId});
@@ -28,9 +27,16 @@ class _DeckDetailPageState extends ConsumerState<DeckDetailPage> {
   }
 
   Future<void> _load() async {
+    // v3.3：父科目的详情统计要含子科目，否则「科目页说有 30 张、
+    // 点进去只有 12 张」这种对不上就会出现。
+    final scope = ref.read(deckTreeProvider).subtreeIds(widget.deckId);
     final stats = await ref
         .read(cardRepositoryProvider)
-        .stats(deckId: widget.deckId, now: DateTime.now().toUtc());
+        .stats(
+          deckId: widget.deckId,
+          deckIds: scope,
+          now: DateTime.now().toUtc(),
+        );
     if (!mounted) return;
     setState(() => _stats = stats);
   }
@@ -38,11 +44,13 @@ class _DeckDetailPageState extends ConsumerState<DeckDetailPage> {
   @override
   Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
-    final decks = ref.watch(decksProvider).valueOrNull ?? const <Deck>[];
-    final deck = decks.where((d) => d.id == widget.deckId).firstOrNull;
+    final tree = ref.watch(deckTreeProvider);
+    final deck = tree.byId(widget.deckId);
     if (deck == null) {
       return const Scaffold(body: EmptyState(title: '科目不存在'));
     }
+    final children = tree.childrenOf(deck.id);
+    final parent = tree.byId(deck.parentId);
     return Scaffold(
       body: Stack(
         children: [
@@ -53,7 +61,12 @@ class _DeckDetailPageState extends ConsumerState<DeckDetailPage> {
               children: [
                 PageHeader(
                   title: deck.name,
-                  subtitle: AppStrings.deckDetail,
+                  // 契约 §2.14：顶栏显示当前路径（父「X（全部）」/ 子「X › Y」）。
+                  subtitle: deck.parentId == null
+                      ? (children.isEmpty
+                            ? AppStrings.deckDetail
+                            : '${AppStrings.deckDetail} · 含 ${children.length} 个子科目')
+                      : '${parent?.name ?? '科目'} › ${deck.name}',
                   showBack: true,
                   actions: [
                     IconButton(

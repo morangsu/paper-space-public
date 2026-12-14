@@ -9,6 +9,8 @@ import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../ai/ai_entry.dart';
+import '../decks/deck_picker.dart';
+import '../decks/deck_tree.dart';
 import '../decks/models.dart';
 import 'media_store.dart';
 import 'media_view.dart';
@@ -82,16 +84,20 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
   Future<_LibraryData> _load(Deck deck) async {
     final repo = ref.read(cardRepositoryProvider);
+    // v3.3 契约 §2.14：选父科目时显示其下所有卡（含子科目）。
+    final scope = ref.read(cardScopeIdsProvider);
     final cards = await repo.listCards(
       deckId: deck.id,
+      deckIds: scope,
       query: _query,
       tags: _selectedTags.toList(),
     );
     final stats = await repo.stats(
       deckId: deck.id,
+      deckIds: scope,
       now: DateTime.now().toUtc(),
     );
-    final tags = await repo.availableTags(deck.id);
+    final tags = await repo.availableTags(deck.id, deckIds: scope);
     return (cards: cards, stats: stats, tags: tags);
   }
 
@@ -200,7 +206,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   )
                 else
                   _LibraryHeader(
-                    deckName: deck?.name ?? '未选择科目',
+                    // 契约 §2.14：顶栏显示当前路径（父显示「（全部）」+ 子科目数）。
+                    deckName: deck == null
+                        ? '未选择科目'
+                        : _libraryDeckSubtitle(ref.read(deckTreeProvider), deck),
                     mode: _mode,
                     onToggleMode: () => setState(() {
                       _mode = _mode == _ViewMode.list
@@ -265,6 +274,20 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   }
 
   List<CardItem> _lastCards = const [];
+
+  /// 卡库顶栏副行：选中父科目时写清「这一屏含哪些子科目」。
+  ///
+  /// 不写的话，选了「日语 N2」看到 30 张卡，用户没法从界面上知道
+  /// 这 30 张里有子科目的——那和「科目页说有 30 张」对不上就是他来问的问题。
+  String _libraryDeckSubtitle(DeckTree tree, Deck deck) {
+    final childCount = tree.childCount(deck.id);
+    if (deck.parentId == null) {
+      return childCount == 0
+          ? '${deck.name}（全部）'
+          : '${deck.name}（全部）· 含 $childCount 个子科目';
+    }
+    return deckScopeLabel(tree, deck.id);
+  }
 
   Widget _body(PaperTheme t, _LibraryData data) {
     final header = <Widget>[
@@ -508,35 +531,19 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   }
 
   Future<int?> _pickDeck() async {
-    final decks = ref.read(decksProvider).valueOrNull ?? const <Deck>[];
-    if (decks.length < 2) {
+    final tree = ref.read(deckTreeProvider);
+    if (tree.decks.length < 2) {
       _toast('只有一个科目，无需移动');
       return null;
     }
-    return showModalBottomSheet<int>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                '移动到科目',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-            ),
-            for (final deck in decks)
-              ListTile(
-                dense: true,
-                title: Text(deck.name),
-                onTap: () => Navigator.pop(context, deck.id),
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+    // 移动目标可以是父也可以是子（子科目也能独立装卡）。
+    final picked = await showDeckTreePicker(
+      context,
+      tree: tree,
+      title: '移动到科目',
+      searchHint: '搜索目标科目',
     );
+    return picked?.deckId;
   }
 }
 

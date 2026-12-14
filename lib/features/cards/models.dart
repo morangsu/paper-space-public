@@ -232,19 +232,22 @@ class CardStats {
 
 abstract interface class CardRepository {
   /// [tags] 为「与」语义：卡片需同时带有全部选中标签。
+  /// v3.3：[deckIds] 非空时按**多科目**取卡（父科目含子科目，契约 §2.13）；
+  /// 省略则只取 [deckId] 一科。
   Future<List<CardItem>> listCards({
     required int deckId,
+    List<int>? deckIds,
     String query = '',
     List<String> tags = const [],
   });
 
   /// 当前科目出现过的全部标签（排序去重）。
-  Future<List<String>> availableTags(int deckId);
+  Future<List<String>> availableTags(int deckId, {List<int>? deckIds});
 
   Future<CardItem?> findCard(int cardId);
 
   /// 当前科目里已存在笔记的去重键集合（导入/草稿入库时判重用）。
-  Future<Set<String>> existingDedupeKeys(int deckId);
+  Future<Set<String>> existingDedupeKeys(int deckId, {List<int>? deckIds});
 
   Future<int> createBasicCard({
     required int deckId,
@@ -339,7 +342,11 @@ abstract interface class CardRepository {
   /// 取消挂起并清除 leech 标记。
   Future<void> clearLeech(int cardId);
 
-  Future<CardStats> stats({required int deckId, required DateTime now});
+  Future<CardStats> stats({
+    required int deckId,
+    required DateTime now,
+    List<int>? deckIds,
+  });
 }
 
 class MoveNoteError implements Exception {

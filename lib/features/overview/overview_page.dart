@@ -9,6 +9,7 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../ai/ai_suggestion.dart';
 import '../review/mix_entry.dart';
+import '../decks/deck_picker.dart';
 import '../decks/models.dart';
 import '../stats/stats_repository.dart';
 import '../sync/sync_settings.dart';
@@ -42,9 +43,12 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
   void _reload() {
     final deck = ref.read(currentDeckProvider);
     setState(() {
-      _future = ref
-          .read(statsRepositoryProvider)
-          .load(deckId: deck?.id, now: DateTime.now());
+      _future = ref.read(statsRepositoryProvider).load(
+        deckId: deck?.id,
+        // v3.3：总览的今日进度同样按当前节点（含子科目）算。
+        scopeIds: deck == null ? null : ref.read(cardScopeIdsProvider),
+        now: DateTime.now(),
+      );
     });
   }
 
@@ -494,37 +498,17 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
   }
 
   Future<void> _switchSubject(Deck? current) async {
-    final decks = ref.read(decksProvider).valueOrNull ?? const <Deck>[];
-    if (decks.isEmpty) return;
-    final selected = await showModalBottomSheet<int>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                AppStrings.switchSubject,
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-            ),
-            for (final deck in decks)
-              ListTile(
-                dense: true,
-                title: Text(deck.name),
-                trailing: current?.id == deck.id
-                    ? const Icon(Icons.check, size: 18)
-                    : null,
-                onTap: () => Navigator.pop(context, deck.id),
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+    final tree = ref.read(deckTreeProvider);
+    if (tree.decks.isEmpty) return;
+    // v3.3：树形弹层，父项「X（全部）」= 含子科目。
+    final picked = await showDeckTreePicker(
+      context,
+      tree: tree,
+      selectedId: current?.id,
+      title: AppStrings.switchSubject,
     );
-    if (selected == null) return;
-    await ref.read(settingsProvider.notifier).selectDeck(selected);
+    if (picked == null || picked.deckId == null) return;
+    await ref.read(settingsProvider.notifier).selectDeck(picked.deckId!);
     if (!mounted) return;
     _reload();
   }

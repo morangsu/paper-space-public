@@ -13,6 +13,7 @@ import '../cards/cloze.dart';
 import '../cards/card_fields_view.dart';
 import '../cards/cloze_view.dart';
 import '../cards/models.dart';
+import '../decks/deck_picker.dart';
 import '../decks/models.dart';
 import 'fsrs.dart';
 import 'mix_entry.dart';
@@ -82,7 +83,12 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
       final now = DateTime.now().toUtc();
       final repo = ref.read(reviewRepositoryProvider);
       await repo.expireStaleSessions(now: now);
-      final session = await repo.startSession(deckId: deck.id, now: now);
+      // v3.3 契约 §2.13 决策 A：选父科目时子科目的卡一起进来。
+      final session = await repo.startSession(
+        deckId: deck.id,
+        now: now,
+        scopeIds: ref.read(cardScopeIdsProvider),
+      );
       final cards = <CardItem>[];
       if (session != null) {
         for (final id in session.cardIds) {
@@ -694,37 +700,17 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   }
 
   Future<void> _switchSubject(Deck? current) async {
-    final decks = ref.read(decksProvider).valueOrNull ?? const <Deck>[];
-    if (decks.isEmpty) return;
-    final selected = await showModalBottomSheet<int>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                AppStrings.switchSubject,
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-            ),
-            for (final deck in decks)
-              ListTile(
-                dense: true,
-                title: Text(deck.name),
-                trailing: (current?.id == deck.id)
-                    ? const Icon(Icons.check, size: 18)
-                    : null,
-                onTap: () => Navigator.pop(context, deck.id),
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+    final tree = ref.read(deckTreeProvider);
+    if (tree.decks.isEmpty) return;
+    // v3.3：树形弹层，父项「X（全部）」，子项「X › Y」。
+    final picked = await showDeckTreePicker(
+      context,
+      tree: tree,
+      selectedId: current?.id,
+      title: AppStrings.switchSubject,
     );
-    if (selected == null) return;
-    await ref.read(settingsProvider.notifier).selectDeck(selected);
+    if (picked == null || picked.deckId == null) return;
+    await ref.read(settingsProvider.notifier).selectDeck(picked.deckId!);
     if (!mounted) return;
     await _start();
   }

@@ -16,6 +16,7 @@ import '../features/cards/card_history_repository.dart';
 import '../features/cards/card_repository_impl.dart';
 import '../features/cards/models.dart';
 import '../features/decks/deck_repository_impl.dart';
+import '../features/decks/deck_tree.dart';
 import '../features/decks/models.dart';
 import '../features/import/import_service.dart';
 import '../features/review/review_repository.dart';
@@ -249,9 +250,14 @@ class DecksController extends AsyncNotifier<List<Deck>> {
   @override
   Future<List<Deck>> build() => ref.watch(deckRepositoryProvider).listDecks();
 
-  Future<Deck> create(String name) async {
-    final deck = await ref.read(deckRepositoryProvider).createDeck(name);
+  /// [parentId] 非空即建子科目（v3.3 契约 §2.13，限 2 层）。
+  Future<Deck> create(String name, {int? parentId}) async {
+    final deck = await ref
+        .read(deckRepositoryProvider)
+        .createDeck(name, parentId: parentId);
     await refresh();
+    // 子科目失去了「根」身份，当前选中的父科目路径可能变了，让长出子级的
+    // 那棵树重新算一次（currentDeckProvider 自己会 watch decksProvider）。
     return deck;
   }
 
@@ -263,18 +269,65 @@ class DecksController extends AsyncNotifier<List<Deck>> {
     await ref.read(deckRepositoryProvider).updateConfig(deckId, config);
     await refresh();
   }
+
+  Future<void> rename(int deckId, String name) async {
+    await ref.read(deckRepositoryProvider).renameDeck(deckId, name);
+    await refresh();
+  }
+
+  /// 移动到 [newParentId]（null = 移回顶层）。返回是否真的变了。
+  Future<bool> move(int deckId, int? newParentId) async {
+    final moved = await ref
+        .read(deckRepositoryProvider)
+        .moveDeck(deckId, newParentId);
+    if (moved) await refresh();
+    return moved;
+  }
+
+  /// 软删除；父科目连带子科目。返回一并删掉的子科目数。
+  Future<int> archive(int deckId) async {
+    final removedChildren = await ref
+        .read(deckRepositoryProvider)
+        .archiveDeck(deckId);
+    await refresh();
+    return removedChildren;
+  }
 }
 
 final decksProvider = AsyncNotifierProvider<DecksController, List<Deck>>(
   DecksController.new,
 );
 
+/// 科目树（v3.3）：页面按它画层级、算子树取卡范围。
+final deckTreeProvider = Provider<DeckTree>((ref) {
+  final decks = ref.watch(decksProvider).valueOrNull;
+  return decks == null ? DeckTree.empty : DeckTree.of(decks);
+});
+
 /// 当前科目 = 当前 Deck（§5.9）。
+///
+/// v3.3：**原样返回**选中的那个科目，不做「有子就返回父」的改写——
+/// 取卡范围（含子科目）另由 cardScopeIdsProvider 表达。
+/// 当前科目被删/不在表里时回退到第一个根科目，而不是列表第一项
+/// （列表第一项可能是子科目，那样顶栏会显示「英语 › 语法」却没进过父级）。
 final currentDeckProvider = Provider<Deck?>((ref) {
-  final decks = ref.watch(decksProvider).valueOrNull ?? const <Deck>[];
-  if (decks.isEmpty) return null;
+  final tree = ref.watch(deckTreeProvider);
+  if (tree.decks.isEmpty) return null;
   final settings = ref.watch(settingsProvider).valueOrNull;
   final id = settings?.currentDeckId;
-  if (id == null) return decks.first;
-  return decks.firstWhere((deck) => deck.id == id, orElse: () => decks.first);
+  final picked = tree.byId(id);
+  if (picked != null) return picked;
+  final firstRoot = tree.roots.firstOrNull;
+  return firstRoot ?? tree.decks.first;
+});
+
+/// 当前取卡范围（v3.3 契约 §2.13 决策 A 第 1 条）：
+/// 选中父科目时，子科目的卡一起进来。
+///
+/// 全部调用方只认这一个口径——预览、卡库、统计、今日进度都一样，
+/// 否则「科目页说有 30 张、卡库只列 12 张」这种对不上就会出现。
+final cardScopeIdsProvider = Provider<List<int>>((ref) {
+  final deck = ref.watch(currentDeckProvider);
+  if (deck == null) return const [];
+  return ref.watch(deckTreeProvider).subtreeIds(deck.id);
 });
