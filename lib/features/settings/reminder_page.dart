@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/providers.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import 'notification_permission.dart';
 import 'reminder_settings.dart';
 
 /// /settings/reminder —— 复习提醒（v3.12）。
@@ -36,12 +37,11 @@ class _ReminderPageState extends ConsumerState<ReminderPage> {
     final repo = ref.read(reminderSettingsRepositoryProvider);
     final svc = ref.read(reminderServiceProvider);
     final s = await repo.load();
-    // 权限查询要 init 之后才准；init 失败也不能把页面卡住。
+    // 权限查询失败不能把页面卡住。
     bool? perm;
     var due = 0;
     try {
-      await svc.init();
-      perm = await svc.hasPermission();
+      perm = await const NotificationPermission().isGranted();
       due = await svc.dueTodayCount();
     } on Object {
       perm = null;
@@ -63,7 +63,7 @@ class _ReminderPageState extends ConsumerState<ReminderPage> {
     try {
       await repo.save(next);
       final scheduled = await svc.reschedule(next);
-      final perm = await svc.hasPermission();
+      final perm = await const NotificationPermission().isGranted();
       final due = await svc.dueTodayCount();
       if (!mounted) return;
       setState(() {
@@ -97,12 +97,28 @@ class _ReminderPageState extends ConsumerState<ReminderPage> {
   }
 
   Future<void> _requestPermission() async {
-    final svc = ref.read(reminderServiceProvider);
-    final granted = await svc.requestPermission();
+    final granted = await const NotificationPermission().request();
     if (!mounted) return;
     setState(() => _permission = granted);
     // 授权状态变了，重排一次——刚才可能是因为没权限没排上。
     await _apply(_settings);
+  }
+
+  Future<void> _testNotification() async {
+    final svc = ref.read(reminderServiceProvider);
+    final due = await svc.dueTodayCount();
+    if (!mounted) return;
+    try {
+      await svc.notifyNow(
+        title: '该复习了',
+        body: due == 1 ? '今天还有 1 张卡等你复习' : '今天还有 $due 张卡等你复习',
+      );
+    } on Object catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('发送失败：$e')));
+    }
   }
 
   @override
@@ -214,6 +230,13 @@ class _ReminderPageState extends ConsumerState<ReminderPage> {
                           height: 1.7,
                           color: t.colors.text2,
                         ),
+                      ),
+                      const SizedBox(height: 10),
+                      // 「试一下」：不用等到设定时刻就知道通知长什么样、
+                      // 声音/权限链路是否通。这是真机排障最省时间的一个按钮。
+                      OutlinedButton(
+                        onPressed: _busy ? null : _testNotification,
+                        child: const Text('试一下'),
                       ),
                     ],
                   ),

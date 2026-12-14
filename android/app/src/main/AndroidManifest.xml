@@ -12,11 +12,26 @@
 
     <!-- v3.12 复习提醒。
          POST_NOTIFICATIONS：Android 13+ 的通知是运行时权限，不声明就发不出。
-         RECEIVE_BOOT_COMPLETED：重启后闹钟会丢，需要重新排（插件自带 receiver 处理）。
-         USE_EXACT_ALARM **故意不声明**：那要用户在系统设置里手动开，提醒差几分钟
-         无所谓，不值得把用户卡在权限页。走的是不精确闹钟。 -->
+         RECEIVE_BOOT_COMPLETED：重启后闹钟会丢，需要重新排（插件自带 receiver 处理）。 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+
+    <!-- v3.13：`setAlarmClock` 必须声明精确闹钟权限，否则
+         `canScheduleExactAlarms()` 恒为 false，闹钟**排不上**
+         （真机踩到过：logcat 无报错、dumpsys 里也没有条目，
+         因为我在原生层主动抛了「缺少精确闹钟权限」）。
+
+         为什么还是用它：v3.12 的非精确闹钟在后台被 ROM 省电策略吞掉，
+         通知根本没送达；闹钟级（setAlarmClock）才会让路。
+
+         USE_EXACT_ALARM 与 SCHEDULE_EXACT_ALARM 的区别：
+         · SCHEDULE_EXACT_ALARM：Android 12+，用户可在系统设置里关掉
+         · USE_EXACT_ALARM：Android 13+，**安装即授予、用户关不掉**，
+           但 Google Play 只允许闹钟/日历类应用使用
+         本应用是「闹钟式提醒」，两者都声明：新系统走 USE_EXACT_ALARM
+         更稳，旧系统退回 SCHEDULE_EXACT_ALARM。 -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
 
     <application
         android:label="纸间"
@@ -47,6 +62,17 @@
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
+        <!-- v3.13：`setAlarmClock` 的接收器（闹钟级调度，不被省电策略延迟）。
+             与下方 flutter_local_notifications 的 receiver 并存：
+             后者只负责「重启后重新挂」的历史兼容，实际提醒走这一个。 -->
+        <receiver
+            android:name=".AlarmClockReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="io.github.morangsu.paperspace.REVIEW_REMINDER" />
+            </intent-filter>
+        </receiver>
+
         <!-- v3.12：系统重启后让插件把已排的闹钟重新挂上。
              缺了这段，用户重启手机后提醒会静默消失。 -->
         <receiver

@@ -1,5 +1,51 @@
 # 更新记录
 
+## 3.13.0 — 2026-12-14
+
+**改用闹钟级调度（setAlarmClock）**
+
+v3.12 的非精确闹钟在真机后台被 ROM 吃掉：闹钟从队列消失，通知没送达
+（`dumpsys` 只剩 `alarm_cancelled`，logcat 无 receiver 调用）。前台能送达，
+延迟 20 秒到近 2 分钟不等。
+
+Flutter 的通知插件只能走 `setExact*`，拿不到闹钟级 API，所以写平台通道：
+
+```
+Dart ReminderService → MethodChannel → AlarmClockPlugin(Kotlin)
+  → setAlarmClock() → AlarmClockReceiver → notify()
+```
+
+`setAlarmClock` 是闹钟级：系统在状态栏显示「下一个闹钟」，Doze 不延迟它，
+多数 ROM 的省电策略让路。参考拾光课程表的做法。
+
+### 踩到的坑：漏了 SCHEDULE_EXACT_ALARM
+
+第一次实现完，`dumpsys alarm` 里什么都没有、logcat 也无报错——
+因为我在原生层主动抛了「缺少精确闹钟权限」，异常被 Dart 层 catch 掉了。
+补 `SCHEDULE_EXACT_ALARM` 与 `USE_EXACT_ALARM` 后两权限均 granted。
+
+### 真机验证（后台送达）
+
+```
+23:55:29.465  AlarmClockReceiver: onReceive enter action=...REVIEW_REMINDER
+23:55:29.480  AlarmClockReceiver: showNotification returned
+```
+
+App 在后台，23:55:00 触发、29 秒后送达。对比 v3.12：
+
+| | v3.12 | v3.13 |
+|---|---|---|
+| `window` | `+1m21s` | **`0`** |
+| `flags` | `0x20` | **`0x3`**（WAKE_FROM_IDLE） |
+| 系统态度 | 普通闹钟 | **Next wake from idle** |
+
+### 顺带
+
+设置页新增「试一下」按钮，立刻发一条通知，不用等到设定时刻。
+本轮就是靠它先证明「通知链路没问题，问题只在闹钟投递」。
+
+`flutter test` 503 通过 / 1 跳过；`dart analyze` 无问题。
+
 ## 3.12.0 — 2026-12-14
 
 **复习提醒**
