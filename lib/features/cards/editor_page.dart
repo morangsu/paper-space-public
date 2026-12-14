@@ -741,12 +741,23 @@ class _TemplateChip extends StatelessWidget {
                     color: t.colors.hint,
                   ),
                 ),
-              Text(
-                template.name,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: selected ? t.colors.accentStrong : t.colors.text3,
+              // v3.10：长模板名不再撑爆整行。
+              //
+              // 之前是裸 Text，名字有多长胶囊就多宽——用户建了
+              // 「Wo'r'd's」这类名字后，8 个胶囊挤成一长条，把后面的
+              // 项推得很远。现在给单行 120 上限（约 10 个汉字），
+              // 超出的省略，完整名字看「管理模板」页。
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 120),
+                child: Text(
+                  template.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? t.colors.accentStrong : t.colors.text3,
+                  ),
                 ),
               ),
             ],

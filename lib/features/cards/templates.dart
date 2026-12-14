@@ -258,6 +258,34 @@ class TemplateStore {
     ]);
   }
 
+  /// 给 [desired] 找一个**没被占用**的名字（v3.10）。
+  ///
+  /// 为什么必须要这个：模板没有稳定标识，卡片快照里存的是**模板名**，
+  /// `countCardsUsingTemplate` 靠 `snap['name'] == templateName` 统计。
+  /// 两个同名模板会互相串——各 1 张卡的两个模板，界面上都显示「2 张在用」，
+  /// 于是删掉其中一个会被另一个的卡挡住。真机上「正反面 副本」重复两次
+  /// 就是这么来的：复制时硬编码 `'${template.name} 副本'`，不查重名。
+  ///
+  /// 规则：优先用原名；被占了就依次试 `原名 2`、`原名 3`……
+  /// [excludeId] 用于「重命名」场景：自己正在用的名字不算占用。
+  Future<String> uniqueName(String desired, {int? excludeId}) async {
+    final base = desired.trim().isEmpty ? '未命名模板' : desired.trim();
+    final custom = await _loadCustom();
+    final taken = {
+      for (final t in custom)
+        if (t.id != excludeId) t.name,
+    };
+    // 内置名也不许占用：不然新模板会跟「正反面/填空/选择」在胶囊条上撞名。
+    taken.addAll(kBuiltinTemplates.map((t) => t.name));
+
+    if (!taken.contains(base)) return base;
+    var n = 2;
+    while (taken.contains('$base $n')) {
+      n++;
+    }
+    return '$base $n';
+  }
+
   /// 按名称找模板（卡片存的是模板快照，按 name 对齐）。
   Future<CardTemplate?> findByName(String name) async {
     final all = await load();

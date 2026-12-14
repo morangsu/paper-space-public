@@ -53,7 +53,11 @@ class _TemplateManagerPageState extends ConsumerState<TemplateManagerPage> {
   /// 之前用 `base == null` 判断，复制时传的是 `id: 0`，
   /// 于是走 update → `模板不存在` 异常被异步回调吞掉 →
   /// 对话框关了、提示也没有、库里什么都没写。真机就是这么踩到的。
-  Future<void> _createOrEdit({CardTemplate? base, bool asNew = false}) async {
+  Future<void> _createOrEdit({
+    CardTemplate? base,
+    bool asNew = false,
+    bool dedupeName = false,
+  }) async {
     final result = await showDialog<CardTemplate>(
       context: context,
       builder: (_) => TemplateEditorDialog(base: base),
@@ -63,9 +67,17 @@ class _TemplateManagerPageState extends ConsumerState<TemplateManagerPage> {
     final creating = base == null || asNew;
     try {
       if (creating) {
-        await store.create(name: result.name, fields: result.fields);
+        // v3.10：名字必须唯一——卡片快照靠名字回指模板，同名会互相串
+        // （各 1 张卡的两个模板都显示「2 张在用」，删一个会被另一个挡住）。
+        //
+        // 这里是**总闸**，不管从哪条路进来（新建 / 以此为模板新建 / 复制）
+        // 都要过一遍；复制场景原本硬编码 `'${name} 副本'`，连点两次就重名。
+        final name = await store.uniqueName(result.name);
+        await store.create(name: name, fields: result.fields);
       } else {
-        await store.update(result.copyWith(id: base.id));
+        // 重命名也要查重（excludeId: 自己正在用的名字不算占用）。
+        final name = await store.uniqueName(result.name, excludeId: base.id);
+        await store.update(result.copyWith(id: base.id, name: name));
       }
     } catch (e) {
       if (!mounted) return;
@@ -160,6 +172,9 @@ class _TemplateManagerPageState extends ConsumerState<TemplateManagerPage> {
                                       builtin: false,
                                       builtinModel: null,
                                     ),
+                                    // 名字唯一化交给 _createOrEdit（它是异步的，
+                                    // 要读库才知道有哪些名字被占了）。
+                                    dedupeName: true,
                                   ),
                                   onDelete: template.builtin
                                       ? null
