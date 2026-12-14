@@ -206,11 +206,19 @@ class CardStageHeader extends StatelessWidget {
   static const double _chipPadH = 7;
   static const double _chipGap = 5;
 
-  /// 右上角飘带要避让的宽度（飘带 22 + 右侧 16 + 余量）。
+  /// 右上角飘带要避让的宽度。
+  ///
+  /// 按飘带**实际占位**算，不是按绘制宽度算：
+  /// 飘带 Positioned(right: 16)，可点态的盒子是 48 宽（见 [BookmarkRibbon]），
+  /// 所以它从右边沿往里吃掉 16 + 48 = 64。再留 8 的视觉间隙 → 72。
+  ///
+  /// 为什么必须连整个 48 宽的盒子一起避开：飘带在 Stack 里排在内容之后，
+  /// 压在胶囊上面**接走点击**——只躲开 22 宽的图形不够，那 26 宽的
+  /// 透明点击区照样会把胶囊的点击抢走。
   ///
   /// 只有「徽标与筛选条同一行」时才需要扣：那时飘带正压在筛选条右端。
-  /// 折成两行后，糊带只与第一行的徽标争位置，第二行用整宽。
-  static const double kRibbonReserve = 56;
+  /// 折成两行后，飘带只与第一行的徽标争位置，第二行用整宽。
+  static const double kRibbonReserve = 16 + 48 + 8;
 
   double _textWidth(String text, double fontSize) {
     final painter = TextPainter(
@@ -285,6 +293,12 @@ class CardStageHeader extends StatelessWidget {
                   ),
                 ),
               ),
+              // 同一行时真的要给飘带让出这段宽度。
+              //
+              // 之前只把 kRibbonReserve 算进「换不换行」的判断，布局里却没留白：
+              // 筛选条靠右对齐，直接压到飘带底下。手机上因为折成了两行才侥幸躲开，
+              // 一上宽屏（不折行）就露馅——2026-12-14 真平板实测的 bug。
+              const SizedBox(width: kRibbonReserve),
             ],
           );
         }

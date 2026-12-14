@@ -42,6 +42,16 @@ double navContentBottomInset(BuildContext context) {
   // 没报就按手势条的标准高度兜底，宁可多留一点也不能让内容被遮。
   final reported = MediaQuery.viewPaddingOf(context).bottom;
   final safe = reported > 0 ? reported : kGestureBarMinInset;
+  // 宽屏（≥640）根本没有悬浮底栏——导航挪到了左边的 rail / 侧栏，
+  // 这一层 Scaffold 也不再有 bottomNavigationBar。此时只该让系统安全区，
+  // 再把 kMobileNavBarHeight 算进来就是凭空多留 74dp 空白。
+  //
+  // 实测（平板 1024×640）：复习卡片下沿止于 552，视口 640，
+  // 底下白空 88dp。修掉后卡片能一直长到安全区。
+  final width = MediaQuery.sizeOf(context).width;
+  if (width >= kNavRailBreakpoint) {
+    return safe;
+  }
   return safe + kMobileNavBarHeight;
 }
 
