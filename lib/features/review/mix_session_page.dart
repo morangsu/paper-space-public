@@ -376,21 +376,18 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
 
     // v3.8：与单科复习页同一套 ReviewStage —— 答题区固定、按钮/四档同位、
     // 「第几张」挂在卡片外面。混合页额外把科目胶囊放进 trailingBadge。
-    // 与单科复习页同样的底部让位（见那里注释）：不能让「第 N / M 张」
-    // 落在悬浮导航栏下面。
+    // 与单科复习页同样的底部让位（量法与理由见那一处注释）。
     return Padding(
       padding: EdgeInsets.fromLTRB(
         20,
         8,
         20,
-        8 + navContentBottomInset(context),
+        navContentBottomInset(context) - 16,
       ),
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: cardMaxWidth),
           child: ReviewStage(
-            index: _index + 1,
-            total: queue.length,
             trailingBadge: deckName == null ? null : _DeckTag(name: deckName),
             ribbon: _MixRibbon(color: t.colors.accent),
             header: _stageHeader(card, t),

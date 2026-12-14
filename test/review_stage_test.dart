@@ -35,8 +35,6 @@ void main() {
         Padding(
           padding: const EdgeInsets.all(20),
           child: ReviewStage(
-            index: 1,
-            total: 10,
             header: const SizedBox(height: 24, child: Text('顶栏')),
             content: contentOf(text),
             controls: SizedBox(
@@ -69,17 +67,12 @@ void main() {
     );
   });
 
-  testWidgets('「第 N / M 张」在卡片外面，且不随文字移动', (tester) async {
+  // v3.8 用户口径：「第几张显示不要了」。
+  //
+  // 进度信息只留顶栏那条进度条（0 / 19）；卡片外不再重复一遍。
+  testWidgets('卡片内外都不再渲染「第 N / M 张」', (tester) async {
     await pumpStage(tester, text: '短', controlsLabel: '显示答案');
-    final shortProg = tester.getTopLeft(find.text('第 1 / 10 张')).dy;
-
-    await pumpStage(tester, text: '很长的问题' * 60, controlsLabel: '显示答案');
-    final longProg = tester.getTopLeft(find.text('第 1 / 10 张')).dy;
-
-    expect(longProg, closeTo(shortProg, 0.5));
-    // 它在按钮下面一行。
-    final buttonTop = tester.getTopLeft(find.text('显示答案')).dy;
-    expect(longProg, greaterThan(buttonTop));
+    expect(find.textContaining('张'), findsNothing);
   });
 
   testWidgets('超长内容在卡片内滚动，不把卡片撑高', (tester) async {

@@ -22,8 +22,6 @@ class ReviewStage extends StatelessWidget {
     required this.header,
     required this.content,
     required this.controls,
-    required this.index,
-    required this.total,
     this.ribbon,
     this.footerHint,
     this.trailingBadge,
@@ -38,12 +36,6 @@ class ReviewStage extends StatelessWidget {
 
   /// 底部操作区：「显示答案」或四档评分，二者占同一块位置。
   final Widget controls;
-
-  /// 当前第几张（1 起）。
-  final int index;
-
-  /// 队列总张数。
-  final int total;
 
   /// 右上角飘带（收藏）。为空则不画。
   final Widget? ribbon;
@@ -163,18 +155,6 @@ class ReviewStage extends StatelessWidget {
                 ),
               ),
             ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        // 第几张：钉在卡片外面，和卡片文字完全无关。
-        Align(
-          alignment: Alignment.centerRight,
-          child: Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: Text(
-              '第 $index / $total 张',
-              style: TextStyle(fontSize: 12, color: t.colors.hint),
-            ),
           ),
         ),
       ],

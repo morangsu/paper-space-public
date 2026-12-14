@@ -416,21 +416,23 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
 
     // v3.8：整块换成 ReviewStage —— 答题区固定高度、按钮与四档同位、
     // 「第几张」移到卡片外面。外面的 Padding 只负责契约 §3.2 的正文留白。
-    // 底部必须让出悬浮导航栏 + 系统手势条的高度（v3.8 真机发现的 bug：
-    // 原来写死 16，结果「第 N / M 张」正好被半透明底栏压在下面，看不清）。
+    // 底部让位：卡片（含后卡）下沿与悬浮导航栏之间留 10dp。
+    //
+    // 为什么不是直接 10 + navContentBottomInset：那个函数把安全区兜底算进了 30dp，
+    // 而导航栏自己的 SafeArea 又吃掉了真实 inset——两者对同一段空间重复预留，
+    // 实测多留了 26dp（108px/36dp 的缝）。这里回退这 26，只留 10。
+    // 数值是按真机量出来的，换机型/改底栏高度时要重新量（见 docs/V3.8）。
     return Padding(
       padding: EdgeInsets.fromLTRB(
         20,
         8,
         20,
-        8 + navContentBottomInset(context),
+        navContentBottomInset(context) - 16,
       ),
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: cardMaxWidth),
           child: ReviewStage(
-            index: _index + 1,
-            total: queue.length,
             ribbon: BookmarkRibbon(
               starred: card.starred,
               color: t.colors.accent,
@@ -651,7 +653,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
 
   /// 「显示答案」按钮（契约 §3.2：占满底部整宽）。
   ///
-  /// v3.8 用户口径：「显示答案」按钮**从当前状态降低 50% 透明度**，
+  /// v3.8 用户口径：「显示答案」按钮降低透明度（现行 80% 不透明），
   /// 点击后仍然隐藏、换成四档评分占同一块位置。
   ///
   /// 注意这里只调透明度，不是换成次要按钮样式：
@@ -659,7 +661,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   /// 底下那层淡橙还在，位置感不丢。
   Widget _showAnswerButton() => Opacity(
     key: const ValueKey('show-answer'),
-    opacity: 0.5,
+    opacity: 0.8,
     child: SizedBox(
       width: double.infinity,
       height: 56,
