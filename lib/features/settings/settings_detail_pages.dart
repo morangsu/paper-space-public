@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -13,6 +12,7 @@ import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import 'backup_bundle.dart';
 import 'backup_models.dart';
 import 'mix_quota_block.dart';
 import 'settings_repository.dart';
@@ -368,16 +368,16 @@ class _DataPageState extends ConsumerState<DataPage> {
   Future<void> _export() async {
     setState(() => _busy = true);
     try {
-      final file = await ref.read(exportServiceProvider).exportJson();
+      final file = await ref.read(exportServiceProvider).exportBundleFile();
       setState(() {
         _lastExport = file.path;
         _busy = false;
       });
       await SharePlus.instance.share(
         ShareParams(
-          files: [XFile(file.path, mimeType: 'application/json')],
+          files: [XFile(file.path, mimeType: 'application/zip')],
           subject: '纸间 · 数据导出',
-          text: '纸间数据备份（JSON）',
+          text: '纸间数据备份（含图片）',
         ),
       );
     } catch (e) {
@@ -401,11 +401,11 @@ class _DataPageState extends ConsumerState<DataPage> {
         setState(() => _busy = false);
         return;
       }
-      final text = await File(path).readAsString();
-      final decoded = jsonDecode(text);
-      if (decoded is! Map<String, dynamic>) {
-        throw const FormatException('备份文件不是 JSON 对象');
-      }
+      // format 4 是 zip（data.json + media/），format 2/3 是纯 JSON；
+      // parseBundleBytes 两种都认，旧包照旧能恢复。
+      final bytes = await File(path).readAsBytes();
+      final bundle = parseBundleBytes(bytes);
+      final decoded = bundle.json;
       final service = ref.read(restoreServiceProvider);
       final preview = await service.preview(decoded);
       if (!mounted) return;
@@ -420,6 +420,8 @@ class _DataPageState extends ConsumerState<DataPage> {
       ref.read(restoreGateProvider.notifier).set(true);
       late final RestoreReport report;
       try {
+        // 图片先落盘（幂等），再写库：库里的引用本来就已经指向这些文件名。
+        await service.restoreMedia(bundle.media);
         report = await service.apply(decoded);
       } finally {
         ref.read(restoreGateProvider.notifier).set(false);
@@ -466,7 +468,8 @@ class _DataPageState extends ConsumerState<DataPage> {
               ),
               const SizedBox(height: 6),
               Text(
-                '把科目、笔记、卡片、复习日志与设置导出为一份 JSON。不包含任何授权状态（V1 无云端授权）。',
+                '把科目、笔记、卡片、复习日志、设置与图片导出为一个备份包（.paperbak）。'
+                '不含任何授权状态与云端密钥。同步传的是同一份数据但不含图片。',
                 style: TextStyle(
                   fontSize: 11,
                   height: 1.6,

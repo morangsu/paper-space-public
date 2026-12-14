@@ -6,15 +6,19 @@ import 'package:uuid/uuid.dart';
 import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../cards/dedupe.dart';
+import '../cards/media_store.dart';
 import '../review/review_repository_impl.dart';
 import 'backup_models.dart';
 
 /// §10 合并式恢复：ID 全链路重映射、同名科目合并、去重跳过、
 /// review_logs 重映射（缺失映射置 NULL 归档）、daily_counters 按 §10.2 合并。
 class RestoreService {
-  RestoreService(this._db);
+  RestoreService(this._db, {this.media});
 
   final AppDatabase _db;
+
+  /// format 4 的备份包里带图片；不带图（旧包 / 同步包）时这里是 null 也能正常恢复。
+  final MediaStore? media;
 
   static const _uiOnlySettings = {
     'theme_mode',
@@ -22,6 +26,21 @@ class RestoreService {
     'reduced_motion',
     'seeded_version',
   };
+
+  /// 把备份包里的图片按原文件名落回私有目录。
+  ///
+  /// 库里存的是 `media:<name>`，名字对上就生效，不需要重算 hash、也不需要改写 JSON。
+  /// 文件写在事务外：它幂等（已存在就跳过），失败也不该把整次恢复回滚成半成品。
+  Future<int> restoreMedia(Map<String, Uint8List> files) async {
+    final store = media;
+    if (store == null || files.isEmpty) return 0;
+    var written = 0;
+    for (final entry in files.entries) {
+      await store.writeNamed(entry.key, entry.value);
+      written++;
+    }
+    return written;
+  }
 
   /// 只做校验与预览，不写库。
   Future<RestorePreview> preview(

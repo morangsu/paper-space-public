@@ -152,6 +152,8 @@ ParsedImport _readCollection(Database db, String container) {
   final warnings = <String>[];
   var total = 0;
   var index = 0;
+  // 含媒体引用的卡被跳过时计数，最后如实告诉用户跳了多少张。
+  var mediaRefs = 0;
 
   for (final note in notes) {
     index++;
@@ -167,6 +169,7 @@ ParsedImport _readCollection(Database db, String container) {
       total++;
       final raw = rawFields.isNotEmpty ? rawFields[0] : '';
       if (containsMediaReference(raw)) {
+        mediaRefs++;
         skipped.add(ImportSkip(index: index, reason: ImportSkipReason.media));
         continue;
       }
@@ -205,6 +208,7 @@ ParsedImport _readCollection(Database db, String container) {
     final frontRaw = rawFields.isNotEmpty ? rawFields[0] : '';
     final backRaw = rawFields.length > 1 ? rawFields[1] : '';
     if (containsMediaReference(frontRaw) || containsMediaReference(backRaw)) {
+      mediaRefs++;
       skipped.add(ImportSkip(index: index, reason: ImportSkipReason.media));
       continue;
     }
@@ -217,10 +221,9 @@ ParsedImport _readCollection(Database db, String container) {
     accepted.add(ImportRow(index: index, front: front, back: back));
   }
 
-  final mediaEntries = 0;
   warnings.add('不导入媒体文件（图片/音频）与复习历史');
   warnings.add('容器：$container；卡片类型映射：正反面 + 填空');
-  if (mediaEntries > 0) warnings.add('检测到 $mediaEntries 个媒体引用');
+  if (mediaRefs > 0) warnings.add('跳过 $mediaRefs 张含媒体引用的卡（v3.2 再支持）');
 
   return ParsedImport(
     format: 'apkg',

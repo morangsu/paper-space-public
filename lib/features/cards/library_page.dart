@@ -10,6 +10,8 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../ai/ai_entry.dart';
 import '../decks/models.dart';
+import 'media_store.dart';
+import 'media_view.dart';
 import 'models.dart';
 
 typedef _LibraryData = ({
@@ -366,6 +368,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                       card: card,
                       selected: _selectedCardIds.contains(card.id),
                       selectionMode: _selectionMode,
+                      store: ref.read(mediaStoreProvider),
                       onTap: () => _selectionMode
                           ? _toggleSelection(card.id)
                           : context.push('/card/${card.id}'),
@@ -398,6 +401,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           onLongPress: () => _enterSelection(card.id),
           onAction: (action) => _handleCardAction(card, action),
           trailing: const SizedBox(height: 10),
+          store: ref.read(mediaStoreProvider),
         );
       },
     );
@@ -687,8 +691,10 @@ class _SwipeableCard extends StatefulWidget {
     required this.onLongPress,
     required this.onAction,
     required this.trailing,
+    required this.store,
   });
 
+  final MediaStore store;
   final CardItem card;
   final bool selected;
   final bool selectionMode;
@@ -831,6 +837,7 @@ class _SwipeableCardState extends State<_SwipeableCard> {
       selectionMode: widget.selectionMode,
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,
+      store: widget.store,
     );
   }
 
@@ -933,8 +940,10 @@ class _CardTile extends StatelessWidget {
     required this.selectionMode,
     required this.onTap,
     required this.onLongPress,
+    required this.store,
   });
 
+  final MediaStore store;
   final CardItem card;
   final bool selected;
   final bool selectionMode;
@@ -1000,26 +1009,48 @@ class _CardTile extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            Text(
-              card.front,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 15,
-                height: 1.6,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              card.back,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.6,
-                color: t.colors.text3,
-              ),
+            // 契约 §2.10：列表只显示第一个文本字段；有图时右侧 44×44 缩略图。
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        card.front,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          height: 1.6,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        card.back,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.6,
+                          color: t.colors.text3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (card.firstImageValue != null) ...[
+                  const SizedBox(width: 10),
+                  MediaImage(
+                    value: card.firstImageValue!,
+                    store: store,
+                    semanticsLabel: '封面图',
+                    thumbnail: true,
+                  ),
+                ],
+              ],
             ),
           ],
         ),
@@ -1035,8 +1066,10 @@ class _GridTile extends StatelessWidget {
     required this.selectionMode,
     required this.onTap,
     required this.onLongPress,
+    required this.store,
   });
 
+  final MediaStore store;
   final CardItem card;
   final bool selected;
   final bool selectionMode;

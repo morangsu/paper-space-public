@@ -19,14 +19,16 @@ void main() {
   setUp(() => db = AppDatabase.inMemory());
   tearDown(() async => db.close());
 
-  group('format 3 版本号', () {
-    test('备份 format 是 3、schema 跟着数据库到 6', () async {
+  group('备份格式版本号', () {
+    test('备份 format 是 4、schema 跟着数据库到 6', () async {
       final pkg = await ExportService(db).buildPackage();
-      expect(pkg['format_version'], 3);
-      // v6 只动了 review_sessions（不进备份），format 仍是 3；
+      // format 4（v3.1.1）：本地导出改成 zip（data.json + media/），
+      // JSON 内部结构没变。buildPackage 本身不变，变的是落盘封装。
+      expect(pkg['format_version'], 4);
+      // v6 只动了 review_sessions（不进备份）；
       // schema 数字只是给「备份不得高于本机」用的。
       expect(pkg['schema_version'], 6);
-      expect(backupFormatVersion, 3);
+      expect(backupFormatVersion, 4);
       expect(backupSchemaVersion, 6);
     });
 

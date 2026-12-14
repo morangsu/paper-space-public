@@ -10,6 +10,7 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../ai/ai_entry.dart';
 import '../cards/cloze.dart';
+import '../cards/card_fields_view.dart';
 import '../cards/cloze_view.dart';
 import '../cards/models.dart';
 import '../decks/models.dart';
@@ -547,7 +548,12 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
           _showAnswer &&
           targetAnswer.length > 6;
       return [
-        ClozeAwareText(card: card, showAnswer: false, style: titleStyle),
+        CardFieldsView(
+          card: card,
+          showAnswer: false,
+          store: ref.read(mediaStoreProvider),
+          textStyle: titleStyle,
+        ),
         if (_showAnswer) ...[
           if (longClozeAnswer) ...[
             const SizedBox(height: 12),

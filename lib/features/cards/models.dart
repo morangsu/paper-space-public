@@ -159,6 +159,18 @@ class CardItem {
   /// 快照里各字段的值（字段 key → 文本）。
   final Map<String, String> templateValues;
 
+  /// 第一个**图片**字段的引用（没有则 null），卡库封面用。
+  String? get firstImageValue {
+    final snap = templateSnapshot;
+    if (snap == null) return null;
+    for (final field in snap.fields) {
+      if (field.type != FieldType.image) continue;
+      final v = templateValues[field.key] ?? '';
+      if (v.trim().isNotEmpty) return v;
+    }
+    return null;
+  }
+
   /// 第一个非空字段的值，列表页/预览用。
   String get firstTemplateValue {
     final snap = templateSnapshot;

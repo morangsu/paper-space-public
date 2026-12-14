@@ -143,9 +143,12 @@ class _TemplateEditorDialogState extends State<TemplateEditorDialog> {
                         ],
                         onChanged: (value) {
                           if (value == null) return;
-                          if (value != FieldType.text) {
+                          // v3.1.1：image 已可用；audio 要等 v3.2。
+                          if (value == FieldType.audio) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('图片/音频字段在下个版本开放')),
+                              const SnackBar(
+                                content: Text('音频字段将在 v3.2 开放'),
+                              ),
                             );
                             return;
                           }
