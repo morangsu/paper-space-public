@@ -111,6 +111,16 @@ void runPostFirstFrameTasks(
         diagnostics.record(e, source: 'closeAllActiveSessions');
       }
 
+      // 修掉历史遗留的坏种子卡（幂等）。放在 seed 之前：
+      // 它要处理的是「已经播种过的库」，跟这次要不要播种无关。
+      try {
+        final repaired = await SeedService(db).repairLegacySeeds();
+        // 无条件打一行：0 也要能看见，否则分不清「没跑」和「跑了没匹配上」。
+        debugPrint('[boot] repairLegacySeeds -> $repaired');
+      } catch (e) {
+        diagnostics.record(e, source: 'repairLegacySeeds');
+      }
+
       // 只在 debug 构建写示例数据；正式包保持空库（Q14 决定）。
       if (!kDebugMode) return;
       try {
