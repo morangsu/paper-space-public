@@ -50,6 +50,30 @@ ParsedImport parseApkgBytes(List<int> rawBytes) {
     entries[name] = file;
   }
 
+  // v3.2：apkg 里的媒体映射表。老格式在 zip 里叫 `media`（JSON：文件名→zip 内数字名），
+  // 新格式是 `media/` 目录下的真实文件名。两种都收。
+  final mediaIndex = <String, ArchiveFile>{};
+  final mediaJson = entries['media'];
+  if (mediaJson != null) {
+    try {
+      final decoded = jsonDecode(utf8.decode(mediaJson.readBytes() ?? const []));
+      if (decoded is Map) {
+        decoded.forEach((key, value) {
+          final entry = entries['$value'];
+          if (entry != null && key is String) mediaIndex[key] = entry;
+        });
+      }
+    } catch (_) {
+      // 映射表坏了不影响文字导入，音频按缺失处理。
+    }
+  }
+  for (final entry in entries.entries) {
+    if (entry.key.startsWith('media/')) {
+      final name = entry.key.substring('media/'.length);
+      if (name.isNotEmpty) mediaIndex[name] = entry.value;
+    }
+  }
+
   ArchiveFile? collectionEntry;
   String container = '';
   for (final candidate in const ['collection.anki21b', 'collection.anki21', 'collection.anki2']) {
@@ -82,7 +106,7 @@ ParsedImport parseApkgBytes(List<int> rawBytes) {
     dbFile.writeAsBytesSync(dbBytes);
     final db = sqlite3.open(dbFile.path, mode: OpenMode.readOnly);
     try {
-      return _readCollection(db, container);
+      return _readCollection(db, container, mediaIndex);
     } finally {
       db.close();
     }
@@ -95,7 +119,11 @@ ParsedImport parseApkgBytes(List<int> rawBytes) {
   }
 }
 
-ParsedImport _readCollection(Database db, String container) {
+ParsedImport _readCollection(
+  Database db,
+  String container,
+  Map<String, ArchiveFile> mediaIndex,
+) {
   final hasNoteTypes = db
       .select("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'notetypes'")
       .isNotEmpty;
@@ -154,6 +182,8 @@ ParsedImport _readCollection(Database db, String container) {
   var index = 0;
   // 含媒体引用的卡被跳过时计数，最后如实告诉用户跳了多少张。
   var mediaRefs = 0;
+  // v3.2：真正解出来的音频字节（文件名 -> 条目），导入时写进 media/。
+  final audioFiles = <String, ArchiveFile>{};
 
   for (final note in notes) {
     index++;
@@ -169,8 +199,36 @@ ParsedImport _readCollection(Database db, String container) {
       total++;
       final raw = rawFields.isNotEmpty ? rawFields[0] : '';
       if (containsMediaReference(raw)) {
-        mediaRefs++;
-        skipped.add(ImportSkip(index: index, reason: ImportSkipReason.media));
+        // v3.2：只有「纯音频」的引用能被保下来；图片仍跳过（图片走自定义模板）。
+        final sound = extractSoundName(raw);
+        if (sound == null || !mediaIndex.containsKey(sound)) {
+          mediaRefs++;
+          skipped.add(ImportSkip(index: index, reason: ImportSkipReason.media));
+          continue;
+        }
+        final text = stripHtml(removeSoundTags(raw)).trim();
+        if (text.isEmpty) {
+          mediaRefs++;
+          skipped.add(ImportSkip(index: index, reason: ImportSkipReason.invalid, detail: '只有音频没有文本'));
+          continue;
+        }
+        audioFiles[sound] = mediaIndex[sound]!;
+        try {
+          final template = ClozeTemplate.parse(text);
+          accepted.add(ImportRow(
+            index: index,
+            front: template.render(targetOrd: template.ords.first),
+            back: template.fullText,
+            clozeText: text,
+            audioRef: sound,
+          ));
+        } on ClozeParseException catch (e) {
+          skipped.add(ImportSkip(
+            index: index,
+            reason: ImportSkipReason.invalid,
+            detail: '填空格式不支持：${e.message}',
+          ));
+        }
         continue;
       }
       final text = stripHtml(raw).trim();
@@ -208,8 +266,29 @@ ParsedImport _readCollection(Database db, String container) {
     final frontRaw = rawFields.isNotEmpty ? rawFields[0] : '';
     final backRaw = rawFields.length > 1 ? rawFields[1] : '';
     if (containsMediaReference(frontRaw) || containsMediaReference(backRaw)) {
-      mediaRefs++;
-      skipped.add(ImportSkip(index: index, reason: ImportSkipReason.media));
+      // v3.2 契约 §2.12：音频只做「导入保留」。
+      // apkg 的写法是正面文本 + [sound:xxx.mp3]；把声音抠出来，文字照常入卡。
+      final sound =
+          extractSoundName(frontRaw) ?? extractSoundName(backRaw);
+      if (sound == null || !mediaIndex.containsKey(sound)) {
+        mediaRefs++;
+        skipped.add(ImportSkip(index: index, reason: ImportSkipReason.media));
+        continue;
+      }
+      final front = stripHtml(removeSoundTags(frontRaw)).trim();
+      final back = stripHtml(removeSoundTags(backRaw)).trim();
+      if (front.isEmpty) {
+        mediaRefs++;
+        skipped.add(ImportSkip(index: index, reason: ImportSkipReason.invalid, detail: '只有音频没有文本'));
+        continue;
+      }
+      audioFiles[sound] = mediaIndex[sound]!;
+      accepted.add(ImportRow(
+        index: index,
+        front: front,
+        back: back,
+        audioRef: sound,
+      ));
       continue;
     }
     final front = stripHtml(frontRaw).trim();
@@ -221,9 +300,12 @@ ParsedImport _readCollection(Database db, String container) {
     accepted.add(ImportRow(index: index, front: front, back: back));
   }
 
-  warnings.add('不导入媒体文件（图片/音频）与复习历史');
+  warnings.add('不导入复习历史');
   warnings.add('容器：$container；卡片类型映射：正反面 + 填空');
-  if (mediaRefs > 0) warnings.add('跳过 $mediaRefs 张含媒体引用的卡（v3.2 再支持）');
+  if (audioFiles.isNotEmpty) {
+    warnings.add('已保留 ${audioFiles.length} 个音频文件，随卡一起导入');
+  }
+  if (mediaRefs > 0) warnings.add('跳过 $mediaRefs 张含图片引用的卡（图片请用自定义模板手动加）');
 
   return ParsedImport(
     format: 'apkg',
@@ -231,8 +313,23 @@ ParsedImport _readCollection(Database db, String container) {
     accepted: accepted,
     skipped: skipped,
     warnings: warnings,
+    audio: {
+      for (final entry in audioFiles.entries)
+        entry.key: entry.value.readBytes() ?? const <int>[],
+    },
   );
 }
+
+/// 从 Anki 的 `[sound:xxx.mp3]` 里取出文件名。没有则返回 null。
+String? extractSoundName(String raw) {
+  final match = RegExp(r'\[sound:([^\]]+)\]').firstMatch(raw);
+  final name = match?.group(1)?.trim();
+  return (name == null || name.isEmpty) ? null : name;
+}
+
+/// 去掉 `[sound:...]` 标记，剩下的才是要显示的文字。
+String removeSoundTags(String raw) =>
+    raw.replaceAll(RegExp(r'\[sound:[^\]]+\]'), '');
 
 Map<String, dynamic>? _tryDecodeJson(String? raw) {
   if (raw == null || raw.isEmpty) return null;

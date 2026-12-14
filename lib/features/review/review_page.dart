@@ -553,6 +553,9 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
           showAnswer: false,
           store: ref.read(mediaStoreProvider),
           textStyle: titleStyle,
+          // 契约 §2.12：默认关，设置 · 学习参数 里可开。
+          autoPlayAudio:
+              ref.watch(settingsProvider).valueOrNull?.audioAutoPlay ?? false,
         ),
         if (_showAnswer) ...[
           if (longClozeAnswer) ...[

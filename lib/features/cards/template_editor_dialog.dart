@@ -156,15 +156,10 @@ class _TemplateEditorDialogState extends State<TemplateEditorDialog> {
                         ],
                         onChanged: (value) {
                           if (value == null) return;
-                          // v3.1.1：image 已可用；audio 要等 v3.2。
-                          if (value == FieldType.audio) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('音频字段将在 v3.2 开放'),
-                              ),
-                            );
-                            return;
-                          }
+                          // v3.2：三种类型都可选了。
+                          // 注意 audio 契约写的是「只在导入时自动带」——
+                          // 手动建模板允许选，但编辑器里不给录音入口，
+                          // 只能像图片一样从文件里挑已有音频。
                           setState(() => _fields[i].type = value);
                         },
                       ),

@@ -76,7 +76,10 @@ final exportServiceProvider = Provider<ExportService>(
 );
 
 final importServiceProvider = Provider<ImportService>(
-  (ref) => ImportService(ref.watch(databaseProvider)),
+  (ref) => ImportService(
+    ref.watch(databaseProvider),
+    media: ref.watch(mediaStoreProvider),
+  ),
 );
 
 final trashRepositoryProvider = Provider<TrashRepository>(

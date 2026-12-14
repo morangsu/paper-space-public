@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/tokens.dart';
+import 'audio_bar.dart';
 import 'cloze_view.dart';
 import 'media_store.dart';
 import 'media_view.dart';
@@ -22,6 +23,7 @@ class CardFieldsView extends StatelessWidget {
     required this.store,
     this.textStyle,
     this.showFieldLabels = false,
+    this.autoPlayAudio = false,
   });
 
   final CardItem card;
@@ -31,6 +33,11 @@ class CardFieldsView extends StatelessWidget {
 
   /// 详情页显示字段名标签；复习页不显示。
   final bool showFieldLabels;
+
+  /// v3.2 契约 §2.12：正面音频自动播放（默认关）。
+  ///
+  /// 只有复习页正面会传 true；详情页/卡库永远不自动出声。
+  final bool autoPlayAudio;
 
   @override
   Widget build(BuildContext context) {
@@ -69,6 +76,16 @@ class CardFieldsView extends StatelessWidget {
             value: value,
             store: store,
             semanticsLabel: field.label,
+          ),
+        );
+      } else if (field.type == FieldType.audio) {
+        // v3.2 契约 §2.12：播放条**内联在卡片里**，题干下方。
+        children.add(
+          AudioBar(
+            value: value,
+            store: store,
+            semanticsLabel: field.label,
+            autoPlay: autoPlayAudio,
           ),
         );
       } else {

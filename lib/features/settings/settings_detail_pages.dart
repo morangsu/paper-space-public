@@ -324,6 +324,9 @@ class SchedulerPage extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 16),
+        // v3.2 契约 §2.12：正面音频自动播放，**默认关**。
+        const _AudioAutoPlayBlock(),
+        const SizedBox(height: 16),
         const MixQuotaSettingsBlock(),
       ],
     );
@@ -347,6 +350,44 @@ class SchedulerPage extends ConsumerWidget {
               value,
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// v3.2 契约 §2.12：「正面音频自动播放」开关。
+///
+/// **默认关** —— 契约原话「复习时突然出声很吓人，需要你自己开」。
+class _AudioAutoPlayBlock extends ConsumerWidget {
+  const _AudioAutoPlayBlock();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = PaperTheme.of(context);
+    final settings =
+        ref.watch(settingsProvider).valueOrNull ?? const AppSettings();
+    return PaperCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            '音频',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('正面音频自动播放', style: TextStyle(fontSize: 13)),
+            subtitle: Text(
+              '默认关闭。复习时突然出声很吓人，需要你自己开。',
+              style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+            ),
+            value: settings.audioAutoPlay,
+            onChanged: (value) => ref
+                .read(settingsProvider.notifier)
+                .mutate((s) => s.copyWith(audioAutoPlay: value)),
           ),
         ],
       ),

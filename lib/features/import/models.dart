@@ -22,6 +22,7 @@ class ImportRow {
     required this.front,
     required this.back,
     this.clozeText = '',
+    this.audioRef = '',
   });
 
   final int index;
@@ -31,10 +32,22 @@ class ImportRow {
   /// 填空卡的原始文本（含 {{cN::...}}）；正反面卡为空。
   final String clozeText;
 
+  /// v3.2：从 apkg 里解出的音频引用（`media:<name>`）。
+  ///
+  /// 空串表示没有音频。只做导入保留，不做录音/裁剪/变速。
+  final String audioRef;
+
+  bool get hasAudio => audioRef.isNotEmpty;
+
   bool get isCloze => clozeText.isNotEmpty;
 
-  String get dedupeKeySource =>
-      isCloze ? clozeDedupeKey(clozeText) : dedupeKey(front: front, back: back);
+  /// 音频卡的语义是「文字 + 音」：同文字不同音频是两张卡，
+  /// 所以去重键里带上音频引用，否则第二条会被误判重复丢掉。
+  String get dedupeKeySource {
+    if (isCloze) return clozeDedupeKey(clozeText);
+    final base = dedupeKey(front: front, back: back);
+    return hasAudio ? '$base|$audioRef' : base;
+  }
 
   /// 该行会派生的卡片数量（填空卡按唯一 cN 数）。
   int get derivedCardCount {
@@ -110,6 +123,7 @@ class ParsedImport {
     required this.accepted,
     required this.skipped,
     required this.warnings,
+    this.audio = const {},
   });
 
   final String format;
@@ -117,4 +131,11 @@ class ParsedImport {
   final List<ImportRow> accepted;
   final List<ImportSkip> skipped;
   final List<String> warnings;
+
+  /// v3.2：apkg 里解出来的音频原字节（文件名 -> 字节）。
+  ///
+  /// 放在解析产物里而不是让调用方重开 zip：
+  /// 解析跑在后台 isolate，再解一次要重复 IO。
+  /// CSV 没有音频，恒为空。
+  final Map<String, List<int>> audio;
 }

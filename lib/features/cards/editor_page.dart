@@ -8,6 +8,7 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import 'cloze.dart';
 import 'cloze_view.dart';
+import 'audio_field.dart';
 import 'image_field.dart';
 import 'models.dart';
 import 'templates.dart';
@@ -507,18 +508,22 @@ class _EditorPageState extends ConsumerState<EditorPage> {
             onChanged: (value) =>
                 setState(() => _templateFields[field.key]?.text = value),
           )
+        else if (field.type == FieldType.audio)
+          // v3.2：只做导入保留（挑已有音频文件），不做录音。
+          AudioFieldEditor(
+            label: field.label,
+            value: _templateFields[field.key]?.text ?? '',
+            store: ref.read(mediaStoreProvider),
+            onChanged: (value) =>
+                setState(() => _templateFields[field.key]?.text = value),
+          )
         else
           TextField(
             controller: _templateFields[field.key],
             maxLines: 4,
             minLines: 2,
             textInputAction: TextInputAction.newline,
-            decoration: InputDecoration(
-              hintText: '填写${field.label}…',
-              helperText: field.type == FieldType.audio
-                  ? '音频字段将在 v3.2 开放'
-                  : null,
-            ),
+            decoration: InputDecoration(hintText: '填写${field.label}…'),
           ),
         const SizedBox(height: 16),
       ],
