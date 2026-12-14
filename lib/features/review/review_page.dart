@@ -21,7 +21,28 @@ import 'mix_entry.dart';
 import 'review_chips.dart';
 import 'review_controls.dart';
 import 'review_repository.dart';
+import 'card_snapshot.dart';
 import 'review_stage.dart';
+
+/// 一次可撤销评分的完整记录（v3.14）。
+///
+/// 除了数据回滚所需的一切（快照、时间、兄弟卡），还带着 UI 退回所需的
+/// [index]——撤销不只是改数据，还要把用户带回那张卡。
+class _UndoRecord {
+  const _UndoRecord({
+    required this.cardId,
+    required this.index,
+    required this.reviewedAt,
+    required this.snapshot,
+    required this.siblingIds,
+  });
+
+  final int cardId;
+  final int index;
+  final DateTime reviewedAt;
+  final CardSnapshot snapshot;
+  final List<int> siblingIds;
+}
 
 class ReviewPage extends ConsumerStatefulWidget {
   const ReviewPage({super.key});
@@ -40,6 +61,24 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   String? _error;
   DateTime _shownAt = DateTime.now().toUtc();
   Timer? _leaseTimer;
+
+  /// 撤销所需的上一次评分快照（v3.14）。
+  ///
+  /// 只保留**最后一次**：撤销是「刚点错，立刻撤」，堆栈没有意义，
+  /// 而且留着多条会诱使用户去撤很久以前的评分——那需要重算整条 FSRS 链，
+  /// 数据风险远大于收益。
+  _UndoRecord? _undo;
+  Timer? _undoTimer;
+
+  /// 撤销窗口。
+  ///
+  /// 第一版 6 秒，真机上**根本来不及**：从「点错档位」到「意识到点错」
+  /// 本身就要一两秒，再抬手去够撤销条，6 秒常常已经过期（实测点的时候
+  /// 条已经消失，表现为"点了没反应"）。
+  ///
+  /// 10 秒是平衡：足够意识到并点中，又不至于长时间占着卡片上方的位置。
+  /// 撤销条在倒计时结束后自己消失，不需要用户处理。
+  static const _undoWindow = Duration(seconds: 10);
 
   bool _autoKick = false;
 
@@ -140,6 +179,11 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     final card = queue[_index];
     final at = DateTime.now().toUtc();
     final elapsedMs = at.difference(_shownAt).inMilliseconds;
+
+    // 评分前抓快照：`review_logs` 不存评分前的 stability/difficulty，
+    // 一旦 submitReview 跑完这些值就没了，事后无法精确恢复（见 CardSnapshot）。
+    final snapshot = await _captureSnapshot(card.id);
+    final siblings = _siblingIdsOf(card);
     try {
       await ref
           .read(reviewRepositoryProvider)
@@ -151,6 +195,18 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
             elapsedMs: elapsedMs,
           );
       if (!mounted) return;
+      // 先记下撤销所需的全部信息，再前进一张。
+      if (snapshot != null) {
+        _armUndo(
+          _UndoRecord(
+            cardId: card.id,
+            index: _index,
+            reviewedAt: at,
+            snapshot: snapshot,
+            siblingIds: siblings,
+          ),
+        );
+      }
       setState(() {
         _index += 1;
         _showAnswer = false;
@@ -171,6 +227,67 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  /// 读一张卡的当前快照，供撤销用。读不到就返回 null（撤销按钮不显示）。
+  Future<CardSnapshot?> _captureSnapshot(int cardId) async {
+    try {
+      return await ref.read(reviewRepositoryProvider).snapshotOf(cardId);
+    } on Object {
+      return null;
+    }
+  }
+
+  /// 同一笔记下的其它卡（评分时会被自动埋藏，撤销要一并恢复）。
+  List<int> _siblingIdsOf(CardItem card) => [
+    for (final c in _cards)
+      if (c.noteId == card.noteId && c.id != card.id) c.id,
+  ];
+
+  /// 显示撤销条并启动倒计时。
+  void _armUndo(_UndoRecord record) {
+    _undoTimer?.cancel();
+    setState(() => _undo = record);
+    _undoTimer = Timer(_undoWindow, () {
+      if (mounted) setState(() => _undo = null);
+    });
+  }
+
+  /// 撤销上一次评分：数据回滚 + UI 退回那一张卡。
+  Future<void> _undoLast() async {
+    final undo = _undo;
+    final session = _session;
+    if (undo == null || session == null) return;
+    _undoTimer?.cancel();
+    setState(() => _undo = null);
+    try {
+      await ref
+          .read(reviewRepositoryProvider)
+          .undoLastReview(
+            sessionId: session.sessionId,
+            cardId: undo.cardId,
+            reviewedAt: undo.reviewedAt,
+            snapshot: undo.snapshot,
+            siblingCardIds: undo.siblingIds,
+          );
+      ref.read(dataRevisionProvider.notifier).bump();
+      if (!mounted) return;
+      setState(() {
+        // 退回被撤销的那一张：_index 指向它，并重置答题态。
+        _index = undo.index;
+        _showAnswer = false;
+        _selectedOption = null;
+        _shownAt = DateTime.now().toUtc();
+      });
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('已撤销，这张卡回到待复习')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('撤销失败：$e')));
     }
   }
 
@@ -434,16 +551,76 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: cardMaxWidth),
-          child: ReviewStage(
-            ribbon: BookmarkRibbon(
-              starred: card.starred,
-              color: t.colors.accent,
-              onTap: () => _toggleStar(card),
-            ),
-            header: _stageHeader(card, t),
-            content: _cardContent(card, t),
-            controls: _buildControls(card, reduceMotion),
-            footerHint: _showAnswer ? AppStrings.gradeHint : null,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // v3.14 撤销条放在**卡片外面**。
+              //
+              // 第一版浮在卡片里（Stack + Positioned top:6），真机上点了没反应：
+              // 卡片内部的滚动区盖住了它，并且压着「学习中」徽标。
+              // 挪到卡外既不挡内容，也不参与卡片的手势竞争。
+              //
+              // 高度固定为 0 或 34：有没有撤销可用不该让卡片跳一下，
+              // 所以用 AnimatedSize 而不是条件插入/移除。
+              AnimatedSize(
+                duration: reduceMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 150),
+                child: _undo == null
+                    ? const SizedBox(height: 0, width: double.infinity)
+                    : Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Center(child: _undoBar(t)),
+                      ),
+              ),
+              Expanded(
+                child: ReviewStage(
+                  ribbon: BookmarkRibbon(
+                    starred: card.starred,
+                    color: t.colors.accent,
+                    onTap: () => _toggleStar(card),
+                  ),
+                  header: _stageHeader(card, t),
+                  content: _cardContent(card, t),
+                  controls: _buildControls(card, reduceMotion),
+                  footerHint: _showAnswer ? AppStrings.gradeHint : null,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 撤销条（v3.14）。
+  ///
+  /// 为什么不放在底部：底部已经被「显示答案 / 四档评分」占满，
+  /// 再塞一条会把刚记住位置的按钮又挤走（这正是 v3.8 修过的问题）。
+  /// 放顶部不遮正文——正文从卡片上部开始，且它会自己消失。
+  Widget _undoBar(PaperTheme t) {
+    return Material(
+      color: t.colors.accent,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: _undoLast,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.undo, size: 15, color: t.colors.onAccent),
+              const SizedBox(width: 6),
+              Text(
+                '撤销',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: t.colors.onAccent,
+                ),
+              ),
+            ],
           ),
         ),
       ),

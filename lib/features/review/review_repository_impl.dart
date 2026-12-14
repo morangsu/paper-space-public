@@ -6,6 +6,7 @@ import 'package:drift/drift.dart';
 import '../../core/db/database.dart';
 import '../../core/format.dart';
 import '../cards/models.dart';
+import 'card_snapshot.dart';
 import '../decks/deck_tree.dart';
 import '../decks/models.dart';
 import 'fsrs.dart';
@@ -754,6 +755,131 @@ class DriftReviewRepository implements ReviewRepository {
       );
     });
   }
+
+  @override
+  Future<CardSnapshot> snapshotOf(int cardId) async {
+    final rows = await (_db.select(
+      _db.cards,
+    )..where((t) => t.id.equals(cardId))).get();
+    if (rows.isEmpty) throw StateError('卡片不存在');
+    return CardSnapshot.fromRow(rows.first);
+  }
+
+  /// 撤销刚刚的一次评分（v3.14）。
+  ///
+  /// ## 为什么要恢复五处，而不是只改卡片
+  ///
+  /// 一次 [submitReview] 在同一个事务里动了这些地方：
+  ///   1. `cards`：state/step_idx/stability/difficulty/due/last_review/reps/lapses/leech
+  ///   2. `review_logs`：插了一条新日志
+  ///   3. `daily_counters`：review_count/new_count +1，reserved_* -1
+  ///   4. `review_sessions`：reserved_* -1
+  ///   5. 兄弟卡的 `buried_until`（autoBurySiblings 打开时）
+  ///
+  /// 少恢复任何一处数据就自相矛盾：只改卡片不动日志，统计会把撤销掉的那次
+  /// 算进正确率；不动计数器，用户等于白拿一次额度。
+  ///
+  /// ## 为什么用外部传进来的 [snapshot]
+  ///
+  /// `review_logs` 只存 `stability_after` / `difficulty_after`，
+  /// **评分前的值没有存**。第一版想「恢复成上一条日志的值」，那是错的：
+  /// 新卡首评时上一条根本不存在，经历过 learning 步骤时也回不到原值——
+  /// 结果是把卡片推进一个从未存在过的状态。
+  /// 所以由调用方在评分前读出整行，撤销时按快照逐字段写回。
+  ///
+  /// ## 只允许撤销最后一条
+  ///
+  /// 历史日志一旦被后续评分叠上去，回滚中间那条要重算整条 FSRS 链，
+  /// 风险远大于收益。所以只支持「刚点错，立刻撤」，用 [reviewedAt]
+  /// 精确匹配最新日志来保证。
+  @override
+  Future<int> undoLastReview({
+    required String sessionId,
+    required int cardId,
+    required DateTime reviewedAt,
+    required CardSnapshot snapshot,
+    required List<int> siblingCardIds,
+  }) async {
+    return _db.transaction(() async {
+      // 1) 找到要撤销的日志，确认它确实是这张卡最新的一条。
+      final logs = await (_db.select(_db.reviewLogs)
+            ..where((t) => t.cardId.equals(cardId))
+            ..orderBy([(t) => OrderingTerm.desc(t.reviewedAt)])
+            ..limit(1))
+          .get();
+      if (logs.isEmpty) throw StateError('没有可撤销的复习记录');
+      final log = logs.first;
+      if (log.reviewedAt != reviewedAt.millisecondsSinceEpoch) {
+        throw StateError('只能撤销最后一次评分');
+      }
+
+      // 2) 卡片按快照逐字段写回——撤销后与评分前完全一致。
+      await (_db.update(_db.cards)..where((t) => t.id.equals(cardId))).write(
+        snapshot.toCompanion(),
+      );
+
+      // 3) 删掉那条日志。
+      await (_db.delete(_db.reviewLogs)..where((t) => t.id.equals(log.id)))
+          .go();
+
+      // 4) 兄弟卡解除自动埋藏（submitReview 里埋的，撤销要清掉）。
+      //    只清这一批 id，不碰用户自己手动埋的其它卡。
+      if (siblingCardIds.isNotEmpty) {
+        await (_db.update(_db.cards)..where(
+              (t) => t.id.isIn(siblingCardIds) & t.buriedUntil.isNotNull(),
+            ))
+            .write(const CardsCompanion(buriedUntil: Value(null)));
+      }
+
+      // 5) 计数器与预留回退：与 submitReview 的 UPDATE 完全镜像。
+      final sessions = await (_db.select(
+        _db.reviewSessions,
+      )..where((t) => t.id.equals(sessionId))).get();
+      if (sessions.isNotEmpty) {
+        final session = sessions.first;
+        final cardRows = await (_db.select(
+          _db.cards,
+        )..where((t) => t.id.equals(cardId))).get();
+        if (cardRows.isNotEmpty) {
+          final deckId = cardRows.first.deckId;
+          final wasNew = log.stateBefore == CardState.newCard.value;
+          final alwaysReserved = session.deckId != null ||
+              (session.reservedByDeck ?? '').contains('"\$deckId"');
+          final decrement = alwaysReserved ? 1 : 0;
+
+          await _db.customStatement(
+            '''
+            UPDATE daily_counters
+               SET review_count = MAX(0, review_count - 1),
+                   reserved_review = reserved_review + ?,
+                   new_count = MAX(0, new_count - ?),
+                   reserved_new = reserved_new + ?
+             WHERE date_local = ? AND deck_id = ?
+            ''',
+            [
+              decrement,
+              wasNew ? 1 : 0,
+              wasNew ? decrement : 0,
+              session.dateLocal,
+              deckId,
+            ],
+          );
+          await _db.customStatement(
+            '''
+            UPDATE review_sessions
+               SET reserved_review = reserved_review + ?,
+                   reserved_new = reserved_new + ?
+             WHERE id = ?
+            ''',
+            [decrement, wasNew ? decrement : 0, sessionId],
+          );
+        }
+      }
+
+      return cardId;
+    });
+  }
+
 
   @override
   Future<void> finishSession({

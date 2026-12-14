@@ -1,4 +1,5 @@
 import '../cards/models.dart';
+import 'card_snapshot.dart';
 import 'fsrs.dart';
 import 'mix_review.dart';
 
@@ -134,6 +135,29 @@ abstract interface class ReviewRepository {
     required Grade grade,
     required DateTime at,
     required int elapsedMs,
+  });
+
+  /// 读一张卡的当前快照，供 [undoLastReview] 回滚用（v3.14）。
+  Future<CardSnapshot> snapshotOf(int cardId);
+
+  /// 撤销**刚刚**的一次评分（v3.14）。
+  ///
+  /// 为什么需要：复习时点错档位（该点「简单」点了「重来」）代价很大——
+  /// FSRS 会把这张卡的间隔砍掉一大截，而且没有任何补救手段。
+  /// 这是高频操作、误触代价高、且不可挽回，所以必须有撤销。
+  ///
+  /// 只允许撤销**最后一次**评分（[reviewedAt] 必须与库里最新的那条日志一致），
+  /// 撤早了或撤错了都会拒绝，避免把历史记录改乱。
+  ///
+  /// [snapshot] 是评分**前**读出的整行快照（见 [CardSnapshot] 说明为什么必须存），
+  /// [siblingCardIds] 是评分时被自动埋藏的同笔记兄弟卡，撤销要把它们的
+  /// `buried_until` 一并清掉。
+  Future<int> undoLastReview({
+    required String sessionId,
+    required int cardId,
+    required DateTime reviewedAt,
+    required CardSnapshot snapshot,
+    required List<int> siblingCardIds,
   });
 
   /// 正常结束会话：按 session 剩余预留归还，幂等。
