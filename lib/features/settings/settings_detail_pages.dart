@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -9,11 +8,15 @@ import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../app/app_shell.dart';
+import '../../core/app_version.dart';
 import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import '../ai/ann_index.dart';
+import 'backup_bundle.dart';
 import 'backup_models.dart';
+import 'mix_quota_block.dart';
 import 'settings_repository.dart';
 
 class AppearancePage extends ConsumerWidget {
@@ -322,6 +325,11 @@ class SchedulerPage extends ConsumerWidget {
             ],
           ),
         ),
+        const SizedBox(height: 16),
+        // v3.2 契约 §2.12：正面音频自动播放，**默认关**。
+        const _AudioAutoPlayBlock(),
+        const SizedBox(height: 16),
+        const MixQuotaSettingsBlock(),
       ],
     );
   }
@@ -351,6 +359,44 @@ class SchedulerPage extends ConsumerWidget {
   }
 }
 
+/// v3.2 契约 §2.12：「正面音频自动播放」开关。
+///
+/// **默认关** —— 契约原话「复习时突然出声很吓人，需要你自己开」。
+class _AudioAutoPlayBlock extends ConsumerWidget {
+  const _AudioAutoPlayBlock();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = PaperTheme.of(context);
+    final settings =
+        ref.watch(settingsProvider).valueOrNull ?? const AppSettings();
+    return PaperCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            '音频',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('正面音频自动播放', style: TextStyle(fontSize: 13)),
+            subtitle: Text(
+              '默认关闭。复习时突然出声很吓人，需要你自己开。',
+              style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+            ),
+            value: settings.audioAutoPlay,
+            onChanged: (value) => ref
+                .read(settingsProvider.notifier)
+                .mutate((s) => s.copyWith(audioAutoPlay: value)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class DataPage extends ConsumerStatefulWidget {
   const DataPage({super.key});
 
@@ -362,19 +408,53 @@ class _DataPageState extends ConsumerState<DataPage> {
   bool _busy = false;
   String? _lastExport;
 
+  /// v3.5：重建向量索引的进行中状态与上一次结果。
+  bool _indexBusy = false;
+  String? _indexNote;
+
+  /// v3.5：「重建向量索引」（契约 §2.17 的诊断入口）。
+  ///
+  /// 平时不用点：卡片增删改后召回会自动重建。它存在的意义是
+  /// 「怀疑索引和库不一致」时有个确定性的复位手段。
+  Future<void> _rebuildIndex() async {
+    final deck = ref.read(currentDeckProvider);
+    if (deck == null) return;
+    setState(() => _indexBusy = true);
+    try {
+      final index = await ref.read(vectorRecallProvider).rebuildIndex(deck.id);
+      if (!mounted) return;
+      setState(() {
+        _indexBusy = false;
+        _indexNote = index == null
+            ? '「${deck.name}」还没有可索引的卡片'
+            : '已重建「${deck.name}」：${index.length} 张卡'
+                  '${index.skipped > 0 ? '（跳过 ${index.skipped} 张没有可嵌入文本的）' : ''}'
+                  ' · ${index.hasIvf ? '${index.clusterCount} 簇' : '暴力扫描'}'
+                  ' · ${index.buildMs}ms';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _indexBusy = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('重建索引失败：$e')));
+    }
+  }
+
+
   Future<void> _export() async {
     setState(() => _busy = true);
     try {
-      final file = await ref.read(exportServiceProvider).exportJson();
+      final file = await ref.read(exportServiceProvider).exportBundleFile();
       setState(() {
         _lastExport = file.path;
         _busy = false;
       });
       await SharePlus.instance.share(
         ShareParams(
-          files: [XFile(file.path, mimeType: 'application/json')],
+          files: [XFile(file.path, mimeType: 'application/zip')],
           subject: '纸间 · 数据导出',
-          text: '纸间数据备份（JSON）',
+          text: '纸间数据备份（含图片）',
         ),
       );
     } catch (e) {
@@ -398,11 +478,11 @@ class _DataPageState extends ConsumerState<DataPage> {
         setState(() => _busy = false);
         return;
       }
-      final text = await File(path).readAsString();
-      final decoded = jsonDecode(text);
-      if (decoded is! Map<String, dynamic>) {
-        throw const FormatException('备份文件不是 JSON 对象');
-      }
+      // format 4 是 zip（data.json + media/），format 2/3 是纯 JSON；
+      // parseBundleBytes 两种都认，旧包照旧能恢复。
+      final bytes = await File(path).readAsBytes();
+      final bundle = parseBundleBytes(bytes);
+      final decoded = bundle.json;
       final service = ref.read(restoreServiceProvider);
       final preview = await service.preview(decoded);
       if (!mounted) return;
@@ -417,6 +497,8 @@ class _DataPageState extends ConsumerState<DataPage> {
       ref.read(restoreGateProvider.notifier).set(true);
       late final RestoreReport report;
       try {
+        // 图片先落盘（幂等），再写库：库里的引用本来就已经指向这些文件名。
+        await service.restoreMedia(bundle.media);
         report = await service.apply(decoded);
       } finally {
         ref.read(restoreGateProvider.notifier).set(false);
@@ -463,7 +545,8 @@ class _DataPageState extends ConsumerState<DataPage> {
               ),
               const SizedBox(height: 6),
               Text(
-                '把科目、笔记、卡片、复习日志与设置导出为一份 JSON。不包含任何授权状态（V1 无云端授权）。',
+                '把科目、笔记、卡片、复习日志、设置与图片导出为一个备份包（.paperbak）。'
+                '不含任何授权状态与云端密钥。同步传的是同一份数据但不含图片。',
                 style: TextStyle(
                   fontSize: 11,
                   height: 1.6,
@@ -474,7 +557,7 @@ class _DataPageState extends ConsumerState<DataPage> {
               FilledButton.icon(
                 onPressed: _busy ? null : _export,
                 icon: const Icon(Icons.ios_share, size: 18),
-                label: Text(_busy ? '导出中…' : AppStrings.exportJson),
+                label: Text(_busy ? '导出中…' : AppStrings.exportBackup),
               ),
               if (_lastExport != null)
                 Padding(
@@ -498,8 +581,8 @@ class _DataPageState extends ConsumerState<DataPage> {
               ),
               const SizedBox(height: 6),
               Text(
-                '合并式恢复：同名科目合并、冲突内容按去重键跳过、复习日志与计数器随包恢复；'
-                '恢复前会先归还本地未完成会话的名额。兼容 M1a 导出的 v1 文件。',
+                '合并式恢复：同名科目合并、冲突内容按去重键跳过、图片与复习日志随包恢复；'
+                '恢复前会先归还本地未完成会话的名额。兼容旧版导出的纯 JSON 文件。',
                 style: TextStyle(
                   fontSize: 11,
                   height: 1.6,
@@ -510,7 +593,7 @@ class _DataPageState extends ConsumerState<DataPage> {
               FilledButton.icon(
                 onPressed: _busy ? null : _restore,
                 icon: const Icon(Icons.settings_backup_restore, size: 18),
-                label: Text(_busy ? '恢复中…' : '从备份恢复（JSON）'),
+                label: Text(_busy ? '恢复中…' : AppStrings.restoreBackup),
               ),
             ],
           ),
@@ -570,6 +653,42 @@ class _DataPageState extends ConsumerState<DataPage> {
           ),
         ),
         const SizedBox(height: 16),
+        PaperCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                '向量索引',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '本地检索默认逐条比对；卡量超过 ${AnnConfig.cardThreshold} 张、'
+                '或一次召回超过 ${AnnConfig.latencyThresholdMs}ms 时自动建倒排索引。'
+                '重建不会改变任何卡片内容，只是重算索引。',
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.6,
+                  color: t.colors.hint,
+                ),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _indexBusy ? null : _rebuildIndex,
+                icon: const Icon(Icons.speed, size: 18),
+                label: Text(_indexBusy ? '重建中…' : '重建向量索引'),
+              ),
+              if (_indexNote != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    _indexNote!,
+                    style: TextStyle(fontSize: 10, color: t.colors.hint),
+                  ),
+                ),
+            ],
+          ),
+        ),
         PaperCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -646,7 +765,9 @@ class AboutPage extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 20),
-              _line(context, '版本', '1.0.0'),
+              // 版本号以前硬编码成 1.0.0，实际早已是 2.0.0，这里改回真的。
+              // 现在取构建注入的版本（与 pubspec.yaml 的 version 一致）。
+              _line(context, '版本', appVersionString),
               _line(context, '包名', 'io.github.morangsu.paperspace'),
               _line(context, '调度引擎', 'dart-fsrs 2.0.1（FSRS-6，纯 Dart）'),
               _line(context, '数据', '本地 SQLite（Drift），不上传'),

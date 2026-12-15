@@ -44,6 +44,7 @@ class _FakeCards implements CardRepository {
   @override
   Future<List<CardItem>> listCards({
     required int deckId,
+    List<int>? deckIds,
     String query = '',
     List<String> tags = const [],
   }) async => hits;

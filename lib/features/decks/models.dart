@@ -198,6 +198,7 @@ class Deck {
     required this.name,
     required this.config,
     required this.createdAt,
+    this.parentId,
     this.configProblems = const [],
   });
 
@@ -205,13 +206,25 @@ class Deck {
   final String name;
   final DeckConfig config;
   final DateTime createdAt;
+
+  /// 父科目 id（v3.3，契约 §2.13 限 2 层）。null = 根科目。
+  final int? parentId;
+
   final List<String> configProblems;
 
-  Deck copyWith({String? name, DeckConfig? config}) => Deck(
+  /// copyWith 里 [clearParent] 是必需的：`parentId: null` 在 Dart 里与
+  /// 「没传这个参数」无法区分，而「移回顶层」正是要把非空改成 null。
+  Deck copyWith({
+    String? name,
+    DeckConfig? config,
+    int? parentId,
+    bool clearParent = false,
+  }) => Deck(
     id: id,
     name: name ?? this.name,
     config: config ?? this.config,
     createdAt: createdAt,
+    parentId: clearParent ? null : (parentId ?? this.parentId),
     configProblems: configProblems,
   );
 }
@@ -219,13 +232,33 @@ class Deck {
 abstract interface class DeckRepository {
   Future<List<Deck>> listDecks();
 
-  Future<Deck> createDeck(String name, {DeckConfig config = DeckConfig.defaults});
+  /// [parentId] 非空即建子科目；父必须是根科目（契约 §2.13 限 2 层）。
+  Future<Deck> createDeck(
+    String name, {
+    DeckConfig config = DeckConfig.defaults,
+    int? parentId,
+  });
 
   Future<void> renameDeck(int deckId, String name);
 
   Future<void> updateConfig(int deckId, DeckConfig config);
 
-  Future<void> archiveDeck(int deckId);
+  /// 移动到 [newParentId]（null = 移回顶层）。
+  ///
+  /// 三层会被拒绝：父必须是根；自己有子科目时也不能被挂到别人下面，
+  /// 否则子科目就成了第三层。返回 false 表示没动。
+  Future<bool> moveDeck(int deckId, int? newParentId);
 
-  Future<Map<int, int>> dueCountsByDeck({required DateTime now});
+  /// 软删除。父科目会**连同全部子科目**一起进回收站（契约 §2.13）。
+  /// 返回一并删掉的子科目数。
+  Future<int> archiveDeck(int deckId);
+
+  /// 各科（含子科目）今天到期的卡数。[scopeIds] 为 null 表示全部科目。
+  Future<Map<int, int>> dueCountsByDeck({
+    required DateTime now,
+    List<int>? scopeIds,
+  });
+
+  /// 各科卡数（直接属于该科的，不含子科目）。科目页的画数与删除提示都用它。
+  Future<Map<int, int>> cardCountsByDeck();
 }

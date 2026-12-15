@@ -1179,6 +1179,18 @@ class $CardsTable extends Cards with TableInfo<$CardsTable, CardRow> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _starredMeta = const VerificationMeta(
+    'starred',
+  );
+  @override
+  late final GeneratedColumn<int> starred = GeneratedColumn<int>(
+    'starred',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _deletedAtMeta = const VerificationMeta(
     'deletedAt',
   );
@@ -1230,6 +1242,7 @@ class $CardsTable extends Cards with TableInfo<$CardsTable, CardRow> {
     suspended,
     buriedUntil,
     leech,
+    starred,
     deletedAt,
     embedding,
     embeddingModelVersion,
@@ -1355,6 +1368,12 @@ class $CardsTable extends Cards with TableInfo<$CardsTable, CardRow> {
         leech.isAcceptableOrUnknown(data['leech']!, _leechMeta),
       );
     }
+    if (data.containsKey('starred')) {
+      context.handle(
+        _starredMeta,
+        starred.isAcceptableOrUnknown(data['starred']!, _starredMeta),
+      );
+    }
     if (data.containsKey('deleted_at')) {
       context.handle(
         _deletedAtMeta,
@@ -1449,6 +1468,10 @@ class $CardsTable extends Cards with TableInfo<$CardsTable, CardRow> {
         DriftSqlType.int,
         data['${effectivePrefix}leech'],
       )!,
+      starred: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}starred'],
+      )!,
       deletedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}deleted_at'],
@@ -1487,6 +1510,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
   final int suspended;
   final int? buriedUntil;
   final int leech;
+  final int starred;
   final int? deletedAt;
   final Uint8List? embedding;
   final String? embeddingModelVersion;
@@ -1507,6 +1531,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
     required this.suspended,
     this.buriedUntil,
     required this.leech,
+    required this.starred,
     this.deletedAt,
     this.embedding,
     this.embeddingModelVersion,
@@ -1536,6 +1561,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
       map['buried_until'] = Variable<int>(buriedUntil);
     }
     map['leech'] = Variable<int>(leech);
+    map['starred'] = Variable<int>(starred);
     if (!nullToAbsent || deletedAt != null) {
       map['deleted_at'] = Variable<int>(deletedAt);
     }
@@ -1572,6 +1598,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
           ? const Value.absent()
           : Value(buriedUntil),
       leech: Value(leech),
+      starred: Value(starred),
       deletedAt: deletedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(deletedAt),
@@ -1606,6 +1633,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
       suspended: serializer.fromJson<int>(json['suspended']),
       buriedUntil: serializer.fromJson<int?>(json['buriedUntil']),
       leech: serializer.fromJson<int>(json['leech']),
+      starred: serializer.fromJson<int>(json['starred']),
       deletedAt: serializer.fromJson<int?>(json['deletedAt']),
       embedding: serializer.fromJson<Uint8List?>(json['embedding']),
       embeddingModelVersion: serializer.fromJson<String?>(
@@ -1633,6 +1661,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
       'suspended': serializer.toJson<int>(suspended),
       'buriedUntil': serializer.toJson<int?>(buriedUntil),
       'leech': serializer.toJson<int>(leech),
+      'starred': serializer.toJson<int>(starred),
       'deletedAt': serializer.toJson<int?>(deletedAt),
       'embedding': serializer.toJson<Uint8List?>(embedding),
       'embeddingModelVersion': serializer.toJson<String?>(
@@ -1658,6 +1687,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
     int? suspended,
     Value<int?> buriedUntil = const Value.absent(),
     int? leech,
+    int? starred,
     Value<int?> deletedAt = const Value.absent(),
     Value<Uint8List?> embedding = const Value.absent(),
     Value<String?> embeddingModelVersion = const Value.absent(),
@@ -1678,6 +1708,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
     suspended: suspended ?? this.suspended,
     buriedUntil: buriedUntil.present ? buriedUntil.value : this.buriedUntil,
     leech: leech ?? this.leech,
+    starred: starred ?? this.starred,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
     embedding: embedding.present ? embedding.value : this.embedding,
     embeddingModelVersion: embeddingModelVersion.present
@@ -1710,6 +1741,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
           ? data.buriedUntil.value
           : this.buriedUntil,
       leech: data.leech.present ? data.leech.value : this.leech,
+      starred: data.starred.present ? data.starred.value : this.starred,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
       embedding: data.embedding.present ? data.embedding.value : this.embedding,
       embeddingModelVersion: data.embeddingModelVersion.present
@@ -1737,6 +1769,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
           ..write('suspended: $suspended, ')
           ..write('buriedUntil: $buriedUntil, ')
           ..write('leech: $leech, ')
+          ..write('starred: $starred, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('embedding: $embedding, ')
           ..write('embeddingModelVersion: $embeddingModelVersion')
@@ -1762,6 +1795,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
     suspended,
     buriedUntil,
     leech,
+    starred,
     deletedAt,
     $driftBlobEquality.hash(embedding),
     embeddingModelVersion,
@@ -1786,6 +1820,7 @@ class CardRow extends DataClass implements Insertable<CardRow> {
           other.suspended == this.suspended &&
           other.buriedUntil == this.buriedUntil &&
           other.leech == this.leech &&
+          other.starred == this.starred &&
           other.deletedAt == this.deletedAt &&
           $driftBlobEquality.equals(other.embedding, this.embedding) &&
           other.embeddingModelVersion == this.embeddingModelVersion);
@@ -1808,6 +1843,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
   final Value<int> suspended;
   final Value<int?> buriedUntil;
   final Value<int> leech;
+  final Value<int> starred;
   final Value<int?> deletedAt;
   final Value<Uint8List?> embedding;
   final Value<String?> embeddingModelVersion;
@@ -1828,6 +1864,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
     this.suspended = const Value.absent(),
     this.buriedUntil = const Value.absent(),
     this.leech = const Value.absent(),
+    this.starred = const Value.absent(),
     this.deletedAt = const Value.absent(),
     this.embedding = const Value.absent(),
     this.embeddingModelVersion = const Value.absent(),
@@ -1849,6 +1886,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
     this.suspended = const Value.absent(),
     this.buriedUntil = const Value.absent(),
     this.leech = const Value.absent(),
+    this.starred = const Value.absent(),
     this.deletedAt = const Value.absent(),
     this.embedding = const Value.absent(),
     this.embeddingModelVersion = const Value.absent(),
@@ -1874,6 +1912,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
     Expression<int>? suspended,
     Expression<int>? buriedUntil,
     Expression<int>? leech,
+    Expression<int>? starred,
     Expression<int>? deletedAt,
     Expression<Uint8List>? embedding,
     Expression<String>? embeddingModelVersion,
@@ -1895,6 +1934,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
       if (suspended != null) 'suspended': suspended,
       if (buriedUntil != null) 'buried_until': buriedUntil,
       if (leech != null) 'leech': leech,
+      if (starred != null) 'starred': starred,
       if (deletedAt != null) 'deleted_at': deletedAt,
       if (embedding != null) 'embedding': embedding,
       if (embeddingModelVersion != null)
@@ -1919,6 +1959,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
     Value<int>? suspended,
     Value<int?>? buriedUntil,
     Value<int>? leech,
+    Value<int>? starred,
     Value<int?>? deletedAt,
     Value<Uint8List?>? embedding,
     Value<String?>? embeddingModelVersion,
@@ -1940,6 +1981,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
       suspended: suspended ?? this.suspended,
       buriedUntil: buriedUntil ?? this.buriedUntil,
       leech: leech ?? this.leech,
+      starred: starred ?? this.starred,
       deletedAt: deletedAt ?? this.deletedAt,
       embedding: embedding ?? this.embedding,
       embeddingModelVersion:
@@ -1998,6 +2040,9 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
     if (leech.present) {
       map['leech'] = Variable<int>(leech.value);
     }
+    if (starred.present) {
+      map['starred'] = Variable<int>(starred.value);
+    }
     if (deletedAt.present) {
       map['deleted_at'] = Variable<int>(deletedAt.value);
     }
@@ -2031,6 +2076,7 @@ class CardsCompanion extends UpdateCompanion<CardRow> {
           ..write('suspended: $suspended, ')
           ..write('buriedUntil: $buriedUntil, ')
           ..write('leech: $leech, ')
+          ..write('starred: $starred, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('embedding: $embedding, ')
           ..write('embeddingModelVersion: $embeddingModelVersion')
@@ -3326,12 +3372,23 @@ class $ReviewSessionsTable extends ReviewSessions
   late final GeneratedColumn<int> deckId = GeneratedColumn<int>(
     'deck_id',
     aliasedName,
-    false,
+    true,
     type: DriftSqlType.int,
-    requiredDuringInsert: true,
+    requiredDuringInsert: false,
     defaultConstraints: GeneratedColumn.constraintIsAlways(
       'REFERENCES decks (id)',
     ),
+  );
+  static const VerificationMeta _reservedByDeckMeta = const VerificationMeta(
+    'reservedByDeck',
+  );
+  @override
+  late final GeneratedColumn<String> reservedByDeck = GeneratedColumn<String>(
+    'reserved_by_deck',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
   );
   static const VerificationMeta _dateLocalMeta = const VerificationMeta(
     'dateLocal',
@@ -3408,10 +3465,33 @@ class $ReviewSessionsTable extends ReviewSessions
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _cardIdsJsonMeta = const VerificationMeta(
+    'cardIdsJson',
+  );
+  @override
+  late final GeneratedColumn<String> cardIdsJson = GeneratedColumn<String>(
+    'card_ids_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _mixQueueJsonMeta = const VerificationMeta(
+    'mixQueueJson',
+  );
+  @override
+  late final GeneratedColumn<String> mixQueueJson = GeneratedColumn<String>(
+    'mix_queue_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
     deckId,
+    reservedByDeck,
     dateLocal,
     startedAt,
     expiresAt,
@@ -3419,6 +3499,8 @@ class $ReviewSessionsTable extends ReviewSessions
     reservedReview,
     reservedNew,
     finishedAt,
+    cardIdsJson,
+    mixQueueJson,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3442,8 +3524,15 @@ class $ReviewSessionsTable extends ReviewSessions
         _deckIdMeta,
         deckId.isAcceptableOrUnknown(data['deck_id']!, _deckIdMeta),
       );
-    } else if (isInserting) {
-      context.missing(_deckIdMeta);
+    }
+    if (data.containsKey('reserved_by_deck')) {
+      context.handle(
+        _reservedByDeckMeta,
+        reservedByDeck.isAcceptableOrUnknown(
+          data['reserved_by_deck']!,
+          _reservedByDeckMeta,
+        ),
+      );
     }
     if (data.containsKey('date_local')) {
       context.handle(
@@ -3505,6 +3594,24 @@ class $ReviewSessionsTable extends ReviewSessions
         finishedAt.isAcceptableOrUnknown(data['finished_at']!, _finishedAtMeta),
       );
     }
+    if (data.containsKey('card_ids_json')) {
+      context.handle(
+        _cardIdsJsonMeta,
+        cardIdsJson.isAcceptableOrUnknown(
+          data['card_ids_json']!,
+          _cardIdsJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('mix_queue_json')) {
+      context.handle(
+        _mixQueueJsonMeta,
+        mixQueueJson.isAcceptableOrUnknown(
+          data['mix_queue_json']!,
+          _mixQueueJsonMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -3521,7 +3628,11 @@ class $ReviewSessionsTable extends ReviewSessions
       deckId: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}deck_id'],
-      )!,
+      ),
+      reservedByDeck: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reserved_by_deck'],
+      ),
       dateLocal: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}date_local'],
@@ -3550,6 +3661,14 @@ class $ReviewSessionsTable extends ReviewSessions
         DriftSqlType.int,
         data['${effectivePrefix}finished_at'],
       ),
+      cardIdsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}card_ids_json'],
+      ),
+      mixQueueJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mix_queue_json'],
+      ),
     );
   }
 
@@ -3562,7 +3681,20 @@ class $ReviewSessionsTable extends ReviewSessions
 class ReviewSessionRow extends DataClass
     implements Insertable<ReviewSessionRow> {
   final String id;
-  final int deckId;
+
+  /// 单科会话 = 该科 id；**混合会话 = NULL**（v3.0.1，schema v6）。
+  ///
+  /// 契约原本写「约定 deck_id = 0 表示混合」，但这一列是外键，而打开库时
+  /// 有 PRAGMA foreign_keys = ON，插 0 直接 FOREIGN KEY constraint failed。
+  /// 所以改成可空：NULL 才是「不属于任何单科」的正确表达。
+  final int? deckId;
+
+  /// 混合会话按科目拆分的预留：「{"3":{"r":5,"n":1}}」（JSON）。
+  ///
+  /// 单科会话为 NULL，沿用列上的 reserved_review / reserved_new 即可。
+  /// 混合会话结束时必须**按科目**归还预留，而这两列只存得下总数，
+  /// 不记拆分就会出现「结束混合复习后某科额度凭空少了」。
+  final String? reservedByDeck;
   final String dateLocal;
   final int startedAt;
   final int expiresAt;
@@ -3570,9 +3702,30 @@ class ReviewSessionRow extends DataClass
   final int reservedReview;
   final int reservedNew;
   final int? finishedAt;
+
+  /// 这一轮的完整卡片队列（JSON 数组，v3.15 / schema v8）。
+  ///
+  /// 会话原本只存额度预留，**不存「这一批有哪几张」**——队列只活在内存里。
+  /// 进程被杀 / 切后台被回收 / 重启后队列就没了：已评过的卡记在
+  /// review_logs 里，但「还剩哪几张没做」无从得知，用户只能重新开一批。
+  ///
+  /// 恢复只在**同一天内**发生：隔天回来应该直接进新一天的复习。
+  /// 昨天的队列今天可能已经不 due（用户可能在别的设备复习过），
+  /// 硬恢复等于给出一个过期队列；而且昨天的剩余额度对今天没有意义。
+  ///
+  /// NULL = 旧会话，或混合会话（混合的队列另存 mixQueueJson）。
+  final String? cardIdsJson;
+
+  /// 混合会话的队列 + 每张卡的科目 id。
+  ///
+  /// 混合复习跨科目，恢复时既要卡片顺序，也要每张卡属于哪一科
+  /// （画科目胶囊、按科目结算都靠它），所以单独一列存
+  /// {"cardIds":[],"deckIds":[]}。
+  final String? mixQueueJson;
   const ReviewSessionRow({
     required this.id,
-    required this.deckId,
+    this.deckId,
+    this.reservedByDeck,
     required this.dateLocal,
     required this.startedAt,
     required this.expiresAt,
@@ -3580,12 +3733,19 @@ class ReviewSessionRow extends DataClass
     required this.reservedReview,
     required this.reservedNew,
     this.finishedAt,
+    this.cardIdsJson,
+    this.mixQueueJson,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<String>(id);
-    map['deck_id'] = Variable<int>(deckId);
+    if (!nullToAbsent || deckId != null) {
+      map['deck_id'] = Variable<int>(deckId);
+    }
+    if (!nullToAbsent || reservedByDeck != null) {
+      map['reserved_by_deck'] = Variable<String>(reservedByDeck);
+    }
     map['date_local'] = Variable<String>(dateLocal);
     map['started_at'] = Variable<int>(startedAt);
     map['expires_at'] = Variable<int>(expiresAt);
@@ -3595,13 +3755,24 @@ class ReviewSessionRow extends DataClass
     if (!nullToAbsent || finishedAt != null) {
       map['finished_at'] = Variable<int>(finishedAt);
     }
+    if (!nullToAbsent || cardIdsJson != null) {
+      map['card_ids_json'] = Variable<String>(cardIdsJson);
+    }
+    if (!nullToAbsent || mixQueueJson != null) {
+      map['mix_queue_json'] = Variable<String>(mixQueueJson);
+    }
     return map;
   }
 
   ReviewSessionsCompanion toCompanion(bool nullToAbsent) {
     return ReviewSessionsCompanion(
       id: Value(id),
-      deckId: Value(deckId),
+      deckId: deckId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deckId),
+      reservedByDeck: reservedByDeck == null && nullToAbsent
+          ? const Value.absent()
+          : Value(reservedByDeck),
       dateLocal: Value(dateLocal),
       startedAt: Value(startedAt),
       expiresAt: Value(expiresAt),
@@ -3611,6 +3782,12 @@ class ReviewSessionRow extends DataClass
       finishedAt: finishedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(finishedAt),
+      cardIdsJson: cardIdsJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cardIdsJson),
+      mixQueueJson: mixQueueJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(mixQueueJson),
     );
   }
 
@@ -3621,7 +3798,8 @@ class ReviewSessionRow extends DataClass
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return ReviewSessionRow(
       id: serializer.fromJson<String>(json['id']),
-      deckId: serializer.fromJson<int>(json['deckId']),
+      deckId: serializer.fromJson<int?>(json['deckId']),
+      reservedByDeck: serializer.fromJson<String?>(json['reservedByDeck']),
       dateLocal: serializer.fromJson<String>(json['dateLocal']),
       startedAt: serializer.fromJson<int>(json['startedAt']),
       expiresAt: serializer.fromJson<int>(json['expiresAt']),
@@ -3629,6 +3807,8 @@ class ReviewSessionRow extends DataClass
       reservedReview: serializer.fromJson<int>(json['reservedReview']),
       reservedNew: serializer.fromJson<int>(json['reservedNew']),
       finishedAt: serializer.fromJson<int?>(json['finishedAt']),
+      cardIdsJson: serializer.fromJson<String?>(json['cardIdsJson']),
+      mixQueueJson: serializer.fromJson<String?>(json['mixQueueJson']),
     );
   }
   @override
@@ -3636,7 +3816,8 @@ class ReviewSessionRow extends DataClass
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'id': serializer.toJson<String>(id),
-      'deckId': serializer.toJson<int>(deckId),
+      'deckId': serializer.toJson<int?>(deckId),
+      'reservedByDeck': serializer.toJson<String?>(reservedByDeck),
       'dateLocal': serializer.toJson<String>(dateLocal),
       'startedAt': serializer.toJson<int>(startedAt),
       'expiresAt': serializer.toJson<int>(expiresAt),
@@ -3644,12 +3825,15 @@ class ReviewSessionRow extends DataClass
       'reservedReview': serializer.toJson<int>(reservedReview),
       'reservedNew': serializer.toJson<int>(reservedNew),
       'finishedAt': serializer.toJson<int?>(finishedAt),
+      'cardIdsJson': serializer.toJson<String?>(cardIdsJson),
+      'mixQueueJson': serializer.toJson<String?>(mixQueueJson),
     };
   }
 
   ReviewSessionRow copyWith({
     String? id,
-    int? deckId,
+    Value<int?> deckId = const Value.absent(),
+    Value<String?> reservedByDeck = const Value.absent(),
     String? dateLocal,
     int? startedAt,
     int? expiresAt,
@@ -3657,9 +3841,14 @@ class ReviewSessionRow extends DataClass
     int? reservedReview,
     int? reservedNew,
     Value<int?> finishedAt = const Value.absent(),
+    Value<String?> cardIdsJson = const Value.absent(),
+    Value<String?> mixQueueJson = const Value.absent(),
   }) => ReviewSessionRow(
     id: id ?? this.id,
-    deckId: deckId ?? this.deckId,
+    deckId: deckId.present ? deckId.value : this.deckId,
+    reservedByDeck: reservedByDeck.present
+        ? reservedByDeck.value
+        : this.reservedByDeck,
     dateLocal: dateLocal ?? this.dateLocal,
     startedAt: startedAt ?? this.startedAt,
     expiresAt: expiresAt ?? this.expiresAt,
@@ -3667,11 +3856,16 @@ class ReviewSessionRow extends DataClass
     reservedReview: reservedReview ?? this.reservedReview,
     reservedNew: reservedNew ?? this.reservedNew,
     finishedAt: finishedAt.present ? finishedAt.value : this.finishedAt,
+    cardIdsJson: cardIdsJson.present ? cardIdsJson.value : this.cardIdsJson,
+    mixQueueJson: mixQueueJson.present ? mixQueueJson.value : this.mixQueueJson,
   );
   ReviewSessionRow copyWithCompanion(ReviewSessionsCompanion data) {
     return ReviewSessionRow(
       id: data.id.present ? data.id.value : this.id,
       deckId: data.deckId.present ? data.deckId.value : this.deckId,
+      reservedByDeck: data.reservedByDeck.present
+          ? data.reservedByDeck.value
+          : this.reservedByDeck,
       dateLocal: data.dateLocal.present ? data.dateLocal.value : this.dateLocal,
       startedAt: data.startedAt.present ? data.startedAt.value : this.startedAt,
       expiresAt: data.expiresAt.present ? data.expiresAt.value : this.expiresAt,
@@ -3685,6 +3879,12 @@ class ReviewSessionRow extends DataClass
       finishedAt: data.finishedAt.present
           ? data.finishedAt.value
           : this.finishedAt,
+      cardIdsJson: data.cardIdsJson.present
+          ? data.cardIdsJson.value
+          : this.cardIdsJson,
+      mixQueueJson: data.mixQueueJson.present
+          ? data.mixQueueJson.value
+          : this.mixQueueJson,
     );
   }
 
@@ -3693,13 +3893,16 @@ class ReviewSessionRow extends DataClass
     return (StringBuffer('ReviewSessionRow(')
           ..write('id: $id, ')
           ..write('deckId: $deckId, ')
+          ..write('reservedByDeck: $reservedByDeck, ')
           ..write('dateLocal: $dateLocal, ')
           ..write('startedAt: $startedAt, ')
           ..write('expiresAt: $expiresAt, ')
           ..write('status: $status, ')
           ..write('reservedReview: $reservedReview, ')
           ..write('reservedNew: $reservedNew, ')
-          ..write('finishedAt: $finishedAt')
+          ..write('finishedAt: $finishedAt, ')
+          ..write('cardIdsJson: $cardIdsJson, ')
+          ..write('mixQueueJson: $mixQueueJson')
           ..write(')'))
         .toString();
   }
@@ -3708,6 +3911,7 @@ class ReviewSessionRow extends DataClass
   int get hashCode => Object.hash(
     id,
     deckId,
+    reservedByDeck,
     dateLocal,
     startedAt,
     expiresAt,
@@ -3715,6 +3919,8 @@ class ReviewSessionRow extends DataClass
     reservedReview,
     reservedNew,
     finishedAt,
+    cardIdsJson,
+    mixQueueJson,
   );
   @override
   bool operator ==(Object other) =>
@@ -3722,18 +3928,22 @@ class ReviewSessionRow extends DataClass
       (other is ReviewSessionRow &&
           other.id == this.id &&
           other.deckId == this.deckId &&
+          other.reservedByDeck == this.reservedByDeck &&
           other.dateLocal == this.dateLocal &&
           other.startedAt == this.startedAt &&
           other.expiresAt == this.expiresAt &&
           other.status == this.status &&
           other.reservedReview == this.reservedReview &&
           other.reservedNew == this.reservedNew &&
-          other.finishedAt == this.finishedAt);
+          other.finishedAt == this.finishedAt &&
+          other.cardIdsJson == this.cardIdsJson &&
+          other.mixQueueJson == this.mixQueueJson);
 }
 
 class ReviewSessionsCompanion extends UpdateCompanion<ReviewSessionRow> {
   final Value<String> id;
-  final Value<int> deckId;
+  final Value<int?> deckId;
+  final Value<String?> reservedByDeck;
   final Value<String> dateLocal;
   final Value<int> startedAt;
   final Value<int> expiresAt;
@@ -3741,10 +3951,13 @@ class ReviewSessionsCompanion extends UpdateCompanion<ReviewSessionRow> {
   final Value<int> reservedReview;
   final Value<int> reservedNew;
   final Value<int?> finishedAt;
+  final Value<String?> cardIdsJson;
+  final Value<String?> mixQueueJson;
   final Value<int> rowid;
   const ReviewSessionsCompanion({
     this.id = const Value.absent(),
     this.deckId = const Value.absent(),
+    this.reservedByDeck = const Value.absent(),
     this.dateLocal = const Value.absent(),
     this.startedAt = const Value.absent(),
     this.expiresAt = const Value.absent(),
@@ -3752,11 +3965,14 @@ class ReviewSessionsCompanion extends UpdateCompanion<ReviewSessionRow> {
     this.reservedReview = const Value.absent(),
     this.reservedNew = const Value.absent(),
     this.finishedAt = const Value.absent(),
+    this.cardIdsJson = const Value.absent(),
+    this.mixQueueJson = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ReviewSessionsCompanion.insert({
     required String id,
-    required int deckId,
+    this.deckId = const Value.absent(),
+    this.reservedByDeck = const Value.absent(),
     required String dateLocal,
     required int startedAt,
     required int expiresAt,
@@ -3764,9 +3980,10 @@ class ReviewSessionsCompanion extends UpdateCompanion<ReviewSessionRow> {
     required int reservedReview,
     required int reservedNew,
     this.finishedAt = const Value.absent(),
+    this.cardIdsJson = const Value.absent(),
+    this.mixQueueJson = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
-       deckId = Value(deckId),
        dateLocal = Value(dateLocal),
        startedAt = Value(startedAt),
        expiresAt = Value(expiresAt),
@@ -3776,6 +3993,7 @@ class ReviewSessionsCompanion extends UpdateCompanion<ReviewSessionRow> {
   static Insertable<ReviewSessionRow> custom({
     Expression<String>? id,
     Expression<int>? deckId,
+    Expression<String>? reservedByDeck,
     Expression<String>? dateLocal,
     Expression<int>? startedAt,
     Expression<int>? expiresAt,
@@ -3783,11 +4001,14 @@ class ReviewSessionsCompanion extends UpdateCompanion<ReviewSessionRow> {
     Expression<int>? reservedReview,
     Expression<int>? reservedNew,
     Expression<int>? finishedAt,
+    Expression<String>? cardIdsJson,
+    Expression<String>? mixQueueJson,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (deckId != null) 'deck_id': deckId,
+      if (reservedByDeck != null) 'reserved_by_deck': reservedByDeck,
       if (dateLocal != null) 'date_local': dateLocal,
       if (startedAt != null) 'started_at': startedAt,
       if (expiresAt != null) 'expires_at': expiresAt,
@@ -3795,13 +4016,16 @@ class ReviewSessionsCompanion extends UpdateCompanion<ReviewSessionRow> {
       if (reservedReview != null) 'reserved_review': reservedReview,
       if (reservedNew != null) 'reserved_new': reservedNew,
       if (finishedAt != null) 'finished_at': finishedAt,
+      if (cardIdsJson != null) 'card_ids_json': cardIdsJson,
+      if (mixQueueJson != null) 'mix_queue_json': mixQueueJson,
       if (rowid != null) 'rowid': rowid,
     });
   }
 
   ReviewSessionsCompanion copyWith({
     Value<String>? id,
-    Value<int>? deckId,
+    Value<int?>? deckId,
+    Value<String?>? reservedByDeck,
     Value<String>? dateLocal,
     Value<int>? startedAt,
     Value<int>? expiresAt,
@@ -3809,11 +4033,14 @@ class ReviewSessionsCompanion extends UpdateCompanion<ReviewSessionRow> {
     Value<int>? reservedReview,
     Value<int>? reservedNew,
     Value<int?>? finishedAt,
+    Value<String?>? cardIdsJson,
+    Value<String?>? mixQueueJson,
     Value<int>? rowid,
   }) {
     return ReviewSessionsCompanion(
       id: id ?? this.id,
       deckId: deckId ?? this.deckId,
+      reservedByDeck: reservedByDeck ?? this.reservedByDeck,
       dateLocal: dateLocal ?? this.dateLocal,
       startedAt: startedAt ?? this.startedAt,
       expiresAt: expiresAt ?? this.expiresAt,
@@ -3821,6 +4048,8 @@ class ReviewSessionsCompanion extends UpdateCompanion<ReviewSessionRow> {
       reservedReview: reservedReview ?? this.reservedReview,
       reservedNew: reservedNew ?? this.reservedNew,
       finishedAt: finishedAt ?? this.finishedAt,
+      cardIdsJson: cardIdsJson ?? this.cardIdsJson,
+      mixQueueJson: mixQueueJson ?? this.mixQueueJson,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -3833,6 +4062,9 @@ class ReviewSessionsCompanion extends UpdateCompanion<ReviewSessionRow> {
     }
     if (deckId.present) {
       map['deck_id'] = Variable<int>(deckId.value);
+    }
+    if (reservedByDeck.present) {
+      map['reserved_by_deck'] = Variable<String>(reservedByDeck.value);
     }
     if (dateLocal.present) {
       map['date_local'] = Variable<String>(dateLocal.value);
@@ -3855,6 +4087,12 @@ class ReviewSessionsCompanion extends UpdateCompanion<ReviewSessionRow> {
     if (finishedAt.present) {
       map['finished_at'] = Variable<int>(finishedAt.value);
     }
+    if (cardIdsJson.present) {
+      map['card_ids_json'] = Variable<String>(cardIdsJson.value);
+    }
+    if (mixQueueJson.present) {
+      map['mix_queue_json'] = Variable<String>(mixQueueJson.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -3866,6 +4104,7 @@ class ReviewSessionsCompanion extends UpdateCompanion<ReviewSessionRow> {
     return (StringBuffer('ReviewSessionsCompanion(')
           ..write('id: $id, ')
           ..write('deckId: $deckId, ')
+          ..write('reservedByDeck: $reservedByDeck, ')
           ..write('dateLocal: $dateLocal, ')
           ..write('startedAt: $startedAt, ')
           ..write('expiresAt: $expiresAt, ')
@@ -3873,6 +4112,8 @@ class ReviewSessionsCompanion extends UpdateCompanion<ReviewSessionRow> {
           ..write('reservedReview: $reservedReview, ')
           ..write('reservedNew: $reservedNew, ')
           ..write('finishedAt: $finishedAt, ')
+          ..write('cardIdsJson: $cardIdsJson, ')
+          ..write('mixQueueJson: $mixQueueJson, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -7343,6 +7584,7 @@ typedef $$CardsTableCreateCompanionBuilder = CardsCompanion Function({
   Value<int> suspended,
   Value<int?> buriedUntil,
   Value<int> leech,
+  Value<int> starred,
   Value<int?> deletedAt,
   Value<Uint8List?> embedding,
   Value<String?> embeddingModelVersion,
@@ -7364,6 +7606,7 @@ typedef $$CardsTableUpdateCompanionBuilder = CardsCompanion Function({
   Value<int> suspended,
   Value<int?> buriedUntil,
   Value<int> leech,
+  Value<int> starred,
   Value<int?> deletedAt,
   Value<Uint8List?> embedding,
   Value<String?> embeddingModelVersion,
@@ -7483,6 +7726,11 @@ class $$CardsTableFilterComposer extends Composer<_$AppDatabase, $CardsTable> {
 
   ColumnFilters<int> get leech => $composableBuilder(
     column: $table.leech,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get starred => $composableBuilder(
+    column: $table.starred,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7627,6 +7875,11 @@ class $$CardsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get starred => $composableBuilder(
+    column: $table.starred,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get deletedAt => $composableBuilder(
     column: $table.deletedAt,
     builder: (column) => ColumnOrderings(column),
@@ -7748,6 +8001,9 @@ class $$CardsTableAnnotationComposer
   GeneratedColumn<int> get leech =>
       $composableBuilder(column: $table.leech, builder: (column) => column);
 
+  GeneratedColumn<int> get starred =>
+      $composableBuilder(column: $table.starred, builder: (column) => column);
+
   GeneratedColumn<int> get deletedAt =>
       $composableBuilder(column: $table.deletedAt, builder: (column) => column);
 
@@ -7850,6 +8106,7 @@ class $$CardsTableTableManager
                 Value<int> suspended = const Value.absent(),
                 Value<int?> buriedUntil = const Value.absent(),
                 Value<int> leech = const Value.absent(),
+                Value<int> starred = const Value.absent(),
                 Value<int?> deletedAt = const Value.absent(),
                 Value<Uint8List?> embedding = const Value.absent(),
                 Value<String?> embeddingModelVersion = const Value.absent(),
@@ -7870,6 +8127,7 @@ class $$CardsTableTableManager
                 suspended: suspended,
                 buriedUntil: buriedUntil,
                 leech: leech,
+                starred: starred,
                 deletedAt: deletedAt,
                 embedding: embedding,
                 embeddingModelVersion: embeddingModelVersion,
@@ -7892,6 +8150,7 @@ class $$CardsTableTableManager
                 Value<int> suspended = const Value.absent(),
                 Value<int?> buriedUntil = const Value.absent(),
                 Value<int> leech = const Value.absent(),
+                Value<int> starred = const Value.absent(),
                 Value<int?> deletedAt = const Value.absent(),
                 Value<Uint8List?> embedding = const Value.absent(),
                 Value<String?> embeddingModelVersion = const Value.absent(),
@@ -7912,6 +8171,7 @@ class $$CardsTableTableManager
                 suspended: suspended,
                 buriedUntil: buriedUntil,
                 leech: leech,
+                starred: starred,
                 deletedAt: deletedAt,
                 embedding: embedding,
                 embeddingModelVersion: embeddingModelVersion,
@@ -8734,7 +8994,8 @@ typedef $$DailyCountersTableProcessedTableManager =
 typedef $$ReviewSessionsTableCreateCompanionBuilder =
     ReviewSessionsCompanion Function({
       required String id,
-      required int deckId,
+      Value<int?> deckId,
+      Value<String?> reservedByDeck,
       required String dateLocal,
       required int startedAt,
       required int expiresAt,
@@ -8742,12 +9003,15 @@ typedef $$ReviewSessionsTableCreateCompanionBuilder =
       required int reservedReview,
       required int reservedNew,
       Value<int?> finishedAt,
+      Value<String?> cardIdsJson,
+      Value<String?> mixQueueJson,
       Value<int> rowid,
     });
 typedef $$ReviewSessionsTableUpdateCompanionBuilder =
     ReviewSessionsCompanion Function({
       Value<String> id,
-      Value<int> deckId,
+      Value<int?> deckId,
+      Value<String?> reservedByDeck,
       Value<String> dateLocal,
       Value<int> startedAt,
       Value<int> expiresAt,
@@ -8755,6 +9019,8 @@ typedef $$ReviewSessionsTableUpdateCompanionBuilder =
       Value<int> reservedReview,
       Value<int> reservedNew,
       Value<int?> finishedAt,
+      Value<String?> cardIdsJson,
+      Value<String?> mixQueueJson,
       Value<int> rowid,
     });
 
@@ -8770,9 +9036,9 @@ final class $$ReviewSessionsTableReferences
   static $DecksTable _deckIdTable(_$AppDatabase db) =>
       db.decks.createAlias('review_sessions__deck_id__decks__id');
 
-  $$DecksTableProcessedTableManager get deckId {
-    final $_column = $_itemColumn<int>('deck_id')!;
-
+  $$DecksTableProcessedTableManager? get deckId {
+    final $_column = $_itemColumn<int>('deck_id');
+    if ($_column == null) return null;
     final manager = $$DecksTableTableManager(
       $_db,
       $_db.decks,
@@ -8796,6 +9062,11 @@ class $$ReviewSessionsTableFilterComposer
   });
   ColumnFilters<String> get id => $composableBuilder(
     column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get reservedByDeck => $composableBuilder(
+    column: $table.reservedByDeck,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8831,6 +9102,16 @@ class $$ReviewSessionsTableFilterComposer
 
   ColumnFilters<int> get finishedAt => $composableBuilder(
     column: $table.finishedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cardIdsJson => $composableBuilder(
+    column: $table.cardIdsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get mixQueueJson => $composableBuilder(
+    column: $table.mixQueueJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8872,6 +9153,11 @@ class $$ReviewSessionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get reservedByDeck => $composableBuilder(
+    column: $table.reservedByDeck,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get dateLocal => $composableBuilder(
     column: $table.dateLocal,
     builder: (column) => ColumnOrderings(column),
@@ -8904,6 +9190,16 @@ class $$ReviewSessionsTableOrderingComposer
 
   ColumnOrderings<int> get finishedAt => $composableBuilder(
     column: $table.finishedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cardIdsJson => $composableBuilder(
+    column: $table.cardIdsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get mixQueueJson => $composableBuilder(
+    column: $table.mixQueueJson,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -8943,6 +9239,11 @@ class $$ReviewSessionsTableAnnotationComposer
   GeneratedColumn<String> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
 
+  GeneratedColumn<String> get reservedByDeck => $composableBuilder(
+    column: $table.reservedByDeck,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get dateLocal =>
       $composableBuilder(column: $table.dateLocal, builder: (column) => column);
 
@@ -8967,6 +9268,16 @@ class $$ReviewSessionsTableAnnotationComposer
 
   GeneratedColumn<int> get finishedAt => $composableBuilder(
     column: $table.finishedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get cardIdsJson => $composableBuilder(
+    column: $table.cardIdsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get mixQueueJson => $composableBuilder(
+    column: $table.mixQueueJson,
     builder: (column) => column,
   );
 
@@ -9025,7 +9336,8 @@ class $$ReviewSessionsTableTableManager
           updateCompanionCallback:
               ({
                 Value<String> id = const Value.absent(),
-                Value<int> deckId = const Value.absent(),
+                Value<int?> deckId = const Value.absent(),
+                Value<String?> reservedByDeck = const Value.absent(),
                 Value<String> dateLocal = const Value.absent(),
                 Value<int> startedAt = const Value.absent(),
                 Value<int> expiresAt = const Value.absent(),
@@ -9033,10 +9345,13 @@ class $$ReviewSessionsTableTableManager
                 Value<int> reservedReview = const Value.absent(),
                 Value<int> reservedNew = const Value.absent(),
                 Value<int?> finishedAt = const Value.absent(),
+                Value<String?> cardIdsJson = const Value.absent(),
+                Value<String?> mixQueueJson = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ReviewSessionsCompanion(
                 id: id,
                 deckId: deckId,
+                reservedByDeck: reservedByDeck,
                 dateLocal: dateLocal,
                 startedAt: startedAt,
                 expiresAt: expiresAt,
@@ -9044,12 +9359,15 @@ class $$ReviewSessionsTableTableManager
                 reservedReview: reservedReview,
                 reservedNew: reservedNew,
                 finishedAt: finishedAt,
+                cardIdsJson: cardIdsJson,
+                mixQueueJson: mixQueueJson,
                 rowid: rowid,
               ),
           createCompanionCallback:
               ({
                 required String id,
-                required int deckId,
+                Value<int?> deckId = const Value.absent(),
+                Value<String?> reservedByDeck = const Value.absent(),
                 required String dateLocal,
                 required int startedAt,
                 required int expiresAt,
@@ -9057,10 +9375,13 @@ class $$ReviewSessionsTableTableManager
                 required int reservedReview,
                 required int reservedNew,
                 Value<int?> finishedAt = const Value.absent(),
+                Value<String?> cardIdsJson = const Value.absent(),
+                Value<String?> mixQueueJson = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ReviewSessionsCompanion.insert(
                 id: id,
                 deckId: deckId,
+                reservedByDeck: reservedByDeck,
                 dateLocal: dateLocal,
                 startedAt: startedAt,
                 expiresAt: expiresAt,
@@ -9068,6 +9389,8 @@ class $$ReviewSessionsTableTableManager
                 reservedReview: reservedReview,
                 reservedNew: reservedNew,
                 finishedAt: finishedAt,
+                cardIdsJson: cardIdsJson,
+                mixQueueJson: mixQueueJson,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

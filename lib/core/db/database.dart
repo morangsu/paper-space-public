@@ -32,7 +32,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.inMemory() : super(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -88,6 +88,60 @@ class AppDatabase extends _$AppDatabase {
       if (from < 5) {
         await m.addColumn(aiDrafts, aiDrafts.modelType);
         await m.addColumn(aiDrafts, aiDrafts.fieldsJson);
+      }
+      // v6（v3.0.1）：混合复习。review_sessions.deck_id 从 NOT NULL 外键
+      // 改成可空（NULL = 混合），并新增按科目的预留拆分列。
+      //
+      // SQLite 不能就地放松列约束，只能重建表：建新表 → 拷数据 → 删旧表 → 改名。
+      // 这张表是本地租约数据（不进备份、不同步），重建代价可忽略；
+      // 拷数据期间外键暂时关掉，否则删旧表会撞引用。
+      if (from < 6) {
+        await customStatement('PRAGMA foreign_keys = OFF');
+        await customStatement('''
+          CREATE TABLE review_sessions_new (
+            id TEXT NOT NULL PRIMARY KEY,
+            deck_id INTEGER NULL REFERENCES decks(id),
+            reserved_by_deck TEXT NULL,
+            date_local TEXT NOT NULL,
+            started_at INTEGER NOT NULL,
+            expires_at INTEGER NOT NULL,
+            status INTEGER NOT NULL,
+            reserved_review INTEGER NOT NULL,
+            reserved_new INTEGER NOT NULL,
+            finished_at INTEGER NULL
+          )
+        ''');
+        await customStatement(
+          'INSERT INTO review_sessions_new '
+          '(id, deck_id, date_local, started_at, expires_at, status, '
+          ' reserved_review, reserved_new, finished_at) '
+          'SELECT id, deck_id, date_local, started_at, expires_at, status, '
+          '       reserved_review, reserved_new, finished_at FROM review_sessions',
+        );
+        await customStatement('DROP TABLE review_sessions');
+        await customStatement(
+          'ALTER TABLE review_sessions_new RENAME TO review_sessions',
+        );
+        await customStatement(
+          'CREATE INDEX IF NOT EXISTS idx_sessions_expiry '
+          'ON review_sessions(status, expires_at)',
+        );
+        await customStatement('PRAGMA foreign_keys = ON');
+      }
+      // v7（v3.8）：cards.starred —— 收藏标记。
+      //
+      // 纯加列，不对既有行做任何计算：旧库打开后每张卡都是 0（未收藏），
+      // 旧的备份包也照常恢复（restore 对缺失列取 0）。
+      if (from < 7) {
+        await m.addColumn(cards, cards.starred);
+      }
+      // v8（v3.15）：复习会话记住本轮的卡片队列，供「同一天内」中断恢复。
+      //
+      // 纯加列，旧会话行的队列为 NULL —— 那些会话本来也恢复不了（队列
+      // 已经丢了），行为与升级前一致。
+      if (from < 8) {
+        await m.addColumn(reviewSessions, reviewSessions.cardIdsJson);
+        await m.addColumn(reviewSessions, reviewSessions.mixQueueJson);
       }
     },
     beforeOpen: (details) async {

@@ -8,12 +8,22 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import 'cloze.dart';
 import 'cloze_view.dart';
+import 'audio_field.dart';
+import 'image_field.dart';
 import 'models.dart';
+import 'templates.dart';
 
 class EditorPage extends ConsumerStatefulWidget {
-  const EditorPage({super.key, this.cardId});
+  const EditorPage({super.key, this.cardId, this.initialFront, this.initialBack});
 
   final int? cardId;
+
+  /// v3.4：从「识别结果」带进来的预填正文（正面 / 背面）。
+  ///
+  /// 只在新建时生效——编辑已有卡片时以库里的内容为准，
+  /// 否则一进编辑器就把用户的旧内容顶掉了。
+  final String? initialFront;
+  final String? initialBack;
 
   @override
   ConsumerState<EditorPage> createState() => _EditorPageState();
@@ -34,12 +44,99 @@ class _EditorPageState extends ConsumerState<EditorPage> {
   bool _saving = false;
   bool _loading = false;
 
+  /// 当前选中的模板（v3.1）。内置模板会同步改 _modelType。
+  CardTemplate? _template;
+
+  /// 自定义模板的字段输入框：字段 key → controller。
+  final Map<String, TextEditingController> _templateFields = {};
+
+  /// 已加载的模板列表（内置在前、自定义在后）。
+  List<CardTemplate> _templates = const [];
+
+  bool get _isCustomTemplate => _template?.builtin == false;
+
   bool get _isEditing => widget.cardId != null;
 
   @override
   void initState() {
     super.initState();
+    if (!_isEditing) {
+      if (widget.initialFront != null) _front.text = widget.initialFront!;
+      if (widget.initialBack != null) _back.text = widget.initialBack!;
+    }
+    _loadTemplates();
     if (_isEditing) _load(widget.cardId!);
+  }
+
+  Future<void> _loadTemplates() async {
+    final list = await ref.read(templateStoreProvider).load();
+    if (!mounted) return;
+    setState(() {
+      _templates = list;
+      _template ??= list.isNotEmpty ? list.first : null;
+    });
+  }
+
+  /// 切换模板：内置的同步卡型，自定义的同步字段输入框。
+  ///
+  /// 契约 §2.8：字段不兼容时要提示「会丢掉 N 个字段的内容」。
+  /// 只在编辑已有自定义卡、且确实有非空内容时才问。
+  Future<void> _selectTemplate(CardTemplate next) async {
+    if (_template?.name == next.name) return;
+    final lost = _lostFieldCount(next);
+    if (lost > 0) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('换模板会丢内容'),
+          content: Text('会丢掉 $lost 个字段的内容，确定继续？'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('继续'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _template = next;
+      if (next.builtin) {
+        _modelType = NoteModelType.fromWire(next.builtinModel ?? 'basic');
+      }
+      _syncTemplateFields(next);
+    });
+  }
+
+  int _lostFieldCount(CardTemplate next) {
+    final current = _template;
+    if (current == null || current.builtin) return 0;
+    final keep = {for (final f in next.fields) f.key};
+    var lost = 0;
+    for (final entry in _templateFields.entries) {
+      if (!keep.contains(entry.key) && entry.value.text.trim().isNotEmpty) {
+        lost++;
+      }
+    }
+    return lost;
+  }
+
+  void _syncTemplateFields(CardTemplate template) {
+    final keep = {for (final f in template.fields) f.key};
+    for (final key in _templateFields.keys.toList()) {
+      if (!keep.contains(key)) {
+        _templateFields.remove(key)?.dispose();
+      }
+    }
+    for (final field in template.fields) {
+      _templateFields.putIfAbsent(field.key, () => TextEditingController());
+    }
   }
 
   Future<void> _load(int cardId) async {
@@ -53,6 +150,18 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         _back.text = card.back;
         _cloze.text = card.clozeText;
         _tags.text = card.tags.join(', ');
+        if (card.modelType == NoteModelType.custom) {
+          final snapshot = card.templateSnapshot;
+          if (snapshot != null) {
+            _template = snapshot;
+            _templateFields.clear();
+            for (final field in snapshot.fields) {
+              _templateFields[field.key] = TextEditingController(
+                text: card.templateValues[field.key] ?? '',
+              );
+            }
+          }
+        }
         if (card.modelType == NoteModelType.choice) {
           _question.text = card.choiceQuestion;
           _answer = card.choiceAnswer;
@@ -82,6 +191,9 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     _tags.dispose();
     _question.dispose();
     for (final controller in _options) {
+      controller.dispose();
+    }
+    for (final controller in _templateFields.values) {
       controller.dispose();
     }
     super.dispose();
@@ -139,9 +251,23 @@ class _EditorPageState extends ConsumerState<EditorPage> {
 
     final isCloze = _modelType == NoteModelType.cloze;
     final isChoice = _modelType == NoteModelType.choice;
+    // 自定义模板走自己的校验（下面单独一段）。
+    // 少了这个分支，选了自定义模板却还在校验 front/back，
+    // 真机上就报了「正面和背面都不能为空」——那时候这两个输入框根本没显示。
+    final customTemplate = _isCustomTemplate ? _template : null;
     ClozeTemplate? template;
     List<String>? options;
-    if (isChoice) {
+    if (customTemplate != null) {
+      final values = <String, String>{
+        for (final field in customTemplate.fields)
+          field.key: _templateFields[field.key]?.text.trim() ?? '',
+      };
+      if (values.values.every((v) => v.isEmpty)) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('至少要填一个字段')));
+        return;
+      }
+    } else if (isChoice) {
       options = _options.map((controller) => controller.text.trim()).toList();
       if (_question.text.trim().isEmpty) {
         ScaffoldMessenger.of(context)
@@ -180,8 +306,25 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         .where((t) => t.isNotEmpty)
         .toList();
     final repo = ref.read(cardRepositoryProvider);
+    final customValues = <String, String>{
+      for (final field in customTemplate?.fields ?? const <TemplateField>[])
+        field.key: _templateFields[field.key]?.text.trim() ?? '',
+    };
+    if (customTemplate != null && customValues.values.every((v) => v.isEmpty)) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('至少要填一个字段')));
+      setState(() => _saving = false);
+      return;
+    }
     if (!_isEditing) {
-      if (isCloze) {
+      if (customTemplate != null) {
+        await repo.createTemplateCard(
+          deckId: deck.id,
+          template: customTemplate,
+          fields: customValues,
+          tags: tags,
+        );
+      } else if (isCloze) {
         await repo.createClozeNote(
           deckId: deck.id,
           text: _cloze.text.trim(),
@@ -203,6 +346,13 @@ class _EditorPageState extends ConsumerState<EditorPage> {
           tags: tags,
         );
       }
+    } else if (customTemplate != null) {
+      await repo.updateTemplateCard(
+        cardId: widget.cardId!,
+        template: customTemplate,
+        fields: customValues,
+        tags: tags,
+      );
     } else if (isCloze) {
       await repo.updateClozeNote(
         cardId: widget.cardId!,
@@ -260,40 +410,38 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                           child: ListView(
                             padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                             children: [
-                              if (!_isEditing) ...[
-                                const _FieldLabel(AppStrings.cardTypeLabel),
-                                SegmentedButton<NoteModelType>(
-                                  segments: const [
-                                    ButtonSegment(
-                                      value: NoteModelType.basic,
-                                      label: Text('正反面'),
-                                      icon: Icon(
-                                        Icons.crop_16_9_outlined,
-                                        size: 16,
-                                      ),
+                              // v3.1 契约 §2.8：卡型切换条 → 模板选择。
+                              const _FieldLabel('模板'),
+                              // 模板多了会被裁成半个胶囊（真机见过只剩一条弧），
+                              // 所以用 Wrap 换行，不用横向滚动。
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  for (final template in _templates)
+                                    _TemplateChip(
+                                      template: template,
+                                      selected: _template?.name ==
+                                          template.name,
+                                      onTap: () => _selectTemplate(template),
                                     ),
-                                    ButtonSegment(
-                                      value: NoteModelType.cloze,
-                                      label: Text('填空'),
-                                      icon: Icon(
-                                        Icons.format_color_text,
-                                        size: 16,
-                                      ),
+                                  TextButton(
+                                    onPressed: () async {
+                                      await context.push('/templates');
+                                      await _loadTemplates();
+                                    },
+                                    child: const Text(
+                                      '管理模板',
+                                      style: TextStyle(fontSize: 12),
                                     ),
-                                    ButtonSegment(
-                                      value: NoteModelType.choice,
-                                      label: Text('选择'),
-                                      icon: Icon(Icons.checklist, size: 16),
-                                    ),
-                                  ],
-                                  selected: {_modelType},
-                                  showSelectedIcon: false,
-                                  onSelectionChanged: (value) =>
-                                      setState(() => _modelType = value.first),
-                                ),
-                                const SizedBox(height: 20),
-                              ],
-                              if (_modelType == NoteModelType.basic)
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 20),
+                              if (_isCustomTemplate)
+                                ..._templateFieldsUi(t)
+                              else if (_modelType == NoteModelType.basic)
                                 ..._basicFields()
                               else if (_modelType == NoteModelType.cloze)
                                 ..._clozeFields(t)
@@ -336,7 +484,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                                     '每个 {{cN::答案}} 会派生一张卡片；填空卡不支持嵌套挖空。',
                                   NoteModelType.choice =>
                                     '每个选项一行；正确项只影响判分，不改调度。',
-                                  NoteModelType.basic =>
+                                  NoteModelType.basic || NoteModelType.custom =>
                                     '正反面卡片一张一行；填空/选择请切到对应类型。',
                                 },
                                 style: TextStyle(
@@ -354,6 +502,43 @@ class _EditorPageState extends ConsumerState<EditorPage> {
         ],
       ),
     );
+  }
+
+  /// 自定义模板的字段区：按模板顺序动态渲染。
+  List<Widget> _templateFieldsUi(PaperTheme t) {
+    final template = _template;
+    if (template == null) return const [];
+    return [
+      for (final field in template.fields) ...[
+        _FieldLabel(field.label),
+        if (field.type == FieldType.image)
+          ImageFieldEditor(
+            label: field.label,
+            value: _templateFields[field.key]?.text ?? '',
+            store: ref.read(mediaStoreProvider),
+            onChanged: (value) =>
+                setState(() => _templateFields[field.key]?.text = value),
+          )
+        else if (field.type == FieldType.audio)
+          // v3.2：只做导入保留（挑已有音频文件），不做录音。
+          AudioFieldEditor(
+            label: field.label,
+            value: _templateFields[field.key]?.text ?? '',
+            store: ref.read(mediaStoreProvider),
+            onChanged: (value) =>
+                setState(() => _templateFields[field.key]?.text = value),
+          )
+        else
+          TextField(
+            controller: _templateFields[field.key],
+            maxLines: 4,
+            minLines: 2,
+            textInputAction: TextInputAction.newline,
+            decoration: InputDecoration(hintText: '填写${field.label}…'),
+          ),
+        const SizedBox(height: 16),
+      ],
+    ];
   }
 
   List<Widget> _basicFields() => [
@@ -510,6 +695,76 @@ class _EditorPageState extends ConsumerState<EditorPage> {
           ),
         ),
     ];
+  }
+}
+
+/// 模板选择条上的一个胶囊。
+class _TemplateChip extends StatelessWidget {
+  const _TemplateChip({
+    required this.template,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final CardTemplate template;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Ink(
+          decoration: BoxDecoration(
+            color: selected ? t.colors.accentSoft : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: selected
+                  ? t.colors.accent.withValues(alpha: 0.45)
+                  : t.colors.border,
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (template.builtin)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: Icon(
+                    Icons.lock_outline,
+                    size: 11,
+                    color: t.colors.hint,
+                  ),
+                ),
+              // v3.10：长模板名不再撑爆整行。
+              //
+              // 之前是裸 Text，名字有多长胶囊就多宽——用户建了
+              // 「Wo'r'd's」这类名字后，8 个胶囊挤成一长条，把后面的
+              // 项推得很远。现在给单行 120 上限（约 10 个汉字），
+              // 超出的省略，完整名字看「管理模板」页。
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 120),
+                child: Text(
+                  template.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? t.colors.accentStrong : t.colors.text3,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

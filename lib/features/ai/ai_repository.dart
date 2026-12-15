@@ -196,6 +196,18 @@ abstract interface class AiRepository {
   Future<void> markTrimmed(List<int> messageIds);
   Future<void> deleteMessagesFrom(int sessionId, {required int messageId});
 
+  /// 删除**单条**消息（物理删除，不回显）。
+  ///
+  /// v3.0 契约 §2.2：消息是硬删、会话是软删，两者刻意不一致。
+  /// 「撤销」由调用方在 5 秒内取消这次调用实现——没删过就没有恢复逻辑。
+  Future<void> deleteMessage(int messageId);
+
+  /// 彻底清除：物理删除所有会话、其消息、以及挂在这些会话上的记忆。
+  ///
+  /// 契约 §2.4 + 决策：global 记忆与草稿**保留**（草稿有自己的删除）
+  /// 返回 (删除的会话数, 删除的消息数)。
+  Future<(int, int)> purgeAllSessions();
+
   Future<List<AiMemory>> listMemories({int? sessionId});
   Future<AiMemory> addMemory({
     required AiMemoryScope scope,
@@ -360,6 +372,39 @@ class DriftAiRepository implements AiRepository {
               t.id.isBiggerOrEqualValue(messageId),
         ))
         .go();
+  }
+
+  @override
+  Future<void> deleteMessage(int messageId) async {
+    await (_db.delete(_db.aiMessages)..where((t) => t.id.equals(messageId)))
+        .go();
+  }
+
+  @override
+  Future<(int, int)> purgeAllSessions() async {
+    return _db.transaction(() async {
+      final sessionRows = await _db
+          .customSelect('SELECT id FROM ai_sessions')
+          .get();
+      final sessionIds = [
+        for (final row in sessionRows) row.read<int>('id'),
+      ];
+      final msgCount = await _db
+          .customSelect('SELECT COUNT(*) AS c FROM ai_messages')
+          .getSingle();
+
+      // 顺序：先删子表再删父表，避免外键悬空。
+      await _db.customStatement('DELETE FROM ai_messages');
+      // 会话记忆（scope='session'）跟着走；global 记忆与草稿保留。
+      await _db.customStatement(
+        "DELETE FROM ai_memories WHERE scope = 'session'",
+      );
+      await _db.customStatement('DELETE FROM ai_sessions');
+      // 顺手清掉已软删但还留着的行（旧版本遗留）。
+      await _db.customStatement('DELETE FROM ai_sessions WHERE deleted_at IS NOT NULL');
+
+      return (sessionIds.length, msgCount.read<int>('c'));
+    });
   }
 
   @override

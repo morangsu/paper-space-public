@@ -5,9 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/db/database.dart';
+import 'core/frame_trace.dart';
 import 'core/onboarding_gate.dart';
 import 'core/providers.dart';
+import 'features/ai/embedding_index.dart';
+import 'features/ai/vector_selfcheck.dart';
 import 'features/error/diagnostics.dart';
+import 'features/review/review_repository_impl.dart';
 import 'features/settings/seed_service.dart';
 import 'features/settings/settings_repository.dart';
 import 'app/app.dart';
@@ -26,6 +30,10 @@ void _traceBoot(String stage) {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   _traceBoot('binding');
+  // 掉帧测量的读数层：只在 --dart-define=frame_trace=true 时挂，
+  // 平时是编译期常量 false，一行也不执行。落外部文件，不走 logcat
+  // （这台机器的 logcat 会间歇性收不到应用的 flutter 行，见 frame_trace.dart）。
+  unawaited(installFrameTrace());
 
   // 全局错误钩子：脱敏后记入内存环（不落盘），/error 页可查看。
   // 设计文档 §11 要求日志不得含卡片/笔记正文，钩子只记类型与首行摘要。
@@ -89,6 +97,35 @@ void runPostFirstFrameTasks(
         diagnostics.record(e, source: 'backfillNoteUids');
       }
 
+      // 清掉上次运行时留下的活跃会话。
+      //
+      // review_sessions 里 status=0 的行代表「这一轮还没结束」，它们占着
+      // daily_counters 的 reserved_review / reserved_new。正常结束会归还，
+      // 但进程被杀、崩溃、或页面被保活后一直续租，预留就永远挂在那里
+      // （真机实测：deck 1 的 reserved_review 卡在 5，用户早就没在复习了）。
+      //
+      // 放在首帧之后：这是纯粹的维护动作，不该出现在启动路径上。
+      // 幂等 —— closeAllActiveSessions 只动 status=0 的行，并逐个归还预留。
+      try {
+        final closed = await DriftReviewRepository(db)
+            .closeAllActiveSessions(now: DateTime.now().toUtc());
+        if (closed > 0) {
+          debugPrint('[boot] 清理了 $closed 个残留复习会话');
+        }
+      } catch (e) {
+        diagnostics.record(e, source: 'closeAllActiveSessions');
+      }
+
+      // 修掉历史遗留的坏种子卡（幂等）。放在 seed 之前：
+      // 它要处理的是「已经播种过的库」，跟这次要不要播种无关。
+      try {
+        final repaired = await SeedService(db).repairLegacySeeds();
+        // 无条件打一行：0 也要能看见，否则分不清「没跑」和「跑了没匹配上」。
+        debugPrint('[boot] repairLegacySeeds -> $repaired');
+      } catch (e) {
+        diagnostics.record(e, source: 'repairLegacySeeds');
+      }
+
       // 只在 debug 构建写示例数据；正式包保持空库（Q14 决定）。
       if (!kDebugMode) return;
       try {
@@ -103,6 +140,29 @@ void runPostFirstFrameTasks(
         }
       } catch (e) {
         diagnostics.record(e, source: 'seed');
+      }
+    }());
+  });
+
+  // 向量索引补齐放在首帧之后单独一轮：它在有卡要补时会加载 23MB 模型、
+  // 跑几百次推理（真机约 16ms/张），绝不能进启动路径。
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(() async {
+      // release/AOT 自检：只在 --dart-define=vector_selfcheck=true 时跑，
+      // 结果落外部存储，供 adb pull 检查（release 包不能用 run-as）。
+      try {
+        await runVectorSelfCheck();
+      } catch (e) {
+        diagnostics.record(e, source: 'vectorSelfCheck');
+      }
+      try {
+        final indexer = EmbeddingIndexer(db);
+        final pending = await indexer.pendingCount();
+        if (pending == 0) return;
+        await indexer.syncPending();
+      } catch (e) {
+        // 向量索引是锦上添花：失败只记诊断，不影响复习与提问。
+        diagnostics.record(e, source: 'embeddingIndex');
       }
     }());
   });

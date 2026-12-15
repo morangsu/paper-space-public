@@ -107,6 +107,37 @@ class AiSessionListTile extends StatelessWidget {
         ),
         child: Icon(Icons.delete_outline, size: 18, color: t.colors.danger),
       ),
+      // 契约 §2.3（唯一真相源）：左滑**弹确认框**，不直接删。
+      // 刻意与 v2 卡库的「左滑露出删除按钮」不同——落地时不要对齐成按钮。
+      confirmDismiss: (_) async {
+        final t = PaperTheme.of(context);
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('删除这个会话？'),
+            content: Text(
+              '消息会一起移出列表。这是软删除，数据仍在本机，'
+              '可用「彻底清除」物理移除。',
+              style: TextStyle(fontSize: 13, height: 1.6, color: t.colors.text2),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                style: FilledButton.styleFrom(
+                  backgroundColor: t.colors.danger,
+                  foregroundColor: t.colors.onAccent,
+                ),
+                child: const Text('删除'),
+              ),
+            ],
+          ),
+        );
+        return ok ?? false;
+      },
       onDismissed: (_) => remove(),
       child: card,
     );

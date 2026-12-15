@@ -163,6 +163,7 @@ class _AiDraftsPageState extends ConsumerState<AiDraftsPage> {
     );
     switch (draft.modelType) {
       case NoteModelType.basic:
+      case NoteModelType.custom:
         return [
           Text(draft.front, style: titleStyle),
           const SizedBox(height: 4),
@@ -333,7 +334,10 @@ class _AiDraftsPageState extends ConsumerState<AiDraftsPage> {
 
   /// 按卡型算去重键：与导入、恢复共用同一条规范化管线。
   String _draftKey(AiDraft draft) => switch (draft.modelType) {
-    NoteModelType.basic => dedupeKey(front: draft.front, back: draft.back),
+    NoteModelType.basic || NoteModelType.custom => dedupeKey(
+      front: draft.front,
+      back: draft.back,
+    ),
     NoteModelType.cloze => clozeDedupeKey(draft.clozeText),
     NoteModelType.choice => choiceDedupeKey(
       question: draft.choiceQuestion,
@@ -350,6 +354,7 @@ class _AiDraftsPageState extends ConsumerState<AiDraftsPage> {
     try {
       switch (draft.modelType) {
         case NoteModelType.basic:
+        case NoteModelType.custom:
           return await cardRepo.createBasicCard(
             deckId: deckId,
             front: draft.front,
@@ -455,7 +460,7 @@ class _DraftEditDialogState extends State<_DraftEditDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: switch (d.modelType) {
-            NoteModelType.basic => [
+            NoteModelType.basic || NoteModelType.custom => [
               TextField(
                 controller: _front,
                 decoration: const InputDecoration(labelText: '正面'),
@@ -535,6 +540,7 @@ class _DraftEditDialogState extends State<_DraftEditDialog> {
     final d = widget.draft;
     switch (d.modelType) {
       case NoteModelType.basic:
+      case NoteModelType.custom:
         Navigator.pop(
           context,
           _DraftEditResult(

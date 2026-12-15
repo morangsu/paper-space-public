@@ -1,18 +1,29 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/ai/ai_config_store.dart';
 import '../features/ai/ai_recall.dart';
 import '../features/ai/ai_repository.dart';
 import '../features/ai/ai_secret_store.dart';
+import '../features/ai/embedding_index.dart';
+import '../features/ai/prompt_store.dart';
+import '../features/ai/vector_recall.dart';
+import '../features/cards/media_store.dart';
+import '../features/cards/templates.dart';
+import '../features/review/mix_settings_store.dart';
 import '../features/cards/card_history_repository.dart';
 import '../features/cards/card_repository_impl.dart';
 import '../features/cards/models.dart';
 import '../features/decks/deck_repository_impl.dart';
+import '../features/decks/deck_tree.dart';
 import '../features/decks/models.dart';
 import '../features/import/import_service.dart';
 import '../features/review/review_repository.dart';
 import '../features/review/review_repository_impl.dart';
 import '../features/settings/export_service.dart';
+import '../features/settings/reminder_service.dart';
+import '../features/settings/reminder_settings.dart';
 import '../features/settings/restore_service.dart';
 import '../features/settings/seed_service.dart';
 import '../features/tags/tag_repository.dart';
@@ -61,11 +72,17 @@ final seedServiceProvider = Provider<SeedService>(
 );
 
 final exportServiceProvider = Provider<ExportService>(
-  (ref) => ExportService(ref.watch(databaseProvider)),
+  (ref) => ExportService(
+    ref.watch(databaseProvider),
+    media: ref.watch(mediaStoreProvider),
+  ),
 );
 
 final importServiceProvider = Provider<ImportService>(
-  (ref) => ImportService(ref.watch(databaseProvider)),
+  (ref) => ImportService(
+    ref.watch(databaseProvider),
+    media: ref.watch(mediaStoreProvider),
+  ),
 );
 
 final trashRepositoryProvider = Provider<TrashRepository>(
@@ -73,7 +90,10 @@ final trashRepositoryProvider = Provider<TrashRepository>(
 );
 
 final restoreServiceProvider = Provider<RestoreService>(
-  (ref) => RestoreService(ref.watch(databaseProvider)),
+  (ref) => RestoreService(
+    ref.watch(databaseProvider),
+    media: ref.watch(mediaStoreProvider),
+  ),
 );
 
 final tagRepositoryProvider = Provider<TagRepository>(
@@ -99,9 +119,56 @@ final aiCloudConfigStoreProvider = Provider<AiCloudConfigStore>(
   (ref) => AiCloudConfigStore(ref.watch(databaseProvider)),
 );
 
-/// 本地检索召回（ADR-001 B）：关键词 + 标签，不发网络。
+/// 向量召回（ADR-001 B + v3.5 ANN 索引）。
+///
+/// 单独暴露一个 provider 是为了让设置页能调「重建向量索引」——
+/// 它必须和提问时用的是**同一个**索引缓存，否则重建完提问还是走旧索引。
+final vectorRecallProvider = Provider<VectorRecall>(
+  (ref) => VectorRecall(ref.watch(databaseProvider)),
+);
+
+/// 本地检索召回（ADR-001 B）：语义向量优先，关键词兜底，全程不发网络。
 final aiRecallServiceProvider = Provider<AiRecallService>(
-  (ref) => AiRecallService(ref.watch(cardRepositoryProvider)),
+  (ref) => AiRecallService(
+    ref.watch(cardRepositoryProvider),
+    // 复用同一个 VectorRecall：它持有 AnnIndexStore 的缓存，
+    // 各自 new 一个就等于每次提问都从空索引开始。
+    vectors: ref.watch(vectorRecallProvider),
+  ),
+);
+
+/// 媒体文件（v3.1.1 图片 / v3.2 音频）。
+final mediaStoreProvider = Provider<MediaStore>((ref) => MediaStore());
+
+/// 卡片模板（v3.1，复用 app_settings 键值表，不新增 schema）。
+final templateStoreProvider = Provider<TemplateStore>(
+  (ref) => TemplateStore(ref.watch(databaseProvider)),
+);
+
+/// 复习提醒（v3.12，复用 app_settings 键值表，不新增 schema）。
+final reminderSettingsRepositoryProvider = Provider<ReminderSettingsRepository>(
+  (ref) => ReminderSettingsRepository(ref.watch(databaseProvider)),
+);
+
+/// 提醒调度器。整个 App 共用一个实例：通知渠道和已排的闹钟都是全局的，
+/// 各页面各 new 一个会互相覆盖。
+final reminderServiceProvider = Provider<ReminderService>(
+  (ref) => ReminderService(ref.watch(databaseProvider)),
+);
+
+/// 混合复习设置（v3.0.1，复用 app_settings 键值表，不新增 schema）。
+final mixSettingsStoreProvider = Provider<MixSettingsStore>(
+  (ref) => MixSettingsStore(ref.watch(databaseProvider)),
+);
+
+/// 可编辑的默认提示词（复用 app_settings 键值表，不新增 schema）。
+final promptStoreProvider = Provider<PromptStore>(
+  (ref) => PromptStore(ref.watch(databaseProvider)),
+);
+
+/// 向量索引补齐（ADR-001 B 的增量更新侧）：把 embedding 为空/过期的卡补上向量。
+final embeddingIndexerProvider = Provider<EmbeddingIndexer>(
+  (ref) => EmbeddingIndexer(ref.watch(databaseProvider)),
 );
 
 final syncSettingsRepositoryProvider = Provider<SyncSettingsRepository>(
@@ -125,6 +192,29 @@ final dataRevisionProvider = NotifierProvider<DataRevision, int>(
   DataRevision.new,
 );
 
+/// 「再学 N 张新卡」的一次性请求（v3.8）。
+///
+/// 为什么用 provider 而不是路由参数：这个额度只对**紧接着开的那一批**生效，
+/// 用完就该消失。挂在路由上，用户返回再进就会重复生效；
+/// 存在这里由 ReviewPage 的 _start() 取走并清零，语义正好是「一次性」。
+class ExtraNewRequest extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void request(int count) => state = count;
+
+  /// 取走并清零。没申请过就是 0，不影响普通开批。
+  int take() {
+    final value = state;
+    if (value != 0) state = 0;
+    return value;
+  }
+}
+
+final extraNewRequestProvider = NotifierProvider<ExtraNewRequest, int>(
+  ExtraNewRequest.new,
+);
+
 /// 恢复期间的维护态：UI 禁止开始复习（§10.1 第 1 条）。
 class RestoreGate extends Notifier<bool> {
   @override
@@ -143,7 +233,16 @@ class SettingsController extends AsyncNotifier<AppSettings> {
     // 复用它已经发起的那次读取（见 settingsBootstrapProvider），
     // 别再查一次库——那是首帧之后立刻要用的数据。
     final bootstrap = ref.watch(settingsBootstrapProvider);
-    if (bootstrap != null) return bootstrap;
+    if (bootstrap != null) {
+      // 超时兜底：数据库打开失败时 Drift 的 Future 可能永远不完成，
+      // 那样界面会停在同色占位上一动不动（真机踩到过）。
+      // 与其无限等，不如 8 秒后报错，至少让用户看到「本机数据打不开」并重试。
+      return _withTimeout(
+        bootstrap,
+        const Duration(seconds: 8),
+        '读取本机设置超时（数据库可能打不开）',
+      );
+    }
     return ref.watch(settingsRepositoryProvider).load();
   }
 
@@ -165,6 +264,30 @@ class SettingsController extends AsyncNotifier<AppSettings> {
 /// 测试里不注入它，controller 会走自己的 load()。
 final settingsBootstrapProvider = Provider<Future<AppSettings>?>((ref) => null);
 
+/// 带超时、且**会取消定时器**的等待。
+///
+/// 不用 Future.timeout：它内部起的 Timer 在 Future 先完成时不会取消，
+/// 组件销毁后仍悬着，widget 测试会直接报 "A Timer is still pending"。
+Future<T> _withTimeout<T>(Future<T> future, Duration limit, String message) {
+  final completer = Completer<T>();
+  final timer = Timer(limit, () {
+    if (!completer.isCompleted) {
+      completer.completeError(TimeoutException(message, limit));
+    }
+  });
+  future.then(
+    (value) {
+      timer.cancel();
+      if (!completer.isCompleted) completer.complete(value);
+    },
+    onError: (Object e, StackTrace s) {
+      timer.cancel();
+      if (!completer.isCompleted) completer.completeError(e, s);
+    },
+  );
+  return completer.future;
+}
+
 final settingsProvider = AsyncNotifierProvider<SettingsController, AppSettings>(
   SettingsController.new,
 );
@@ -173,9 +296,14 @@ class DecksController extends AsyncNotifier<List<Deck>> {
   @override
   Future<List<Deck>> build() => ref.watch(deckRepositoryProvider).listDecks();
 
-  Future<Deck> create(String name) async {
-    final deck = await ref.read(deckRepositoryProvider).createDeck(name);
+  /// [parentId] 非空即建子科目（v3.3 契约 §2.13，限 2 层）。
+  Future<Deck> create(String name, {int? parentId}) async {
+    final deck = await ref
+        .read(deckRepositoryProvider)
+        .createDeck(name, parentId: parentId);
     await refresh();
+    // 子科目失去了「根」身份，当前选中的父科目路径可能变了，让长出子级的
+    // 那棵树重新算一次（currentDeckProvider 自己会 watch decksProvider）。
     return deck;
   }
 
@@ -187,18 +315,65 @@ class DecksController extends AsyncNotifier<List<Deck>> {
     await ref.read(deckRepositoryProvider).updateConfig(deckId, config);
     await refresh();
   }
+
+  Future<void> rename(int deckId, String name) async {
+    await ref.read(deckRepositoryProvider).renameDeck(deckId, name);
+    await refresh();
+  }
+
+  /// 移动到 [newParentId]（null = 移回顶层）。返回是否真的变了。
+  Future<bool> move(int deckId, int? newParentId) async {
+    final moved = await ref
+        .read(deckRepositoryProvider)
+        .moveDeck(deckId, newParentId);
+    if (moved) await refresh();
+    return moved;
+  }
+
+  /// 软删除；父科目连带子科目。返回一并删掉的子科目数。
+  Future<int> archive(int deckId) async {
+    final removedChildren = await ref
+        .read(deckRepositoryProvider)
+        .archiveDeck(deckId);
+    await refresh();
+    return removedChildren;
+  }
 }
 
 final decksProvider = AsyncNotifierProvider<DecksController, List<Deck>>(
   DecksController.new,
 );
 
+/// 科目树（v3.3）：页面按它画层级、算子树取卡范围。
+final deckTreeProvider = Provider<DeckTree>((ref) {
+  final decks = ref.watch(decksProvider).valueOrNull;
+  return decks == null ? DeckTree.empty : DeckTree.of(decks);
+});
+
 /// 当前科目 = 当前 Deck（§5.9）。
+///
+/// v3.3：**原样返回**选中的那个科目，不做「有子就返回父」的改写——
+/// 取卡范围（含子科目）另由 cardScopeIdsProvider 表达。
+/// 当前科目被删/不在表里时回退到第一个根科目，而不是列表第一项
+/// （列表第一项可能是子科目，那样顶栏会显示「英语 › 语法」却没进过父级）。
 final currentDeckProvider = Provider<Deck?>((ref) {
-  final decks = ref.watch(decksProvider).valueOrNull ?? const <Deck>[];
-  if (decks.isEmpty) return null;
+  final tree = ref.watch(deckTreeProvider);
+  if (tree.decks.isEmpty) return null;
   final settings = ref.watch(settingsProvider).valueOrNull;
   final id = settings?.currentDeckId;
-  if (id == null) return decks.first;
-  return decks.firstWhere((deck) => deck.id == id, orElse: () => decks.first);
+  final picked = tree.byId(id);
+  if (picked != null) return picked;
+  final firstRoot = tree.roots.firstOrNull;
+  return firstRoot ?? tree.decks.first;
+});
+
+/// 当前取卡范围（v3.3 契约 §2.13 决策 A 第 1 条）：
+/// 选中父科目时，子科目的卡一起进来。
+///
+/// 全部调用方只认这一个口径——预览、卡库、统计、今日进度都一样，
+/// 否则「科目页说有 30 张、卡库只列 12 张」这种对不上就会出现。
+final cardScopeIdsProvider = Provider<List<int>>((ref) {
+  final deck = ref.watch(currentDeckProvider);
+  if (deck == null) return const [];
+  return ref.watch(deckTreeProvider).subtreeIds(deck.id);
 });

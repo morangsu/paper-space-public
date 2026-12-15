@@ -10,11 +10,39 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../ai/ai_entry.dart';
 import '../cards/cloze.dart';
+import '../cards/card_fields_view.dart';
 import '../cards/cloze_view.dart';
 import '../cards/models.dart';
+import '../decks/deck_picker.dart';
 import '../decks/models.dart';
 import 'fsrs.dart';
+import '../../app/app_shell.dart';
+import 'mix_entry.dart';
+import 'review_chips.dart';
+import 'review_controls.dart';
 import 'review_repository.dart';
+import 'card_snapshot.dart';
+import 'review_stage.dart';
+
+/// 一次可撤销评分的完整记录（v3.14）。
+///
+/// 除了数据回滚所需的一切（快照、时间、兄弟卡），还带着 UI 退回所需的
+/// [index]——撤销不只是改数据，还要把用户带回那张卡。
+class _UndoRecord {
+  const _UndoRecord({
+    required this.cardId,
+    required this.index,
+    required this.reviewedAt,
+    required this.snapshot,
+    required this.siblingIds,
+  });
+
+  final int cardId;
+  final int index;
+  final DateTime reviewedAt;
+  final CardSnapshot snapshot;
+  final List<int> siblingIds;
+}
 
 class ReviewPage extends ConsumerStatefulWidget {
   const ReviewPage({super.key});
@@ -34,7 +62,33 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   DateTime _shownAt = DateTime.now().toUtc();
   Timer? _leaseTimer;
 
+  /// 撤销所需的上一次评分快照（v3.14）。
+  ///
+  /// 只保留**最后一次**：撤销是「刚点错，立刻撤」，堆栈没有意义，
+  /// 而且留着多条会诱使用户去撤很久以前的评分——那需要重算整条 FSRS 链，
+  /// 数据风险远大于收益。
+  _UndoRecord? _undo;
+  Timer? _undoTimer;
+
+  /// 撤销窗口。
+  ///
+  /// 第一版 6 秒，真机上**根本来不及**：从「点错档位」到「意识到点错」
+  /// 本身就要一两秒，再抬手去够撤销条，6 秒常常已经过期（实测点的时候
+  /// 条已经消失，表现为"点了没反应"）。
+  ///
+  /// 10 秒是平衡：足够意识到并点中，又不至于长时间占着卡片上方的位置。
+  /// 撤销条在倒计时结束后自己消失，不需要用户处理。
+  static const _undoWindow = Duration(seconds: 10);
+
   bool _autoKick = false;
+
+  /// 中断恢复时的进度偏移（v3.15）。
+  ///
+  /// 恢复出来的队列只含**还没做**的卡，进度条若只用 _index/队列长度
+  /// 会显示 0/N，看起来像"进度被重置"。这两个字段把本轮已完成的量
+  /// 补回分母分子，显示成「本轮 20 张里做到第 2 张」。
+  int _resumedDone = 0;
+  int _resumedTotal = 0;
 
   /// 卡型筛选（契约 §7.2）：null = 不限，跟随队列原顺序。
   NoteModelType? _typeFilter;
@@ -80,7 +134,78 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
       final now = DateTime.now().toUtc();
       final repo = ref.read(reviewRepositoryProvider);
       await repo.expireStaleSessions(now: now);
-      final session = await repo.startSession(deckId: deck.id, now: now);
+      // v3.3 契约 §2.13 决策 A：选父科目时子科目的卡一起进来。
+      // v3.8：结束页点「再学 N 张新卡」时，这里取走一次性加量并清零，
+      // 所以它只对紧接着的这一批生效，不会因为返回再进而重复。
+      final extraNew = ref.read(extraNewRequestProvider.notifier).take();
+
+      // v3.15：优先**接着上次做**。
+      //
+      // 只要今天还有未完成的会话（切后台、被杀、重启），就恢复它而不是
+      // 另开一批——另开会把上一次的预留和队列一起作废，用户等于白做一半。
+      //
+      // 显式点了「再学 N 张新卡」时不恢复：那是用户明确要开新批的意思。
+      if (extraNew == 0) {
+        final resume = await repo.resumableSession(
+          deckId: deck.id,
+          now: now,
+          scopeIds: ref.read(cardScopeIdsProvider),
+        );
+        if (resume != null) {
+          final cards = <CardItem>[];
+          for (final id in resume.cardIds) {
+            final card = await ref.read(cardRepositoryProvider).findCard(id);
+            if (card != null) cards.add(card);
+          }
+          if (!mounted) return;
+          if (cards.isNotEmpty) {
+            setState(() {
+              _session = SessionStart(
+                sessionId: resume.sessionId,
+                cardIds: resume.cardIds,
+                reservedReview: resume.remaining,
+                reservedNew: 0,
+                expiresAt: now.add(const Duration(minutes: 5)),
+              );
+              _cards = cards;
+              _index = 0;
+              _showAnswer = false;
+              _selectedOption = null;
+              _loading = false;
+              _shownAt = DateTime.now().toUtc();
+              // 进度条要把「本轮已经做掉的」算进分母与分子。
+              //
+              // 光看 _index/_queue.length 会显示 0/18，用户会以为进度被重置了；
+              // 实际是「本轮 20 张里已做 2 张，还剩 18」。所以记下偏移量。
+              _resumedDone = resume.total - resume.remaining;
+              _resumedTotal = resume.total;
+            });
+            _leaseTimer?.cancel();
+            _leaseTimer = Timer.periodic(
+              const Duration(seconds: 30),
+              (_) => repo.renewLease(
+                sessionId: resume.sessionId,
+                now: DateTime.now().toUtc(),
+              ),
+            );
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('接着上次继续，还剩 ${resume.remaining} 张'),
+                ),
+              );
+            }
+            return;
+          }
+        }
+      }
+
+      final session = await repo.startSession(
+        deckId: deck.id,
+        now: now,
+        scopeIds: ref.read(cardScopeIdsProvider),
+        extraNew: extraNew,
+      );
       final cards = <CardItem>[];
       if (session != null) {
         for (final id in session.cardIds) {
@@ -124,6 +249,11 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     final card = queue[_index];
     final at = DateTime.now().toUtc();
     final elapsedMs = at.difference(_shownAt).inMilliseconds;
+
+    // 评分前抓快照：`review_logs` 不存评分前的 stability/difficulty，
+    // 一旦 submitReview 跑完这些值就没了，事后无法精确恢复（见 CardSnapshot）。
+    final snapshot = await _captureSnapshot(card.id);
+    final siblings = _siblingIdsOf(card);
     try {
       await ref
           .read(reviewRepositoryProvider)
@@ -135,6 +265,18 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
             elapsedMs: elapsedMs,
           );
       if (!mounted) return;
+      // 先记下撤销所需的全部信息，再前进一张。
+      if (snapshot != null) {
+        _armUndo(
+          _UndoRecord(
+            cardId: card.id,
+            index: _index,
+            reviewedAt: at,
+            snapshot: snapshot,
+            siblingIds: siblings,
+          ),
+        );
+      }
       setState(() {
         _index += 1;
         _showAnswer = false;
@@ -155,6 +297,67 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  /// 读一张卡的当前快照，供撤销用。读不到就返回 null（撤销按钮不显示）。
+  Future<CardSnapshot?> _captureSnapshot(int cardId) async {
+    try {
+      return await ref.read(reviewRepositoryProvider).snapshotOf(cardId);
+    } on Object {
+      return null;
+    }
+  }
+
+  /// 同一笔记下的其它卡（评分时会被自动埋藏，撤销要一并恢复）。
+  List<int> _siblingIdsOf(CardItem card) => [
+    for (final c in _cards)
+      if (c.noteId == card.noteId && c.id != card.id) c.id,
+  ];
+
+  /// 显示撤销条并启动倒计时。
+  void _armUndo(_UndoRecord record) {
+    _undoTimer?.cancel();
+    setState(() => _undo = record);
+    _undoTimer = Timer(_undoWindow, () {
+      if (mounted) setState(() => _undo = null);
+    });
+  }
+
+  /// 撤销上一次评分：数据回滚 + UI 退回那一张卡。
+  Future<void> _undoLast() async {
+    final undo = _undo;
+    final session = _session;
+    if (undo == null || session == null) return;
+    _undoTimer?.cancel();
+    setState(() => _undo = null);
+    try {
+      await ref
+          .read(reviewRepositoryProvider)
+          .undoLastReview(
+            sessionId: session.sessionId,
+            cardId: undo.cardId,
+            reviewedAt: undo.reviewedAt,
+            snapshot: undo.snapshot,
+            siblingCardIds: undo.siblingIds,
+          );
+      ref.read(dataRevisionProvider.notifier).bump();
+      if (!mounted) return;
+      setState(() {
+        // 退回被撤销的那一张：_index 指向它，并重置答题态。
+        _index = undo.index;
+        _showAnswer = false;
+        _selectedOption = null;
+        _shownAt = DateTime.now().toUtc();
+      });
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('已撤销，这张卡回到待复习')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('撤销失败：$e')));
     }
   }
 
@@ -334,8 +537,12 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
                   child: SessionProgress(
-                    done: _index,
-                    total: _queue.isEmpty ? 0 : _queue.length,
+                    done: _index + _resumedDone,
+                    total: _queue.isEmpty
+                        ? 0
+                        : (_queue.length + _resumedDone > _resumedTotal
+                              ? _queue.length + _resumedDone
+                              : _resumedTotal),
                   ),
                 ),
                 Expanded(child: _buildBody(t, deck, reduceMotion)),
@@ -388,6 +595,9 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                     onPressed: () => context.go('/library'),
                     child: const Text('去卡库看看'),
                   ),
+                  // v3.0.1 契约 §2.2：复习页空态里加「混合所有科目」入口；
+                  // ≥2 个科目有到期卡时才渲染（组件内部判条件）。
+                  const MixEntryInline(),
                 ],
               ),
       );
@@ -397,134 +607,130 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     final maxWidth = MediaQuery.sizeOf(context).width;
     final cardMaxWidth = maxWidth >= 900 ? 800.0 : 600.0;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+    // v3.8：整块换成 ReviewStage —— 答题区固定高度、按钮与四档同位、
+    // 「第几张」移到卡片外面。外面的 Padding 只负责契约 §3.2 的正文留白。
+    // 底部让位：卡片（含后卡）下沿与悬浮导航栏之间留 10dp。
+    //
+    // 为什么不是直接 10 + navContentBottomInset：那个函数把安全区兜底算进了 30dp，
+    // 而导航栏自己的 SafeArea 又吃掉了真实 inset——两者对同一段空间重复预留，
+    // 实测多留了 26dp（108px/36dp 的缝）。这里回退这 26，只留 10。
+    // 数值是按真机量出来的，换机型/改底栏高度时要重新量（见 docs/V3.8）。
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        8,
+        20,
+        navContentBottomInset(context) - 16,
+      ),
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: cardMaxWidth),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              PaperCard(
-                padding: EdgeInsets.zero,
-                radius: t.radii.xl,
-                elevated: true,
-                child: Stack(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 24, 56, 24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // 契约 §7.2：卡型切换条并入卡片顶栏、右对齐，
-                          // 右侧留 ≥64 避让书签丝带；<640 换行到第二行、整行右对齐。
-                          LayoutBuilder(
-                            builder: (context, constraints) {
-                              final compact = constraints.maxWidth < 420;
-                              final chips = Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  for (final type in [
-                                    null,
-                                    ...NoteModelType.values,
-                                  ])
-                                    _TypeChip(
-                                      label: type?.label ?? '全部',
-                                      selected: _typeFilter == type,
-                                      onTap: () => setState(() {
-                                        _typeFilter = type;
-                                        _index = 0;
-                                        _showAnswer = false;
-                                        _selectedOption = null;
-                                      }),
-                                    ),
-                                ],
-                              );
-                              final badges = Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  _FaceChip(label: card.modelType.label),
-                                  const SizedBox(width: 8),
-                                  _FaceChip(
-                                    label: card.state.label,
-                                    soft: true,
-                                  ),
-                                ],
-                              );
-                              if (compact) {
-                                return Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: badges,
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Padding(
-                                      padding: const EdgeInsets.only(right: 64),
-                                      child: Align(
-                                        alignment: Alignment.centerRight,
-                                        child: chips,
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              }
-                              return Row(
-                                children: [
-                                  badges,
-                                  const Spacer(),
-                                  Flexible(child: chips),
-                                  // 书签丝带位（§7.2 右侧 ≥64）。
-                                  const SizedBox(width: 64),
-                                ],
-                              );
-                            },
-                          ),
-                          const SizedBox(height: 16),
-                          ..._cardContent(card, t),
-                          const SizedBox(height: 6),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: Text(
-                              '第 ${_index + 1} / ${queue.length} 张',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: t.colors.hint,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Positioned(
-                      top: 0,
-                      right: 20,
-                      child: _Ribbon(color: t.colors.accent),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              // 原来固定 56 高，系统字号 1.3 倍时四档按钮会溢出（真机巡检抓到 5–17px）。
-              ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 56),
-                child: _buildControls(card, reduceMotion),
-              ),
-              const SizedBox(height: 12),
-              if (_showAnswer)
-                Center(
-                  child: Text(
-                    AppStrings.gradeHint,
-                    style: TextStyle(fontSize: 12, color: t.colors.hint),
+              // v3.17：撤销不再是卡片上方的胶囊条（那会顶动卡片 44dp + 150ms 动画，
+              // 对快速刷题的人是干扰）。改成「显示答案」按钮右上角的一行小字，
+              // 由共享的 ReviewControls 画（见 review_controls.dart）。
+              Expanded(
+                child: ReviewStage(
+                  ribbon: BookmarkRibbon(
+                    starred: card.starred,
+                    color: t.colors.accent,
+                    onTap: () => _toggleStar(card),
                   ),
+                  header: _stageHeader(card, t),
+                  content: _cardContent(card, t),
+                  controls: _buildControls(card, reduceMotion),
+                  footerHint: _showAnswer ? AppStrings.gradeHint : null,
                 ),
+              ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  /// 收藏 / 取消收藏（v3.8 契约 §2.16）。
+  ///
+  /// 只写 cards.starred：不碰 due、不碰 state、不重排队列。
+  /// 收藏的意义是「以后还能找回这张」，不是「让它别到期」。
+  Future<void> _toggleStar(CardItem card) async {
+    final starred = await ref
+        .read(cardRepositoryProvider)
+        .toggleStar(card.id);
+    if (!mounted) return;
+    // 队列里存的是不可变值对象：换掉当前这张，飘带立刻跟着变实/变空。
+    setState(() {
+      _cards = [
+        for (final c in _cards)
+          if (c.id == card.id) _copyCardWithStar(c, starred) else c,
+      ];
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(milliseconds: 900),
+        content: Text(starred ? '已收藏' : '已取消收藏'),
+      ),
+    );
+  }
+
+  /// 只改 starred 一位，其余原样（CardItem 没有 copyWith）。
+  CardItem _copyCardWithStar(CardItem c, bool starred) => CardItem(
+    id: c.id,
+    noteId: c.noteId,
+    deckId: c.deckId,
+    ord: c.ord,
+    modelType: c.modelType,
+    front: c.front,
+    back: c.back,
+    tags: c.tags,
+    state: c.state,
+    stepIdx: c.stepIdx,
+    stability: c.stability,
+    difficulty: c.difficulty,
+    due: c.due,
+    lastReview: c.lastReview,
+    reps: c.reps,
+    lapses: c.lapses,
+    clozeText: c.clozeText,
+    choiceQuestion: c.choiceQuestion,
+    choiceOptions: c.choiceOptions,
+    choiceAnswer: c.choiceAnswer,
+    templateSnapshot: c.templateSnapshot,
+    templateValues: c.templateValues,
+    buriedUntil: c.buriedUntil,
+    leech: c.leech,
+    suspended: c.suspended,
+    starred: starred,
+  );
+
+  /// 卡片顶栏：卡型 / 状态徽标 + 卡型筛选条。
+  ///
+  /// 排布交给 CardStageHeader 按**实测文字宽**判定（v3.8）：
+  /// 优先同一行，放不下才把筛选条整排落到第二行——不再用 420 那个魔法阈值。
+  Widget _stageHeader(CardItem card, PaperTheme t) {
+    final labels = <NoteModelType?>[null, ...NoteModelType.values];
+    return CardStageHeader(
+      badges: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ReviewFaceChip(label: card.modelType.label),
+          const SizedBox(width: 8),
+          ReviewFaceChip(label: card.state.label, soft: true),
+        ],
+      ),
+      badgeLabels: [card.modelType.label, card.state.label],
+      chipLabels: [for (final type in labels) type?.label ?? '全部'],
+      isSelected: (i) => _typeFilter == labels[i],
+      onChipTap: (i) => setState(() {
+        _typeFilter = labels[i];
+        _index = 0;
+        _showAnswer = false;
+        _selectedOption = null;
+      }),
+      chipBuilder: (label, selected, onTap) =>
+          ReviewTypeChip(label: label, selected: selected, onTap: onTap),
     );
   }
 
@@ -543,7 +749,15 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
           _showAnswer &&
           targetAnswer.length > 6;
       return [
-        ClozeAwareText(card: card, showAnswer: false, style: titleStyle),
+        CardFieldsView(
+          card: card,
+          showAnswer: false,
+          store: ref.read(mediaStoreProvider),
+          textStyle: titleStyle,
+          // 契约 §2.12：默认关，设置 · 学习参数 里可开。
+          autoPlayAudio:
+              ref.watch(settingsProvider).valueOrNull?.audioAutoPlay ?? false,
+        ),
         if (_showAnswer) ...[
           if (longClozeAnswer) ...[
             const SizedBox(height: 12),
@@ -574,7 +788,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
       Text(card.choiceQuestion, style: titleStyle),
       const SizedBox(height: 16),
       for (var i = 0; i < card.choiceOptions.length; i++) ...[
-        _ChoiceOption(
+        ReviewChoiceOption(
           index: i,
           label: card.choiceOptions[i],
           answered: answered,
@@ -618,312 +832,35 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     return '';
   }
 
-  Widget _buildControls(CardItem card, bool reduceMotion) {
-    final t = PaperTheme.of(context);
-    if (card.modelType == NoteModelType.choice && _selectedOption == null) {
-      return Center(
-        child: Text(
-          '选一个选项后评分',
-          style: TextStyle(fontSize: 12, color: t.colors.hint),
-        ),
-      );
-    }
-    final suggested =
-        card.modelType == NoteModelType.choice && _selectedOption != null
-        ? (_selectedOption == card.choiceAnswer ? Grade.good : Grade.again)
-        : null;
-    final ratings = _ratingBar(suggested);
-    if (reduceMotion) return _showAnswer ? ratings : _showAnswerButton();
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 180),
-      child: _showAnswer ? ratings : _showAnswerButton(),
-    );
-  }
-
-  /// 契约 §3.2：显示答案按钮占满底部（100% × 56）。
-  Widget _showAnswerButton() => SizedBox(
-    key: const ValueKey('show-answer'),
-    width: double.infinity,
-    height: 56,
-    child: FilledButton(
-      onPressed: () => setState(() => _showAnswer = true),
-      style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(56),
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-      ),
-      child: const Text(AppStrings.showAnswer),
-    ),
+  /// 底部操作区交给共享组件（v3.8）：单科与混合复习共用同一份，
+  /// 改一次两页同时生效。
+  Widget _buildControls(CardItem card, bool reduceMotion) => ReviewControls(
+    card: card,
+    selectedOption: _selectedOption,
+    showAnswer: _showAnswer,
+    reduceMotion: reduceMotion,
+    onGrade: _grade,
+    onShowAnswer: () => setState(() => _showAnswer = true),
+    // 有可撤销的评分时才给：空着 = 不画那个小按钮。
+    onUndo: _undo == null ? null : _undoLast,
   );
 
-  /// 四档评分：只显示档位词，不带预计间隔（契约 §7.9）；
-  /// 统一浅底 + 同色系深字，良好用 heat[1] 浅桃底。
-  Widget _ratingBar(Grade? suggested) {
-    final t = PaperTheme.of(context);
-    final colors = <Grade, Color>{
-      Grade.again: t.colors.danger,
-      Grade.hard: t.colors.warning,
-      Grade.good: t.colors.accentStrong,
-      Grade.easy: t.colors.success,
-    };
-    return Row(
-      key: const ValueKey('ratings'),
-      children: [
-        for (final grade in Grade.values)
-          GradeButton(
-            label: grade.label,
-            color: colors[grade]!,
-            background: grade == Grade.good ? t.colors.heat[1] : null,
-            highlighted: grade == suggested,
-            onPressed: () => _grade(grade),
-          ),
-      ],
-    );
-  }
-
   Future<void> _switchSubject(Deck? current) async {
-    final decks = ref.read(decksProvider).valueOrNull ?? const <Deck>[];
-    if (decks.isEmpty) return;
-    final selected = await showModalBottomSheet<int>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                AppStrings.switchSubject,
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-            ),
-            for (final deck in decks)
-              ListTile(
-                dense: true,
-                title: Text(deck.name),
-                trailing: (current?.id == deck.id)
-                    ? const Icon(Icons.check, size: 18)
-                    : null,
-                onTap: () => Navigator.pop(context, deck.id),
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+    final tree = ref.read(deckTreeProvider);
+    if (tree.decks.isEmpty) return;
+    // v3.3：树形弹层，父项「X（全部）」，子项「X › Y」。
+    final picked = await showDeckTreePicker(
+      context,
+      tree: tree,
+      selectedId: current?.id,
+      title: AppStrings.switchSubject,
     );
-    if (selected == null) return;
-    await ref.read(settingsProvider.notifier).selectDeck(selected);
+    if (picked == null || picked.deckId == null) return;
+    await ref.read(settingsProvider.notifier).selectDeck(picked.deckId!);
     if (!mounted) return;
     await _start();
   }
 }
 
-class _ChoiceOption extends StatelessWidget {
-  const _ChoiceOption({
-    required this.index,
-    required this.label,
-    required this.answered,
-    required this.selected,
-    required this.correct,
-    required this.wrongSelected,
-    this.onTap,
-  });
 
-  final int index;
-  final String label;
-  final bool answered;
-  final bool selected;
-  final bool correct;
-  final bool wrongSelected;
-  final VoidCallback? onTap;
 
-  @override
-  Widget build(BuildContext context) {
-    final t = PaperTheme.of(context);
-    final Color border;
-    final Color background;
-    final Color foreground;
-    IconData? trailing;
-    if (wrongSelected) {
-      border = t.colors.danger;
-      background = t.colors.danger.withValues(alpha: 0.10);
-      foreground = t.colors.danger;
-      trailing = Icons.close;
-    } else if (correct) {
-      border = t.colors.success;
-      background = t.colors.success.withValues(alpha: 0.10);
-      foreground = t.colors.success;
-      trailing = Icons.check;
-    } else if (selected) {
-      border = t.colors.accentStrong;
-      background = t.colors.accentSoft;
-      foreground = t.colors.accentStrong;
-    } else {
-      border = t.colors.border;
-      background = t.colors.surface2;
-      foreground = t.colors.text2;
-    }
-    final emphasized = selected || correct || wrongSelected;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(t.radii.md),
-        onTap: onTap,
-        child: Ink(
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: BorderRadius.circular(t.radii.md),
-            border: Border.all(color: border, width: emphasized ? 2 : 1),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                Text(
-                  String.fromCharCode(65 + index),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: foreground,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 14,
-                      height: 1.5,
-                      color: foreground,
-                    ),
-                  ),
-                ),
-                if (trailing != null) ...[
-                  const SizedBox(width: 8),
-                  Icon(trailing, size: 16, color: foreground),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 卡型切换条上的小胶囊（全部 / 正反面 / 填空 / 选择）。
-class _TypeChip extends StatelessWidget {
-  const _TypeChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = PaperTheme.of(context);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Ink(
-          decoration: BoxDecoration(
-            color: selected ? t.colors.accentSoft : Colors.transparent,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: selected
-                  ? t.colors.accent.withValues(alpha: 0.45)
-                  : t.colors.border,
-            ),
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: selected ? t.colors.accentStrong : t.colors.text3,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _FaceChip extends StatelessWidget {
-  const _FaceChip({required this.label, this.soft = false});
-
-  final String label;
-  final bool soft;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = PaperTheme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: soft ? t.colors.surface2 : t.colors.accentSoft,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: t.colors.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            soft ? Icons.timelapse : Icons.description_outlined,
-            size: 12,
-            color: t.colors.hint,
-          ),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: t.colors.text2,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Ribbon extends StatelessWidget {
-  const _Ribbon({required this.color});
-
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipPath(
-      clipper: _RibbonClipper(),
-      child: Container(
-        width: 22,
-        height: 44,
-        color: color.withValues(alpha: 0.85),
-      ),
-    );
-  }
-}
-
-class _RibbonClipper extends CustomClipper<Path> {
-  @override
-  Path getClip(Size size) {
-    final path = Path()
-      ..lineTo(size.width, 0)
-      ..lineTo(size.width, size.height)
-      ..lineTo(size.width / 2, size.height - 8)
-      ..lineTo(0, size.height)
-      ..close();
-    return path;
-  }
-
-  @override
-  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
-}

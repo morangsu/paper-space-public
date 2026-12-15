@@ -3,12 +3,14 @@ import 'package:go_router/go_router.dart';
 import '../features/ai/ai_drafts_page.dart';
 import '../features/ai/ai_from_text_page.dart';
 import '../features/ai/ai_page.dart';
+import '../features/ai/bge_bench_page.dart';
 import '../features/ai/ai_session_page.dart';
 import '../features/ai/ai_settings_page.dart';
 import '../features/ai/ai_sessions_page.dart';
 import '../features/cards/card_detail_page.dart';
 import '../features/cards/card_history_page.dart';
 import '../features/cards/editor_page.dart';
+import '../features/cards/template_manager_page.dart';
 import '../features/cards/library_page.dart';
 import '../features/decks/deck_detail_page.dart';
 import '../features/decks/deck_settings_page.dart';
@@ -16,10 +18,16 @@ import '../features/decks/decks_page.dart';
 import '../core/onboarding_gate.dart';
 import '../features/error/error_page.dart';
 import '../features/import/import_page.dart';
+import '../features/ocr/ocr_result.dart';
+import '../features/ocr/scan_page.dart';
+import '../features/ocr/scan_result_page.dart';
 import '../features/onboarding/onboarding_page.dart';
 import '../features/overview/overview_page.dart';
+import '../features/review/mix_result_page.dart';
+import '../features/review/mix_session_page.dart';
 import '../features/review/review_page.dart';
 import '../features/review/session_page.dart';
+import '../features/settings/reminder_page.dart';
 import '../features/settings/settings_detail_pages.dart';
 import '../features/settings/settings_page.dart';
 import '../features/stats/stats_page.dart';
@@ -80,6 +88,22 @@ final appRouter = GoRouter(
             GoRoute(
               path: '/review',
               builder: (context, state) => const ReviewPage(),
+              routes: [
+                // v3.0.1：多学科混合复习。子路由挂在 /review 下，
+                // 这样底部导航仍停在「复习」这一 tab（契约 §2.2 入口在复习页）。
+                GoRoute(
+                  path: 'mix',
+                  builder: (context, state) => const MixReviewPage(),
+                  routes: [
+                    GoRoute(
+                      path: 'result',
+                      builder: (context, state) => MixResultPage(
+                        sessionId: state.uri.queryParameters['s'],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ],
         ),
@@ -111,8 +135,41 @@ final appRouter = GoRouter(
       builder: (context, state) => ShelledPage(
         child: EditorPage(
           cardId: int.tryParse(state.uri.queryParameters['cardId'] ?? ''),
+          // v3.4：识别结果页「填入正面/背面」「用选中的建卡」带正文进来。
+          initialFront: state.uri.queryParameters['front'],
+          initialBack: state.uri.queryParameters['back'],
         ),
       ),
+    ),
+    // v3.4 契约 §2.5：扫描取景 + 识别结果。
+    //
+    // 两者都**不进底部导航**：扫描是一次性动作，做完就回卡库/编辑器，
+    // 给了 tab 反而让人以为那是一个常驻页面。
+    GoRoute(
+      path: '/scan',
+      builder: (context, state) => const ShelledPage(child: ScanPage()),
+    ),
+    GoRoute(
+      path: '/scan/result',
+      builder: (context, state) {
+        final extra = state.extra;
+        if (extra is! ({String path, OcrResult result})) {
+          // 直接开链接/热重载丢 extra 时不要白屏：回扫描页重来。
+          return const ShelledPage(child: ScanPage());
+        }
+        return ShelledPage(
+          child: ScanResultPage(
+            imagePath: extra.path,
+            result: extra.result,
+          ),
+        );
+      },
+    ),
+    // v3.1：模板管理。入口固定在编辑器的「管理模板」（契约 §2.9）。
+    GoRoute(
+      path: '/templates',
+      builder: (context, state) =>
+          const ShelledPage(child: TemplateManagerPage()),
     ),
     GoRoute(
       path: '/decks',
@@ -175,6 +232,11 @@ final appRouter = GoRouter(
         ),
       ),
     ),
+    // 开发用：本地向量基准（仅 debug 可见，不参与正式用户路径）。
+    GoRoute(
+      path: '/ai/bge-bench',
+      builder: (context, state) => const ShelledPage(child: BgeBenchPage()),
+    ),
     GoRoute(
       path: '/ai/sessions',
       builder: (context, state) => const ShelledPage(child: AiSessionsPage()),
@@ -224,6 +286,10 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/settings/ai',
       builder: (context, state) => const ShelledPage(child: AiSettingsPage()),
+    ),
+    GoRoute(
+      path: '/settings/reminder',
+      builder: (context, state) => const ShelledPage(child: ReminderPage()),
     ),
     GoRoute(
       path: '/settings/appearance',

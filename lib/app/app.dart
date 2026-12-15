@@ -30,11 +30,19 @@ class PaperSpaceApp extends ConsumerWidget {
     // 所以这一帧只画与启动图**同色**的空底，用户看到的是连续的米色，
     // 而不是白闪；设置一到立刻换成真正的 router。
     if (settings == null) {
-      // 设置没到之前只画同色空底，不建 router。
+      final dark = MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+      // **加载失败必须说出来**：以前这里只看 valueOrNull，把「还在读」和
+      // 「读挂了」混成一件事，结果数据库迁移失败时用户只看到一片永久纯色，
+      // 既没有转圈也没有错误信息，只能强杀重开。真机上踩到过。
+      if (settingsAsync.hasError) {
+        return _SettingsFailedView(
+          error: settingsAsync.error,
+          dark: dark,
+          onRetry: () => ref.invalidate(settingsProvider),
+        );
+      }
       return ColoredBox(
-        color: MediaQuery.platformBrightnessOf(context) == Brightness.dark
-            ? paperDark.bg
-            : paperLight.bg,
+        color: dark ? paperDark.bg : paperLight.bg,
         child: const SizedBox.expand(),
       );
     }
@@ -67,6 +75,76 @@ class PaperSpaceApp extends ConsumerWidget {
           child: child ?? const SizedBox.shrink(),
         );
       },
+    );
+  }
+}
+
+/// 设置读取失败时的兜底页。
+///
+/// 以前这种情况只剩一片纯色（同色占位），用户既不知道出了什么事，也没法自救。
+/// 这里给出：发生了什么、可能的原因、以及一个「重试」。
+class _SettingsFailedView extends StatelessWidget {
+  const _SettingsFailedView({
+    required this.error,
+    required this.dark,
+    required this.onRetry,
+  });
+
+  final Object? error;
+  final bool dark;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = dark ? paperDark : paperLight;
+    // 这个页面渲染在 MaterialApp **之外**（settings 还没就绪，router 都没建），
+    // 所以没有任何祖先提供 Directionality / Material：
+    // 少了前者 Icon 直接抛「No Directionality widget found」，
+    // 少了后者 FilledButton 会找不到 Material 祖先。
+    // 真机上这两个都会把兜底页本身变成红色错误屏——兜底页自己先崩了，很荒唐。
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Material(
+        color: c.bg,
+        child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.sd_card_alert_outlined, size: 40, color: c.danger),
+              const SizedBox(height: 14),
+              Text(
+                '本机数据打不开',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                  color: c.text,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '读设置这一步失败了，通常是数据库版本或文件损坏。'
+                '你的卡片还在本机，没有丢。'
+                '若重试无效，可到 设置 · 数据与隐私 从备份恢复。',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, height: 1.7, color: c.hint),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(onPressed: onRetry, child: const Text('重试')),
+              const SizedBox(height: 12),
+              Text(
+                '$error',
+                textAlign: TextAlign.center,
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 10, color: c.text3),
+              ),
+            ],
+          ),
+        ),
+        ),
+      ),
     );
   }
 }

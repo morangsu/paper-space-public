@@ -23,6 +23,10 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // v3.12：flutter_local_notifications 用了 java.time（zonedSchedule 要按
+        // 本地时区算触发时刻），在 minSdk 24 上必须开 desugaring 才能用。
+        // 不开的话 Gradle 会直接拒绝构建（CheckAarMetadata 报错）。
+        isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
@@ -38,6 +42,18 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // 只打真机在用的 ABI。
+        //
+        // libonnxruntime.so 单份就有 20–35MB，三个 ABI 全打等于白白多出 84MB
+        // （release 包因此从 69MB 涨到 163MB）。手机上 armeabi-v7a / x86_64
+        // 根本不会用到：v7a 是 32 位老机器，x86_64 只有模拟器吃。
+        //
+        // 需要跑模拟器时临时加回来，或改用 --split-per-abi 出多包。
+        ndk {
+            abiFilters.clear()
+            abiFilters.add("arm64-v8a")
+        }
     }
 
     signingConfigs {
@@ -55,6 +71,14 @@ android {
         release {
             isMinifyEnabled = false
             isShrinkResources = false
+            // 规则文件必须显式接上：以前只放了 proguard-rules.pro，
+            // 但 gradle 里没有 proguardFiles，等于一张废纸。
+            // 现在 minify 是关的，规则不生效；一旦开启，ONNX 的 JNI 绑定
+            // 会因 R8 裁剪而 ClassNotFound，必须靠这几条 keep 顶住。
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
@@ -68,6 +92,11 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    // 与上方的 isCoreLibraryDesugaringEnabled 配套，缺一不可。
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
 
 flutter {

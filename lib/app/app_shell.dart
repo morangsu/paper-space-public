@@ -2,12 +2,59 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/frame_trace.dart';
 import '../core/providers.dart';
 import '../core/strings.dart';
 import '../core/theme/tokens.dart';
+import '../features/settings/reminder_bootstrap.dart';
 import '../features/settings/settings_repository.dart';
 
 typedef NavDest = ({String id, String label, IconData icon, IconData active});
+
+/// 手机底栏本身的高度（不含系统安全区）。
+///
+/// 64 是 NavigationBar 的标准高度 + 上下各 10 的浮起边距的一半，
+/// 与 [AppNavChrome] 里给底栏留的间距配套。
+const double kMobileNavBarHeight = 64 + 10;
+
+/// 手势条区域的最小安全高度（dp）。
+///
+/// Android 的手势条视觉高度约 24dp，用来接收上滑手势的区域更大一些。
+/// 部分 ROM（实测 vivo Android 13）不把这块报进 viewPadding，
+/// 这时按 30dp 兜底。
+const double kGestureBarMinInset = 30;
+
+/// 底部滚动内容要留多少空白，才不会被悬浮底栏和手势条盖住。
+///
+/// 为什么要这个函数：底栏是 `extendBody: true` 浮在内容之上的（玻璃质感），
+/// Scaffold 不会替 body 让位，所以每个页面只能自己加底部 padding。
+/// 之前各页各写各的（150 / 96 / 84），而且**都没算系统手势条**——
+/// 手势导航下那 24dp 会被底栏压住，最后一行内容摸不到也看不见。
+///
+/// 现在统一取：安全区底部（三键 48 / 手势 24，全屏时 0）+ 底栏高度。
+double navContentBottomInset(BuildContext context) {
+  // 实测踩到的坑：这台 vivo（Android 13 + 手势导航）上
+  // MediaQuery.viewPadding.bottom 报的是 **0**，虽然底栏下方确实还有
+  // 约 30dp 的手势条区域（屏幕 2400px，应用可用 2309px，底栏止于 2309）。
+  // 只信 viewPadding 就会算出比原来还小的留白，内容反而被压得更狠。
+  //
+  // 所以取「系统报的值」与「手势条最小安全高度」的较大者：
+  // 系统报了就用系统的（三键 48dp 那种会把值报出来），
+  // 没报就按手势条的标准高度兜底，宁可多留一点也不能让内容被遮。
+  final reported = MediaQuery.viewPaddingOf(context).bottom;
+  final safe = reported > 0 ? reported : kGestureBarMinInset;
+  // 宽屏（≥640）根本没有悬浮底栏——导航挪到了左边的 rail / 侧栏，
+  // 这一层 Scaffold 也不再有 bottomNavigationBar。此时只该让系统安全区，
+  // 再把 kMobileNavBarHeight 算进来就是凭空多留 74dp 空白。
+  //
+  // 实测（平板 1024×640）：复习卡片下沿止于 552，视口 640，
+  // 底下白空 88dp。修掉后卡片能一直长到安全区。
+  final width = MediaQuery.sizeOf(context).width;
+  if (width >= kNavRailBreakpoint) {
+    return safe;
+  }
+  return safe + kMobileNavBarHeight;
+}
 
 /// 五个一级入口（v2：总览 / 复习 / 卡库 / AI / 设置）。
 ///
@@ -22,8 +69,11 @@ const List<NavDest> kNavDestinations = [
   (
     id: 'review',
     label: AppStrings.navReview,
-    icon: Icons.style_outlined,
-    active: Icons.style,
+    // v3.8（用户口径）：复习是「读书」，图标换成一本翻开的书。
+    // 卡库已占用 library_books（一摞书），auto_stories（摊开的书页）
+    // 与它在 24dp 下区分度足够，且和侧栏 logo 同源。
+    icon: Icons.auto_stories_outlined,
+    active: Icons.auto_stories,
   ),
   (
     id: 'library',
@@ -156,7 +206,11 @@ class AppNavChrome extends StatelessWidget {
 
     return Scaffold(
       extendBody: extendBodyBehindNav,
-      body: child,
+      // 性能测量：把手势滚动活动打点进帧流（只在 frame_trace 构建里生效）。
+      // 打点必须包在**真正承载滚动的那一层**——放在 ShelledPage 上收不到主壳
+      // 里的滚动通知（第一轮就是这么漏的，marks=0）。这里包 Scaffold 的 body，
+      // 主壳五页全都经过它。
+      body: ScrollActivityProbe(child: child),
       bottomNavigationBar: SafeArea(
         top: false,
         child: Padding(
@@ -251,14 +305,17 @@ class AppShell extends ConsumerWidget {
     // v2 契约 §7.3：底部导航顺序可在「外观」里调，只影响 <640。
     final settings =
         ref.watch(settingsProvider).valueOrNull ?? const AppSettings();
-    return AppNavChrome(
-      currentIndex: navigationShell.currentIndex,
-      onSelect: (index) => navigationShell.goBranch(
-        index,
-        initialLocation: index == navigationShell.currentIndex,
+    // v3.12：每次进主壳都按当前设置校准一次提醒（没卡就取消、有卡就排上）。
+    return ReminderBootstrap(
+      child: AppNavChrome(
+        currentIndex: navigationShell.currentIndex,
+        onSelect: (index) => navigationShell.goBranch(
+          index,
+          initialLocation: index == navigationShell.currentIndex,
+        ),
+        mobileOrder: settings.navOrder,
+        child: navigationShell,
       ),
-      mobileOrder: settings.navOrder,
-      child: navigationShell,
     );
   }
 }

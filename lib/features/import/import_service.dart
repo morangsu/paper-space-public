@@ -7,16 +7,50 @@ import 'package:path/path.dart' as p;
 import '../../core/db/database.dart';
 import '../cards/cloze.dart';
 import '../cards/dedupe.dart';
+import '../cards/media_store.dart';
 import '../cards/models.dart';
+import '../cards/templates.dart';
 import 'apkg_reader.dart';
 import 'csv_parser.dart';
 import 'models.dart';
 
 /// §6.3 导入编排：解析在后台 isolate，写库在主 isolate 的事务里分批完成。
 class ImportService {
-  ImportService(this._db);
+  ImportService(this._db, {this.media});
 
   final AppDatabase _db;
+
+  /// v3.2：apkg 里解出来的音频要落盘，才有 `media:<name>` 可引用。
+  final MediaStore? media;
+
+  /// fields_json 里存模板快照的键（与 card_repository_impl 的 `_templateKey` 一致）。
+  static const _templateKey = '_template';
+
+  /// 音频卡用的模板快照（v3.2 契约 §2.12：音频字段「只在导入时自动带」）。
+  static const audioTemplate = CardTemplate(
+    id: 0,
+    name: '文字 + 音频',
+    builtin: false,
+    fields: [
+      TemplateField(key: 'front', label: '正面'),
+      TemplateField(key: 'audio', label: '音频', type: FieldType.audio),
+    ],
+  );
+
+  /// 把解析产物里的音频写进私有目录，返回文件名 -> 引用。
+  Future<Map<String, String>> _persistAudio(
+    Map<String, List<int>> audio,
+  ) async {
+    final store = media;
+    if (store == null || audio.isEmpty) return const {};
+    final refs = <String, String>{};
+    for (final entry in audio.entries) {
+      if (entry.value.isEmpty) continue;
+      await store.writeNamed(entry.key, entry.value);
+      refs[entry.key] = MediaStore.scheme + entry.key;
+    }
+    return refs;
+  }
 
   Future<ImportPreview> parse({
     required String fileName,
@@ -31,11 +65,24 @@ class ImportService {
       () => extension == '.apkg' ? parseApkgBytes(bytes) : parseCsvBytes(bytes),
     );
 
+    // 音频先落盘再算去重键：去重键里带的是 `media:<name>`，
+    // 名字落定之后两条卡才算得出一致的键。
+    final audioRefs = await _persistAudio(parsed.audio);
+
     final existing = await existingDedupeKeys(deckId);
     final seen = <String>{...existing};
     final accepted = <ImportRow>[];
     final skipped = [...parsed.skipped];
-    for (final row in parsed.accepted) {
+    for (final raw in parsed.accepted) {
+      final row = raw.hasAudio && audioRefs.containsKey(raw.audioRef)
+          ? ImportRow(
+              index: raw.index,
+              front: raw.front,
+              back: raw.back,
+              clozeText: raw.clozeText,
+              audioRef: audioRefs[raw.audioRef]!,
+            )
+          : raw;
       final key = row.dedupeKeySource;
       if (!seen.add(key)) {
         skipped.add(ImportSkip(index: row.index, reason: ImportSkipReason.duplicate));
@@ -96,11 +143,28 @@ class ImportService {
               }
               continue;
             }
+            // v3.2：带音频的行写成「文字 + 音频」自定义模板卡。
+            // 音频字段只有导入时才自动带（契约 §2.12），所以这里内联建模板快照。
+            final fields = row.hasAudio
+                ? <String, String>{
+                    'front': row.front,
+                    'audio': row.audioRef,
+                  }
+                : <String, String>{'front': row.front, 'back': row.back};
             final noteId = await _db.into(_db.notes).insert(
               NotesCompanion.insert(
                 deckId: deckId,
-                modelType: NoteModelType.basic.wire,
-                fieldsJson: jsonEncode({'front': row.front, 'back': row.back}),
+                modelType: row.hasAudio
+                    ? NoteModelType.custom.wire
+                    : NoteModelType.basic.wire,
+                fieldsJson: jsonEncode(
+                  row.hasAudio
+                      ? {
+                          ...fields,
+                          _templateKey: audioTemplate.toJson(),
+                        }
+                      : fields,
+                ),
                 source: source,
                 createdAt: now,
                 updatedAt: now,

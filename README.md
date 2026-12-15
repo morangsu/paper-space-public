@@ -1,9 +1,9 @@
-# 纸间 · PaperSpace（M1a + M1b + M1c）
+# 纸间 · PaperSpace
 
-本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。Android 单 module、单包名
+本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.18.0+27**（`pending`）。Android 单 module、单包名
 `io.github.morangsu.paperspace`、显示名「纸间」、minSdk 24。
 
-## 这一版做了什么
+## 功能概览（按版本分块）
 
 - 22 条路由（design/handoff 的 14 条 + `/import` + `/trash` + `/stats` + `/card/:id/history` + `/tags`
   + `/onboarding` + `/error` + `/sync`）：复习、卡库、新建卡片、设置、科目管理、牌组详情、牌组参数、
@@ -63,6 +63,7 @@
 lib/
 ├── app/                 # MaterialApp.router、go_router、响应式外壳（底部导航 / 88px 轨道 / 220px 侧栏）
 ├── core/
+│   ├── app_version.dart # 构建注入的版本号（FLUTTER_BUILD_NAME/NUMBER）
 │   ├── clock.dart       # Clock 注入（UTC）
 │   ├── format.dart      # 本地日历日、间隔标签
 │   ├── strings.dart     # AppStrings 文案常量（V1 单语）
@@ -70,6 +71,15 @@ lib/
 │   ├── db/              # Drift 表结构、数据库、迁移、索引
 │   └── theme/           # 设计令牌（v1 原型 CSS 逐值）、ThemeData、通用组件
 └── features/
+    ├── overview/        # 总览页（v2）
+    ├── ai/              # AI 四宫格、会话、草稿、上下文召回（v2）
+    ├── stats/           # 统计（30 天复习量/正确率、连续天数等）
+    ├── sync/            # 同步：加密包、合并、文件夹/SAF/WebDAV
+    ├── ocr/             # 拍照 OCR（v3.4）
+    ├── tags/            # 标签管理
+    ├── trash/           # 回收站
+    ├── error/           # 故障页与内存诊断环
+    ├── onboarding/      # 首启引导
     ├── review/          # FsrsEngine 抽象 + V6 封装、取卡决策、会话租约、复习页、会话页
     ├── cards/           # note/card 实体、去重管线、卡库、编辑器、卡片详情
     ├── decks/           # Deck 即科目、科目列表/详情/参数页
@@ -82,13 +92,18 @@ lib/
 ```bash
 flutter pub get
 dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
-flutter analyze                      # 目标：No issues found
-flutter test                         # 172 个用例（+1 条真实 WebDAV 用例默认跳过，需 SYNC_DAV_* 环境变量）
-flutter run                          # 需要已连接的设备/模拟器（本仓库未在此环境实跑）
+flutter analyze      # 目标：No issues found（本机 2026-12-15 实跑通过，建议带 --no-pub 避免改 pubspec.lock）
+flutter test --no-pub # 527 通过 / 1 跳过（跳过的是真实 WebDAV 用例，需 SYNC_DAV_* 环境变量）
+flutter run                          # 需要已连接的设备/模拟器
 ```
 
 Gradle 仓库已按本机环境配置为「阿里云/腾讯镜像 → storage.googleapis.com/download.flutter.io」，
 请勿改回官方源（`dl.google.com` 在本机不可达）。
+
+> 2026-12-15 复核记录：本机 DSH 环境变量已齐全，`flutter analyze --no-pub` 与
+> `flutter test --no-pub` 可直接运行；交接文档里“环境变量为空、需手动补齐”的旧结论已过时。
+> 本地 release 构建如报 `GeneratedPluginRegistrant.java` 中残留 `integration_test` 注册，
+> 删掉该被 gitignore 的生成文件后重跑即可（Flutter 插件缓存不同步，不是仓库代码问题）。
 
 ## 发版（release）
 
@@ -100,14 +115,14 @@ flutter build apk --release            # 产物 build/app/outputs/flutter-apk/ap
 
 签名材料都在仓库外（`../.secrets/paper_space/`）；`android/key.properties`、`*.jks` 已 gitignore，
 缺少它们时自动回退 debug 签名，保证 clone 下来即可 `flutter run`。
-发布清单与「已验证 / 未验证」见 `docs/V1-发布说明.md`。
+发布清单与「已验证 / 未验证」见 `docs/V1-发布说明.md`；v3 之后见 `docs/交接-v3.18.md` 与 `docs/优化清单-v3.18之后.md`。
 
 ## 分支与 CI
 
 - `main`：稳定支。**只接受来自 `pending` 的 PR 合并**，不直推。
 - `pending`：日常开发支。改动先提交到这里，CI 绿了再开 PR 合回 `main`。
 - `ci.yml`：push 到 `main`/`pending` 或向 `main` 发 PR 时触发 ——
-  `analyze-and-test`（`flutter analyze` + 172 用例）与 `build-release-apk`（release 构建校验，CI 内回退 debug 签名，产物上传 artifact）。
+  `analyze-and-test`（`flutter analyze` + 527 用例）与 `build-release-apk`（release 构建校验，CI 内回退 debug 签名，产物上传 artifact）。
 - `guard-main.yml`：推 `main` 时校验该提交必须关联一个源分支为 `pending` 的 PR，否则标红。
 
 > GitHub Free 的**私有**仓库不支持分支保护 / rulesets（API 403 `Upgrade to GitHub Pro or make this repository public`），

@@ -2,11 +2,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/app_shell.dart';
 import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../ai/ai_suggestion.dart';
+import '../review/mix_entry.dart';
+import '../decks/deck_picker.dart';
 import '../decks/models.dart';
 import '../stats/stats_repository.dart';
 import '../sync/sync_settings.dart';
@@ -40,9 +43,12 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
   void _reload() {
     final deck = ref.read(currentDeckProvider);
     setState(() {
-      _future = ref
-          .read(statsRepositoryProvider)
-          .load(deckId: deck?.id, now: DateTime.now());
+      _future = ref.read(statsRepositoryProvider).load(
+        deckId: deck?.id,
+        // v3.3：总览的今日进度同样按当前节点（含子科目）算。
+        scopeIds: deck == null ? null : ref.read(cardScopeIdsProvider),
+        now: DateTime.now(),
+      );
     });
   }
 
@@ -93,7 +99,8 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
   ) {
     final dueToday = data.dueNext7.isEmpty ? 0 : data.dueNext7.first.count;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 150),
+      // 底部留白按「手势条 + 悬浮底栏」实算，不再写死 150。
+      padding: EdgeInsets.fromLTRB(20, 10, 20, navContentBottomInset(context)),
       children: [
         _TopBar(
           deck: deck,
@@ -166,7 +173,12 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
                   minimumSize: const Size(0, 28),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                child: const Text('统计 ›', style: TextStyle(fontSize: 12)),
+                // 视觉上保留「统计 ›」，但朗读时不念箭头符号。
+                child: const Text(
+                  '统计 ›',
+                  style: TextStyle(fontSize: 12),
+                  semanticsLabel: '查看统计',
+                ),
               ),
             ],
           ),
@@ -256,15 +268,22 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
         ),
       );
     }
-    return SizedBox(
-      height: 52,
-      child: FilledButton(
-        onPressed: () => context.go('/review'),
-        child: Text(
-          '开始复习（$dueToday）',
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 52,
+          child: FilledButton(
+            onPressed: () => context.go('/review'),
+            child: Text(
+              '开始复习（$dueToday）',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          ),
         ),
-      ),
+        // v3.0.1 契约 §2.2：主行动旁加次要按钮，≥2 个科目有到期卡才出现。
+        const MixEntry(),
+      ],
     );
   }
 
@@ -345,8 +364,11 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
                 color: t.colors.accentStrong,
               ),
               const SizedBox(width: 8),
+              // 这块**不是 AI 生成的**：它是本地统计规则算出来的确定性提示。
+              // 叫「AI 建议」会让用户以为背后有模型，实际每次进页面都走同一套规则，
+              // 也不联网。改成「今日提示」才名副其实。
               Text(
-                'AI 建议',
+                '今日提示',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -388,11 +410,13 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
                   child: Text(suggestion.actionLabel!),
                 ),
               const Spacer(),
-              // 想要更细的分析时，把当前科目带进 AI 会话。
+              // 本地规则只能给出「该做什么」，说不出「为什么是这个」。
+              // 这个入口把这句提示 + 当前科目一起带进 AI 会话，让模型做更细的判断。
+              // 注意：AI **不能**改 FSRS 参数或到期日，只能给建议、由用户自己决定。
               TextButton.icon(
-                onPressed: () => _askAiAboutToday(deck),
+                onPressed: () => _askAiAboutToday(deck, suggestion),
                 icon: const Icon(Icons.chat_bubble_outline, size: 14),
-                label: const Text('问问 AI', style: TextStyle(fontSize: 12)),
+                label: const Text('问 AI 讨细节', style: TextStyle(fontSize: 12)),
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   minimumSize: const Size(0, 36),
@@ -407,20 +431,26 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
   }
 
   /// 把「今天该重点看什么」带进 AI 会话（不强制带卡，让模型按科目上下文答）。
-  Future<void> _askAiAboutToday(Deck? deck) async {
+  ///
+  /// 提示词从 PromptStore 读：用户可在设置里改，改过就用改过的。
+  Future<void> _askAiAboutToday(Deck? deck, AiSuggestion suggestion) async {
     final repo = ref.read(aiRepositoryProvider);
     final session = await repo.createSession(title: '今天该重点看什么');
     if (!mounted) return;
-    final ask = Uri.encodeComponent(
-      '帮我安排今天的复习：先问我几个关键问题（可用的时间、想不想学新卡），'
-      '再给出一个具体到张数的安排。',
-    );
+    final prompt = await ref.read(promptStoreProvider).load('todayPlan');
+    if (!mounted) return;
+    // 把这条本地提示一并带进对话：模型不用猜「今天怎么了」，
+    // 直接在已知结论上往下展开。AI 只出建议，不动 FSRS。
+    final context2 = '今天的本地提示是：${suggestion.headline}。${suggestion.detail}';
+    final ask = Uri.encodeComponent('$prompt\n\n$context2');
     context.push('/ai/session/${session.id}?ask=$ask');
   }
 
   Widget _quickLinks(BuildContext context, PaperTheme t) {
     final items = <(IconData, String, String)>[
       (Icons.add_circle_outline, AppStrings.newCard, '/editor'),
+      // v3.4 契约 §2.5：总览快捷入口在「新建卡片」旁加「扫描」。
+      (Icons.document_scanner_outlined, '扫描', '/scan'),
       (Icons.file_upload_outlined, AppStrings.importAction, '/import'),
       (Icons.sync_outlined, '同步', '/sync'),
       (Icons.insights_outlined, AppStrings.statsTitle, '/stats'),
@@ -435,7 +465,9 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
               child: InkWell(
                 borderRadius: BorderRadius.circular(t.radii.md),
                 onTap: () {
-                  if (items[i].$3 == '/editor' || items[i].$3 == '/import') {
+                  if (items[i].$3 == '/editor' ||
+                      items[i].$3 == '/import' ||
+                      items[i].$3 == '/scan') {
                     context.push(items[i].$3);
                   } else {
                     context.go(items[i].$3);
@@ -470,37 +502,17 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
   }
 
   Future<void> _switchSubject(Deck? current) async {
-    final decks = ref.read(decksProvider).valueOrNull ?? const <Deck>[];
-    if (decks.isEmpty) return;
-    final selected = await showModalBottomSheet<int>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                AppStrings.switchSubject,
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-            ),
-            for (final deck in decks)
-              ListTile(
-                dense: true,
-                title: Text(deck.name),
-                trailing: current?.id == deck.id
-                    ? const Icon(Icons.check, size: 18)
-                    : null,
-                onTap: () => Navigator.pop(context, deck.id),
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+    final tree = ref.read(deckTreeProvider);
+    if (tree.decks.isEmpty) return;
+    // v3.3：树形弹层，父项「X（全部）」= 含子科目。
+    final picked = await showDeckTreePicker(
+      context,
+      tree: tree,
+      selectedId: current?.id,
+      title: AppStrings.switchSubject,
     );
-    if (selected == null) return;
-    await ref.read(settingsProvider.notifier).selectDeck(selected);
+    if (picked == null || picked.deckId == null) return;
+    await ref.read(settingsProvider.notifier).selectDeck(picked.deckId!);
     if (!mounted) return;
     _reload();
   }
@@ -758,30 +770,44 @@ class _Heatmap extends StatelessWidget {
       );
     }
 
-    return PaperCard(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      onTap: onTap,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('近 30 天', style: TextStyle(fontSize: 12, color: t.colors.hint)),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              for (final label in weekdayLabels)
-                Expanded(
-                  child: Center(
-                    child: Text(
-                      label,
-                      style: TextStyle(fontSize: 9, color: t.colors.hint),
+    // 热力图对读屏用户来说是一堆没有意义的格子与星期缩写。
+    // 整块做成一个语义节点，直接报「近 30 天共复习 N 次，其中 M 天有复习」，
+    // 并把里面的格子/星期标签从语义树里排除。
+    final activeDays = days.where((d) => d != null && d.total > 0).length;
+    final totalReps = days.fold<int>(0, (sum, d) => sum + (d?.total ?? 0));
+
+    return Semantics(
+      button: true,
+      label: '近 30 天共复习 $totalReps 次，其中 $activeDays 天有复习。点按查看统计',
+      excludeSemantics: true,
+      child: PaperCard(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '近 30 天',
+              style: TextStyle(fontSize: 12, color: t.colors.hint),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (final label in weekdayLabels)
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        label,
+                        style: TextStyle(fontSize: 9, color: t.colors.hint),
+                      ),
                     ),
                   ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          ...cells,
-        ],
+              ],
+            ),
+            const SizedBox(height: 4),
+            ...cells,
+          ],
+        ),
       ),
     );
   }

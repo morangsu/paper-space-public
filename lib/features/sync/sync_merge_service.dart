@@ -72,7 +72,10 @@ class SyncMergeService {
     }
     final at = now ?? DateTime.now().toUtc();
     // 合并会改卡片，先把本地进行中的会话归还，避免预留与状态打架（同 §10.1）。
-    await DriftReviewRepository(_db).closeAllActiveSessions(now: at);
+    // 同 restore：同步合并也会覆盖计数器，本地预留必须全部归还。
+    await DriftReviewRepository(
+      _db,
+    ).closeAllActiveSessions(now: at, forceAll: true);
     late SyncMergeReport report;
     await _db.transaction(() async {
       report = await _merge(package, at);
@@ -96,6 +99,8 @@ class SyncMergeService {
 
     final deckMap = <int, int>{};
     var decksAdded = 0;
+    // v3.3：父科目可能排在子科目之后，parent_id 等第一遍落库后再补。
+    final pendingParents = <int, int>{};
     for (final row in backupDecks) {
       final oldId = _int(row, 'id');
       if (oldId == null) continue;
@@ -117,6 +122,17 @@ class SyncMergeService {
       deckMap[oldId] = newId;
       deckIdByName[name] = newId;
       decksAdded++;
+      final oldParent = _int(row, 'parent_id');
+      if (oldParent != null) pendingParents[newId] = oldParent;
+    }
+    // 父没被同步到（已删/缺失）的子科目留在顶层，不做三层。
+    for (final entry in pendingParents.entries) {
+      final newParent = deckMap[entry.value];
+      if (newParent == null) continue;
+      await _db.customStatement(
+        'UPDATE decks SET parent_id = ? WHERE id = ?',
+        [newParent, entry.key],
+      );
     }
 
     final localNotes = await _db.select(_db.notes).get();
@@ -296,6 +312,7 @@ class SyncMergeService {
             suspended: Value(_int(row, 'suspended') ?? 0),
             buriedUntil: Value(_int(row, 'buried_until')),
             leech: Value(_int(row, 'leech') ?? 0),
+            starred: Value(_int(row, 'starred') ?? 0),
           ),
         );
         if (oldCardId != null) cardMap[oldCardId] = newId;
@@ -321,7 +338,7 @@ class SyncMergeService {
         '''
         UPDATE cards SET state = ?, due = ?, step_idx = ?, stability = ?, difficulty = ?,
           fsrs_version = ?, last_review = ?, reps = ?, lapses = ?, suspended = ?,
-          buried_until = ?, leech = ?
+          buried_until = ?, leech = ?, starred = ?
         WHERE id = ?
         ''',
         [
@@ -337,6 +354,7 @@ class SyncMergeService {
           _int(row, 'suspended') ?? local.suspended,
           _int(row, 'buried_until') ?? local.buriedUntil,
           _int(row, 'leech') ?? local.leech,
+          _int(row, 'starred') ?? local.starred,
           local.id,
         ],
       );

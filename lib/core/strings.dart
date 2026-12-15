@@ -78,7 +78,9 @@ abstract final class AppStrings {
   static const themeSystem = '跟随系统';
   static const reducedMotion = '减少动效';
   static const fontScale = '字号缩放';
-  static const exportJson = '导出数据（JSON）';
+  /// v3.1.1：本地导出是 zip 备份包（.paperbak），不再叫 JSON。
+  static const exportBackup = '导出备份包';
+  static const restoreBackup = '从备份包恢复';
   static const restorePending = '恢复功能将在 M1b 提供';
   static const clearSample = '清除示例数据';
   static const retention = '目标记忆率';

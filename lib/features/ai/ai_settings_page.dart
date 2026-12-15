@@ -6,10 +6,12 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import 'ai_repository.dart';
 import 'ai_secret_store.dart';
+import 'prompt_store.dart';
 
 /// /settings/ai —— 设置 · AI（契约 §3.8）。
 ///
-/// 四块：本地模型 → 云端 AI → 会话列表 → 默认设置（全局记忆 + 清空会话）。
+/// 五块：本地模型 → 云端 AI → 会话列表 → 默认设置（全局记忆 + 清空会话）
+/// → 默认提示词（各 AI 入口的预填文本，可改可恢复）。
 class AiSettingsPage extends ConsumerStatefulWidget {
   const AiSettingsPage({super.key});
 
@@ -112,6 +114,8 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
                         _sessionListBlock(t),
                         const SizedBox(height: 12),
                         _defaultsBlock(t),
+                        const SizedBox(height: 12),
+                        _promptBlock(t),
                       ],
                     ),
                   ),
@@ -161,7 +165,7 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
           ),
           const SizedBox(height: 4),
           Text(
-            '向量检索在 v2.1 启用；本阶段先用关键词 + 标签召回。',
+            '向量检索已启用（bge-small-zh int8，本地运行，不联网）。',
             style: TextStyle(fontSize: 11, color: t.colors.hint),
           ),
           const SizedBox(height: 10),
@@ -436,6 +440,103 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
   }
 
   /// ④ 默认设置：全局记忆（总开关在条目**之前**，契约 §7.15）+ 清空会话。
+  /// ⑤ 默认提示词：每个 AI 入口的预填文本都可改。
+  ///
+  /// 为什么值得做成设置项：这些提示词决定了 AI 的输出形态，
+  /// 不同人的问法差别很大（有人要简短，有人要详细），写死等于替用户做了决定。
+  Widget _promptBlock(PaperTheme t) {
+    final store = ref.watch(promptStoreProvider);
+    return PaperCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle(t, '默认提示词'),
+          Text(
+            '这些是各入口预填给 AI 的话，可以按自己的习惯改。点「恢复默认」还原。',
+            style: TextStyle(fontSize: 11, color: t.colors.hint),
+          ),
+          const SizedBox(height: 8),
+          for (final id in PromptStore.defaults.keys)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                PromptStore.labels[id] ?? id,
+                style: const TextStyle(fontSize: 13),
+              ),
+              subtitle: FutureBuilder<String>(
+                future: store.load(id),
+                builder: (context, snapshot) {
+                  final text = snapshot.data ?? PromptStore.defaults[id] ?? '';
+                  final custom = text != PromptStore.defaults[id];
+                  return Text(
+                    text,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 1.5,
+                      color: custom ? t.colors.accentStrong : t.colors.hint,
+                    ),
+                  );
+                },
+              ),
+              trailing: const Icon(Icons.edit_outlined, size: 16),
+              onTap: () => _editPrompt(id),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _editPrompt(String id) async {
+    final store = ref.read(promptStoreProvider);
+    final current = await store.load(id);
+    if (!mounted) return;
+    final controller = TextEditingController(text: current);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(PromptStore.labels[id] ?? id),
+        content: TextField(
+          controller: controller,
+          maxLines: 6,
+          minLines: 3,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: '留空即恢复默认',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, '__reset__'),
+            child: const Text('恢复默认'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result == null || !mounted) return;
+    if (result == '__reset__') {
+      await store.save(id, '');
+    } else {
+      await store.save(id, result);
+    }
+    if (!mounted) return;
+    setState(() {});
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('已保存提示词')));
+  }
+
   Widget _defaultsBlock(PaperTheme t) {
     return PaperCard(
       child: Column(
@@ -536,9 +637,64 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
             ),
             onTap: _clearAllSessions,
           ),
+          // v3.0 契约 §2.4：软删是「本地永不动数据」的体现，
+          // 但用户有权要求真删。两者并存，让用户自己选。
+          Divider(height: 1, color: t.colors.border),
+          Text(
+            '删除的会话与消息将被物理移除，不可恢复。记忆与卡片不受影响。',
+            style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+          ),
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(
+              Icons.delete_forever_outlined,
+              size: 20,
+              color: t.colors.danger,
+            ),
+            title: Text(
+              '彻底清除 AI 对话',
+              style: TextStyle(fontSize: 13, color: t.colors.danger),
+            ),
+            onTap: _purgeAll,
+          ),
         ],
       ),
     );
+  }
+
+  /// 彻底清除：物理删除会话 + 消息 + 挂在会话上的记忆。
+  ///
+  /// 二次确认要求用户手输「删除」或 delete —— 这是不可恢复操作，滑一下就删掉的设计不合适。
+  /// 只认中文会让非中文输入法用户（以及 adb input text）永远解锁不了，故两者都接受。
+  Future<void> _purgeAll() async {
+    final repo = ref.read(aiRepositoryProvider);
+    final sessions = await repo.listSessions(limit: 1000);
+    var messageCount = 0;
+    for (final s in sessions) {
+      messageCount += (await repo.listMessages(s.id)).length;
+    }
+    if (!mounted) return;
+    if (sessions.isEmpty && messageCount == 0) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('没有可清除的对话')));
+      return;
+    }
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => _PurgeDialog(
+        sessionCount: sessions.length,
+        messageCount: messageCount,
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await repo.purgeAllSessions();
+    if (!mounted) return;
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('已彻底清除')));
   }
 
   Future<void> _addMemory() async {
@@ -619,5 +775,81 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('已清空会话')));
+  }
+}
+
+/// 彻底清除的二次确认框。
+///
+/// 自己持有 TextEditingController 并在 dispose 里释放：之前由页面持有，
+/// showDialog 一返回就 dispose，而对话框的关闭动画还在重建 TextField，
+/// 于是抛 "A TextEditingController was used after being disposed"
+/// （widget 测试连报 3 次）。
+///
+/// 解锁词接受「删除」或 delete（不分大小写）。只认中文会让非中文输入法
+/// 用户永远点不到删除按钮——那是可访问性缺陷，不是防误触。
+class _PurgeDialog extends StatefulWidget {
+  const _PurgeDialog({required this.sessionCount, required this.messageCount});
+
+  final int sessionCount;
+  final int messageCount;
+
+  @override
+  State<_PurgeDialog> createState() => _PurgeDialogState();
+}
+
+class _PurgeDialogState extends State<_PurgeDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  bool get _unlocked {
+    final typed = _controller.text.trim().toLowerCase();
+    return typed == '删除' || typed == 'delete';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('彻底清除 AI 对话？'),
+      // 可滚的 Column：小屏 / 大字体会把固定高度的 Column 顶到溢出
+      // （widget 测试里报过「overflowed by 99637 pixels」）。
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '这会真的删掉 ${widget.sessionCount} 个会话、'
+              '${widget.messageCount} 条消息，无法恢复。记忆（全局）与草稿保留。',
+              style: const TextStyle(fontSize: 13, height: 1.6),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _controller,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                hintText: '输入「删除」或 delete 以确认',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _unlocked ? () => Navigator.pop(context, true) : null,
+          child: const Text('删除'),
+        ),
+      ],
+    );
   }
 }

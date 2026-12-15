@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'templates.dart';
+
 /// 卡片与笔记的 domain 实体（§5 表结构的强类型映射）。
 
 enum CardState {
@@ -27,18 +29,31 @@ enum CardState {
 enum NoteModelType {
   basic('basic', '正反面'),
   cloze('cloze', '填空'),
-  choice('choice', '选择');
+  choice('choice', '选择'),
+
+  /// 自定义模板卡（v3.1）。
+  ///
+  /// 渲染完全由 fields_json 里存下的**模板快照**决定，不靠这个枚举。
+  /// 它存在只是为了：调度/统计/备份里有一个明确类型，且旧版本遇到它时
+  /// 能走降级路径而不是崩溃。
+  custom('custom', '自定义');
 
   const NoteModelType(this.wire, this.label);
 
   final String wire;
   final String label;
 
+  /// 解析存储里的类型字符串。
+  ///
+  /// **未知值不再抛异常**：备份恢复、同步、以及「旧版本读到新版本的数据」
+  /// 都会遇到不认识的类型，抛异常等于整库打不开（一条卡就能让列表崩）。
+  /// 降级成 [custom]，由 fields_json 里的模板快照决定怎么渲染；
+  /// 连快照都没有时，渲染层会退化成「显示所有文本字段」。
   static NoteModelType fromWire(String wire) => switch (wire) {
     'basic' => NoteModelType.basic,
     'cloze' => NoteModelType.cloze,
     'choice' => NoteModelType.choice,
-    _ => throw ArgumentError('未知卡片类型：$wire'),
+    _ => NoteModelType.custom,
   };
 }
 
@@ -76,7 +91,8 @@ class Note {
 
   /// 选择题的题干、选项与正确项下标（0 起）。
   String get question => (fields['question'] as String?) ?? '';
-  List<String> get options => ((fields['options'] as List?) ?? const []).cast<String>();
+  List<String> get options =>
+      ((fields['options'] as List?) ?? const []).cast<String>();
   int get answer => (fields['answer'] as num?)?.toInt() ?? 0;
 }
 
@@ -103,9 +119,12 @@ class CardItem {
     this.choiceQuestion = '',
     this.choiceOptions = const [],
     this.choiceAnswer = 0,
+    this.templateSnapshot,
+    this.templateValues = const {},
     this.buriedUntil,
     this.leech = false,
     this.suspended = false,
+    this.starred = false,
   });
 
   final int id;
@@ -133,6 +152,37 @@ class CardItem {
   final List<String> choiceOptions;
   final int choiceAnswer;
 
+  /// 自定义模板卡自带的模板快照（v3.1）。
+  ///
+  /// 渲染只看它，**不查模板表**：模板被改或删了，这张卡照样显示得出。
+  final CardTemplate? templateSnapshot;
+
+  /// 快照里各字段的值（字段 key → 文本）。
+  final Map<String, String> templateValues;
+
+  /// 第一个**图片**字段的引用（没有则 null），卡库封面用。
+  String? get firstImageValue {
+    final snap = templateSnapshot;
+    if (snap == null) return null;
+    for (final field in snap.fields) {
+      if (field.type != FieldType.image) continue;
+      final v = templateValues[field.key] ?? '';
+      if (v.trim().isNotEmpty) return v;
+    }
+    return null;
+  }
+
+  /// 第一个非空字段的值，列表页/预览用。
+  String get firstTemplateValue {
+    final snap = templateSnapshot;
+    if (snap == null) return '';
+    for (final field in snap.fields) {
+      final v = templateValues[field.key] ?? '';
+      if (v.trim().isNotEmpty) return v;
+    }
+    return '';
+  }
+
   bool get isChoice => modelType == NoteModelType.choice;
 
   /// 埋藏到本地次日 0 点（附录 G）；过期由取卡条件自动解除。
@@ -143,6 +193,11 @@ class CardItem {
 
   /// 被挂起（leech 动作，或手动挂起）。
   final bool suspended;
+
+  /// 已收藏（v3.8 契约 §2.16）。
+  ///
+  /// 纯标记，不参与调度：收藏的卡照常到期、照常出队。
+  final bool starred;
 
   bool get isBuried {
     final until = buriedUntil;
@@ -183,15 +238,22 @@ class CardStats {
 
 abstract interface class CardRepository {
   /// [tags] 为「与」语义：卡片需同时带有全部选中标签。
-  Future<List<CardItem>> listCards({required int deckId, String query = '', List<String> tags = const []});
+  /// v3.3：[deckIds] 非空时按**多科目**取卡（父科目含子科目，契约 §2.13）；
+  /// 省略则只取 [deckId] 一科。
+  Future<List<CardItem>> listCards({
+    required int deckId,
+    List<int>? deckIds,
+    String query = '',
+    List<String> tags = const [],
+  });
 
   /// 当前科目出现过的全部标签（排序去重）。
-  Future<List<String>> availableTags(int deckId);
+  Future<List<String>> availableTags(int deckId, {List<int>? deckIds});
 
   Future<CardItem?> findCard(int cardId);
 
   /// 当前科目里已存在笔记的去重键集合（导入/草稿入库时判重用）。
-  Future<Set<String>> existingDedupeKeys(int deckId);
+  Future<Set<String>> existingDedupeKeys(int deckId, {List<int>? deckIds});
 
   Future<int> createBasicCard({
     required int deckId,
@@ -237,6 +299,33 @@ abstract interface class CardRepository {
     String source = 'manual',
   });
 
+  /// 按自定义模板建卡（v3.1）。
+  ///
+  /// [fields] 是模板字段 key → 文本值；**模板快照会一起存进 fields_json**，
+  /// 这样模板后来被改或被删，这张卡仍然渲染得出来——
+  /// 否则「删模板」就等于删数据。
+  Future<int> createTemplateCard({
+    required int deckId,
+    required CardTemplate template,
+    required Map<String, String> fields,
+    List<String> tags = const [],
+    String source = 'manual',
+  });
+
+  /// 更新自定义模板卡的内容与模板快照。
+  Future<void> updateTemplateCard({
+    required int cardId,
+    required CardTemplate template,
+    required Map<String, String> fields,
+    List<String> tags = const [],
+  });
+
+  /// 有多少张卡在用这个模板（删除前要拦）。
+  ///
+  /// 按**模板名**统计：卡片存的是快照，模板本身在 app_settings 里，
+  /// 没有外键可依。
+  Future<int> countCardsUsingTemplate(String templateName);
+
   /// 更新选择题内容；仍是一条 note 一张卡，保留 FSRS 状态（不重派生）。
   Future<void> updateChoiceNote({
     required int cardId,
@@ -259,7 +348,17 @@ abstract interface class CardRepository {
   /// 取消挂起并清除 leech 标记。
   Future<void> clearLeech(int cardId);
 
-  Future<CardStats> stats({required int deckId, required DateTime now});
+  /// 收藏 / 取消收藏（v3.8 契约 §2.16）。
+  ///
+  /// 纯标记，**不碰 due / state / 计数**：收藏不是「保留它别到期」，
+  /// 只是给它一个能找到回来的入口。返回写入后的状态。
+  Future<bool> toggleStar(int cardId);
+
+  Future<CardStats> stats({
+    required int deckId,
+    required DateTime now,
+    List<int>? deckIds,
+  });
 }
 
 class MoveNoteError implements Exception {

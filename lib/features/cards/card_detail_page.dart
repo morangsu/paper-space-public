@@ -10,7 +10,7 @@ import '../../core/theme/tokens.dart';
 import '../ai/ai_entry.dart';
 import '../decks/models.dart';
 import '../review/fsrs.dart';
-import 'cloze_view.dart';
+import 'card_fields_view.dart';
 import 'models.dart';
 
 class CardDetailPage extends ConsumerStatefulWidget {
@@ -173,10 +173,13 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
                                       ),
                                     ),
                                     const SizedBox(height: 8),
-                                    ClozeAwareText(
+                                    CardFieldsView(
                                       card: card,
                                       showAnswer: false,
-                                      style: const TextStyle(
+                                      store: ref.read(mediaStoreProvider),
+                                      showFieldLabels:
+                                          card.templateSnapshot != null,
+                                      textStyle: const TextStyle(
                                         fontSize: 20,
                                         height: 1.6,
                                         fontWeight: FontWeight.w600,
@@ -193,10 +196,13 @@ class _CardDetailPageState extends ConsumerState<CardDetailPage> {
                                       ),
                                     ),
                                     const SizedBox(height: 8),
-                                    ClozeAwareText(
+                                    CardFieldsView(
                                       card: card,
                                       showAnswer: true,
-                                      style: TextStyle(
+                                      store: ref.read(mediaStoreProvider),
+                                      showFieldLabels:
+                                          card.templateSnapshot != null,
+                                      textStyle: TextStyle(
                                         fontSize: 16,
                                         height: 1.8,
                                         color: t.colors.text2,

@@ -48,6 +48,11 @@ class Cards extends Table {
   // V1.1（附录 G）：埋藏到本地次日 0 点；leech 为永久标记（1 = 已触发阈值）。
   IntColumn get buriedUntil => integer().nullable()();
   IntColumn get leech => integer().withDefault(const Constant(0))();
+  // v3.8（schema v7）：收藏标记。
+  //
+  // 纯标记，不参与调度：收藏的卡照常到期、照常出队，只是飘带变实心、
+  // 卡库可以按它筛。用 0/1 而不是 BoolColumn，与 leech/suspended 一致。
+  IntColumn get starred => integer().withDefault(const Constant(0))();
   IntColumn get deletedAt => integer().nullable()();
   BlobColumn get embedding => blob().nullable()();
   TextColumn get embeddingModelVersion => text().nullable()();
@@ -87,7 +92,20 @@ class DailyCounters extends Table {
 @DataClassName('ReviewSessionRow')
 class ReviewSessions extends Table {
   TextColumn get id => text()();
-  IntColumn get deckId => integer().references(Decks, #id)();
+
+  /// 单科会话 = 该科 id；**混合会话 = NULL**（v3.0.1，schema v6）。
+  ///
+  /// 契约原本写「约定 deck_id = 0 表示混合」，但这一列是外键，而打开库时
+  /// 有 PRAGMA foreign_keys = ON，插 0 直接 FOREIGN KEY constraint failed。
+  /// 所以改成可空：NULL 才是「不属于任何单科」的正确表达。
+  IntColumn get deckId => integer().nullable().references(Decks, #id)();
+
+  /// 混合会话按科目拆分的预留：「{"3":{"r":5,"n":1}}」（JSON）。
+  ///
+  /// 单科会话为 NULL，沿用列上的 reserved_review / reserved_new 即可。
+  /// 混合会话结束时必须**按科目**归还预留，而这两列只存得下总数，
+  /// 不记拆分就会出现「结束混合复习后某科额度凭空少了」。
+  TextColumn get reservedByDeck => text().nullable()();
   TextColumn get dateLocal => text()();
   IntColumn get startedAt => integer()();
   IntColumn get expiresAt => integer()();
@@ -95,6 +113,26 @@ class ReviewSessions extends Table {
   IntColumn get reservedReview => integer()();
   IntColumn get reservedNew => integer()();
   IntColumn get finishedAt => integer().nullable()();
+
+  /// 这一轮的完整卡片队列（JSON 数组，v3.15 / schema v8）。
+  ///
+  /// 会话原本只存额度预留，**不存「这一批有哪几张」**——队列只活在内存里。
+  /// 进程被杀 / 切后台被回收 / 重启后队列就没了：已评过的卡记在
+  /// review_logs 里，但「还剩哪几张没做」无从得知，用户只能重新开一批。
+  ///
+  /// 恢复只在**同一天内**发生：隔天回来应该直接进新一天的复习。
+  /// 昨天的队列今天可能已经不 due（用户可能在别的设备复习过），
+  /// 硬恢复等于给出一个过期队列；而且昨天的剩余额度对今天没有意义。
+  ///
+  /// NULL = 旧会话，或混合会话（混合的队列另存 mixQueueJson）。
+  TextColumn get cardIdsJson => text().nullable()();
+
+  /// 混合会话的队列 + 每张卡的科目 id。
+  ///
+  /// 混合复习跨科目，恢复时既要卡片顺序，也要每张卡属于哪一科
+  /// （画科目胶囊、按科目结算都靠它），所以单独一列存
+  /// {"cardIds":[],"deckIds":[]}。
+  TextColumn get mixQueueJson => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};

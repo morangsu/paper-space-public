@@ -12,6 +12,7 @@ class AppSettings {
     this.onboardingDone = false,
     this.startPage = 'overview',
     this.navOrder = const ['settings', 'ai', 'overview', 'review', 'library'],
+    this.audioAutoPlay = false,
   });
 
   final AppThemeMode themeMode;
@@ -28,6 +29,11 @@ class AppSettings {
 
   /// v2 契约 §7.3：手机端底部导航顺序（只影响 <640），默认 设置·AI·总览·复习·卡库。
   final List<String> navOrder;
+
+  /// v3.2 契约 §2.12：正面音频自动播放。
+  ///
+  /// **默认关**——契约原话「复习时突然出声很吓人，需要你自己开」。
+  final bool audioAutoPlay;
 
   /// 启动页对应的路由。
   String get startLocation => switch (startPage) {
@@ -48,6 +54,7 @@ class AppSettings {
     bool? onboardingDone,
     String? startPage,
     List<String>? navOrder,
+    bool? audioAutoPlay,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     fontScale: fontScale ?? this.fontScale,
@@ -59,6 +66,7 @@ class AppSettings {
     onboardingDone: onboardingDone ?? this.onboardingDone,
     startPage: startPage ?? this.startPage,
     navOrder: navOrder ?? this.navOrder,
+    audioAutoPlay: audioAutoPlay ?? this.audioAutoPlay,
   );
 }
 
@@ -81,6 +89,7 @@ class DriftSettingsRepository implements SettingsRepository {
   static const _onboardingKey = 'onboarding_done';
   static const _startPageKey = 'start_page';
   static const _navOrderKey = 'nav_order';
+  static const _audioAutoPlayKey = 'audio_auto_play';
 
   @override
   Future<AppSettings> load() async {
@@ -99,6 +108,7 @@ class DriftSettingsRepository implements SettingsRepository {
       onboardingDone: map[_onboardingKey] == 'true',
       startPage: _validStartPage(map[_startPageKey]),
       navOrder: _parseNavOrder(map[_navOrderKey]),
+      audioAutoPlay: map[_audioAutoPlayKey] == 'true',
     );
   }
 
@@ -119,6 +129,7 @@ class DriftSettingsRepository implements SettingsRepository {
       await _put(_onboardingKey, settings.onboardingDone ? 'true' : 'false');
       await _put(_startPageKey, settings.startPage);
       await _put(_navOrderKey, settings.navOrder.join(','));
+      await _put(_audioAutoPlayKey, settings.audioAutoPlay ? 'true' : 'false');
     });
   }
 

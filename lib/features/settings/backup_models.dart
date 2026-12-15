@@ -5,15 +5,25 @@
 /// - format 2：M1a/M1b 的六张表（decks/notes/cards/review_logs/daily_counters/app_settings）。
 /// - format 3（阶段④）：在 format 2 基础上**新增 AI 四张表**
 ///   （ai_sessions / ai_messages / ai_memories / ai_drafts），并明确排除设备绑定类设置。
+/// - format 4（v3.1.1）：**落盘形态变了** —— 本地导出是 zip（data.json + media/ 图片），
+///   不再是单文件 JSON。JSON 内部结构没变，所以 format 3 的包仍能恢复；
+///   但 format 4 的包对旧版 App 是「一个解不开的二进制」，旧版会明确报错而不是静默读坏。
 ///
 /// 兼容约定：旧 App 读到 format 3 会拒绝（它不认识 AI 表）；本 App 仍能恢复 format 2。
-const int backupFormatVersion = 3;
+/// 同步链路不受影响：同步永远只传 data.json 那一段加密文本（图片不进同步）。
+/// - format 5（v3.8）：cards 表新增 `starred` 列（收藏标记）。
+///   旧包恢复时该列缺失 → 取 0（未收藏），所以 format 4 及更早的包仍可读。
+const int backupFormatVersion = 5;
 
-/// 备份里的 schema 版本，跟随数据库版本（DB 为 4 时这里必须是 4）。
+/// 备份里的 schema 版本，跟随数据库版本（DB 为 6 时这里必须是 6）。
 ///
 /// format 2 时代写的是 3；恢复/同步的校验是「备份 schema 不得高于本机」，
-/// 所以旧包（schema 3）在本机（4）上仍然通过。
-const int backupSchemaVersion = 5;
+/// 所以旧包（schema 3/4/5）在本机（6）上仍然通过。
+///
+/// v6（v3.0.1）只改了 `review_sessions`（deck_id 可空 + 按科目预留列），
+/// **这张表不进备份**，所以包的**内容结构**没有变化，format 仍是 3；
+/// 这个数字跟着 DB 走只是为了让「备份不得高于本机」的校验有意义。
+const int backupSchemaVersion = 8;
 
 /// 导出时必须剔除的 app_settings 键。
 ///

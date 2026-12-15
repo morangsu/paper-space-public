@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/app_shell.dart';
 import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
@@ -23,7 +24,7 @@ class SettingsPage extends ConsumerWidget {
             bottom: false,
             child: ContentWidth(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 150),
+                padding: EdgeInsets.fromLTRB(20, 12, 20, navContentBottomInset(context)),
                 children: [
                   Text(
                     AppStrings.settingsTitle,
@@ -58,6 +59,11 @@ class SettingsPage extends ConsumerWidget {
                           icon: Icons.palette_outlined,
                           title: AppStrings.appearance,
                           onTap: () => context.push('/settings/appearance'),
+                        ),
+                        _Tile(
+                          icon: Icons.notifications_none,
+                          title: '复习提醒',
+                          onTap: () => context.push('/settings/reminder'),
                         ),
                         _Tile(
                           icon: Icons.accessibility_new_outlined,
@@ -110,7 +116,11 @@ class _QuotaCard extends ConsumerWidget {
       child: FutureBuilder<DailyQuota>(
         future: ref
             .read(reviewRepositoryProvider)
-            .quota(deckId: deckId, now: DateTime.now().toUtc()),
+            .quota(
+              deckId: deckId,
+              now: DateTime.now().toUtc(),
+              scopeIds: ref.read(cardScopeIdsProvider),
+            ),
         builder: (context, snapshot) {
           final quota = snapshot.data;
           return Column(

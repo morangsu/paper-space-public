@@ -3,12 +3,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/format.dart';
+import '../../app/app_shell.dart';
 import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../ai/ai_entry.dart';
+import '../decks/deck_picker.dart';
+import '../decks/deck_tree.dart';
 import '../decks/models.dart';
+import 'media_store.dart';
+import 'media_view.dart';
 import 'models.dart';
 
 typedef _LibraryData = ({
@@ -53,6 +58,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   bool _selectionMode = false;
   final Set<int> _selectedCardIds = {};
 
+  /// 只看收藏（v3.8 契约 §2.16）。顶栏「卡库」右边的星星按钮切它。
+  bool _starredOnly = false;
+
   @override
   void initState() {
     super.initState();
@@ -79,17 +87,27 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
   Future<_LibraryData> _load(Deck deck) async {
     final repo = ref.read(cardRepositoryProvider);
+    // v3.3 契约 §2.14：选父科目时显示其下所有卡（含子科目）。
+    final scope = ref.read(cardScopeIdsProvider);
     final cards = await repo.listCards(
       deckId: deck.id,
+      deckIds: scope,
       query: _query,
       tags: _selectedTags.toList(),
     );
     final stats = await repo.stats(
       deckId: deck.id,
+      deckIds: scope,
       now: DateTime.now().toUtc(),
     );
-    final tags = await repo.availableTags(deck.id);
-    return (cards: cards, stats: stats, tags: tags);
+    final tags = await repo.availableTags(deck.id, deckIds: scope);
+    // v3.8：只看收藏。筛选放在内存里做——
+    // starredCardIds 是一次索引查询，listCards 已经把这一屏的卡都取回来了，
+    // 再回库按 id 取一遍纯属多此一举。
+    final visible = _starredOnly
+        ? [for (final c in cards) if (c.starred) c]
+        : cards;
+    return (cards: visible, stats: stats, tags: tags);
   }
 
   void _toggleTag(String tag) {
@@ -160,12 +178,33 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           ? null
           : Padding(
               padding: const EdgeInsets.only(bottom: 84),
-              child: FloatingActionButton.extended(
-                onPressed: () => context.push('/editor'),
-                backgroundColor: t.colors.accent,
-                foregroundColor: t.colors.onAccent,
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text(AppStrings.newCard),
+              // v3.4 契约 §2.5：FAB 分裂成「新建 / 扫描」。
+              //
+              // 不用两个叠起来的 extended FAB（手机上会盖住列表底行），
+              // 而是「扫描」小圆 + 「新建」小圆并排：两者都是一次性动作，
+              // 平级的两个圆比主次按钮更好点，也不会互相挡。
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FloatingActionButton(
+                    heroTag: 'scan',
+                    tooltip: '扫描文字',
+                    mini: true,
+                    onPressed: () => context.push('/scan'),
+                    backgroundColor: t.colors.surface,
+                    foregroundColor: t.colors.accentStrong,
+                    child: const Icon(Icons.document_scanner_outlined, size: 20),
+                  ),
+                  const SizedBox(width: 10),
+                  FloatingActionButton.extended(
+                    heroTag: 'newCard',
+                    onPressed: () => context.push('/editor'),
+                    backgroundColor: t.colors.accent,
+                    foregroundColor: t.colors.onAccent,
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text(AppStrings.newCard),
+                  ),
+                ],
               ),
             ),
       body: Stack(
@@ -197,7 +236,15 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   )
                 else
                   _LibraryHeader(
-                    deckName: deck?.name ?? '未选择科目',
+                    starredOnly: _starredOnly,
+                    onToggleStarredOnly: () {
+                      setState(() => _starredOnly = !_starredOnly);
+                      _reload();
+                    },
+                    // 契约 §2.14：顶栏显示当前路径（父显示「（全部）」+ 子科目数）。
+                    deckName: deck == null
+                        ? '未选择科目'
+                        : _libraryDeckSubtitle(ref.read(deckTreeProvider), deck),
                     mode: _mode,
                     onToggleMode: () => setState(() {
                       _mode = _mode == _ViewMode.list
@@ -263,6 +310,20 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
   List<CardItem> _lastCards = const [];
 
+  /// 卡库顶栏副行：选中父科目时写清「这一屏含哪些子科目」。
+  ///
+  /// 不写的话，选了「日语 N2」看到 30 张卡，用户没法从界面上知道
+  /// 这 30 张里有子科目的——那和「科目页说有 30 张」对不上就是他来问的问题。
+  String _libraryDeckSubtitle(DeckTree tree, Deck deck) {
+    final childCount = tree.childCount(deck.id);
+    if (deck.parentId == null) {
+      return childCount == 0
+          ? '${deck.name}（全部）'
+          : '${deck.name}（全部）· 含 $childCount 个子科目';
+    }
+    return deckScopeLabel(tree, deck.id);
+  }
+
   Widget _body(PaperTheme t, _LibraryData data) {
     final header = <Widget>[
       if (data.tags.isNotEmpty)
@@ -317,7 +378,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
     if (data.cards.isEmpty) {
       return ListView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 96),
+        padding: EdgeInsets.fromLTRB(20, 0, 20, navContentBottomInset(context)),
         children: [
           ...header,
           EmptyState(
@@ -351,7 +412,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 sliver: SliverList(delegate: SliverChildListDelegate(header)),
               ),
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 96),
+                padding: EdgeInsets.fromLTRB(20, 0, 20, navContentBottomInset(context)),
                 sliver: SliverGrid(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: columns,
@@ -365,6 +426,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                       card: card,
                       selected: _selectedCardIds.contains(card.id),
                       selectionMode: _selectionMode,
+                      store: ref.read(mediaStoreProvider),
                       onTap: () => _selectionMode
                           ? _toggleSelection(card.id)
                           : context.push('/card/${card.id}'),
@@ -397,6 +459,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           onLongPress: () => _enterSelection(card.id),
           onAction: (action) => _handleCardAction(card, action),
           trailing: const SizedBox(height: 10),
+          store: ref.read(mediaStoreProvider),
         );
       },
     );
@@ -469,11 +532,15 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                 dense: true,
                 leading: const Icon(Icons.auto_awesome_outlined, size: 18),
                 title: Text(kind.label, style: const TextStyle(fontSize: 13)),
-                subtitle: Text(
-                  kind.prompt,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: t.colors.hint),
+                // 提示词可能被用户改过，从 PromptStore 读；没改过时就是默认。
+                subtitle: FutureBuilder<String>(
+                  future: ref.read(promptStoreProvider).load(kind.promptId),
+                  builder: (context, snapshot) => Text(
+                    snapshot.data ?? kind.defaultPrompt,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: t.colors.hint),
+                  ),
                 ),
                 onTap: () => Navigator.pop(context, kind),
               ),
@@ -499,35 +566,19 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   }
 
   Future<int?> _pickDeck() async {
-    final decks = ref.read(decksProvider).valueOrNull ?? const <Deck>[];
-    if (decks.length < 2) {
+    final tree = ref.read(deckTreeProvider);
+    if (tree.decks.length < 2) {
       _toast('只有一个科目，无需移动');
       return null;
     }
-    return showModalBottomSheet<int>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                '移动到科目',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-            ),
-            for (final deck in decks)
-              ListTile(
-                dense: true,
-                title: Text(deck.name),
-                onTap: () => Navigator.pop(context, deck.id),
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+    // 移动目标可以是父也可以是子（子科目也能独立装卡）。
+    final picked = await showDeckTreePicker(
+      context,
+      tree: tree,
+      title: '移动到科目',
+      searchHint: '搜索目标科目',
     );
+    return picked?.deckId;
   }
 }
 
@@ -540,12 +591,20 @@ class _LibraryHeader extends StatelessWidget {
     required this.mode,
     required this.onToggleMode,
     required this.actions,
+    required this.starredOnly,
+    required this.onToggleStarredOnly,
   });
 
   final String deckName;
   final _ViewMode mode;
   final VoidCallback onToggleMode;
   final List<Widget> actions;
+
+  /// 当前是否「只看收藏」。
+  final bool starredOnly;
+
+  /// 切换「只看收藏」。
+  final VoidCallback onToggleStarredOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -555,27 +614,29 @@ class _LibraryHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // v3.8 用户口径：「卡库」文字右边、整行右对齐放一颗星星，
+          // 点它只看收藏的卡片，再点回全部。
+          // 星星跟标题同一行（不在图标条里），因为它筛的是「内容」不是「工具」。
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      AppStrings.libraryTitle,
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      deckName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, color: t.colors.hint),
-                    ),
-                  ],
-                ),
+              Text(
+                AppStrings.libraryTitle,
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const Spacer(),
+              _StarFilterButton(
+                active: starredOnly,
+                onTap: onToggleStarredOnly,
               ),
             ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            deckName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, color: t.colors.hint),
           ),
           const SizedBox(height: 6),
           Wrap(
@@ -612,6 +673,60 @@ class _IconAction extends StatelessWidget {
       tooltip: action.label,
       onPressed: () => onTap(action),
       icon: Icon(action.icon),
+    );
+  }
+}
+
+/// 「只看收藏」的星星按钮（v3.8 契约 §2.16）。
+///
+/// 与图标条里的那排工具区分开：它是**筛选状态**，所以选中时实心 + 浅底，
+/// 未选中时只有一个描边星星。点击区 40×40，比纯 24dp 图标好点。
+class _StarFilterButton extends StatelessWidget {
+  const _StarFilterButton({required this.active, required this.onTap});
+
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    return Semantics(
+      button: true,
+      toggled: active,
+      label: active ? '显示全部卡片' : '只看收藏的卡片',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: Ink(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            decoration: BoxDecoration(
+              color: active ? t.colors.accentSoft : Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  active ? Icons.star : Icons.star_border,
+                  size: 20,
+                  color: active ? t.colors.accentStrong : t.colors.text3,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  active ? '收藏中' : '只看收藏',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: active ? t.colors.accentStrong : t.colors.hint,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -682,8 +797,10 @@ class _SwipeableCard extends StatefulWidget {
     required this.onLongPress,
     required this.onAction,
     required this.trailing,
+    required this.store,
   });
 
+  final MediaStore store;
   final CardItem card;
   final bool selected;
   final bool selectionMode;
@@ -826,6 +943,7 @@ class _SwipeableCardState extends State<_SwipeableCard> {
       selectionMode: widget.selectionMode,
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,
+      store: widget.store,
     );
   }
 
@@ -928,8 +1046,10 @@ class _CardTile extends StatelessWidget {
     required this.selectionMode,
     required this.onTap,
     required this.onLongPress,
+    required this.store,
   });
 
+  final MediaStore store;
   final CardItem card;
   final bool selected;
   final bool selectionMode;
@@ -995,26 +1115,48 @@ class _CardTile extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            Text(
-              card.front,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 15,
-                height: 1.6,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              card.back,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.6,
-                color: t.colors.text3,
-              ),
+            // 契约 §2.10：列表只显示第一个文本字段；有图时右侧 44×44 缩略图。
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        card.front,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          height: 1.6,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        card.back,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.6,
+                          color: t.colors.text3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (card.firstImageValue != null) ...[
+                  const SizedBox(width: 10),
+                  MediaImage(
+                    value: card.firstImageValue!,
+                    store: store,
+                    semanticsLabel: '封面图',
+                    thumbnail: true,
+                  ),
+                ],
+              ],
             ),
           ],
         ),
@@ -1030,8 +1172,10 @@ class _GridTile extends StatelessWidget {
     required this.selectionMode,
     required this.onTap,
     required this.onLongPress,
+    required this.store,
   });
 
+  final MediaStore store;
   final CardItem card;
   final bool selected;
   final bool selectionMode;

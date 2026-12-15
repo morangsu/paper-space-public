@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import '../../core/db/database.dart';
 import '../../core/format.dart';
+import '../decks/deck_tree.dart';
 import '../decks/models.dart';
 
 /// 统计聚合（附录 C）。口径与 §5.9 一致：默认看「当前科目」，
@@ -34,16 +35,39 @@ class DayDue {
 }
 
 /// 各科待复习（统计第 6 块 / 总览待办）。
+///
+/// v3.3 契约 §2.14：**按父级聚合**，[children] 是展开后要看的子级明细。
+/// 父科目的 [count] 是父 + 全部子科目的合计（不是父自己那一科）。
 class DeckDue {
   const DeckDue({
     required this.deckId,
     required this.name,
     required this.count,
+    this.children = const [],
   });
 
   final int deckId;
   final String name;
   final int count;
+
+  /// 父行的子级明细；子行恒为空。
+  final List<DeckDue> children;
+
+  bool get hasChildren => children.isNotEmpty;
+
+  /// 父级那行摊平成「父自己 + 各子」：父自己那一科的数 = 合计 − 子级之和。
+  ///
+  /// 父自己那行带「（本科）」后缀、且为 0 时不列：
+  /// 否则展开后会出现「日语 N2 3」紧跟着一条同名的「日语 N2 3」——
+  /// 真机上看着像重复渲染，实际是合计和本科两行同值。
+  List<DeckDue> get flatChildren {
+    final own = count - children.fold<int>(0, (sum, c) => sum + c.count);
+    return [
+      if (own > 0)
+        DeckDue(deckId: deckId, name: '$name（本级）', count: own),
+      ...children,
+    ];
+  }
 }
 
 class StatsSnapshot {
@@ -105,9 +129,19 @@ class StatsSnapshot {
 
 abstract interface class StatsRepository {
   /// [deckId] 为 null 表示全部科目。
-  Future<StatsSnapshot> load({int? deckId, required DateTime now});
+  ///
+  /// v3.3：[scopeIds] 是取数范围（当前节点 + 其子科目，契约 §2.14
+  /// 「选父科目显示其下所有卡」）。给了它就用它，不再只看 [deckId] 一科；
+  /// 省略时退回单科语义。[deckId] 仍决定标题与限额显示。
+  Future<StatsSnapshot> load({
+    int? deckId,
+    required DateTime now,
+    List<int>? scopeIds,
+  });
 
   /// 各科目「今天到期」的数量，按从多到少排序（统计第 6 块）。
+  ///
+  /// v3.3：返回的是**树**——父级一行（含子级合计）带 children。
   Future<List<DeckDue>> dueByDeck({required DateTime now});
 }
 
@@ -117,14 +151,23 @@ class DriftStatsRepository implements StatsRepository {
   final AppDatabase _db;
 
   @override
-  Future<StatsSnapshot> load({int? deckId, required DateTime now}) async {
+  Future<StatsSnapshot> load({
+    int? deckId,
+    required DateTime now,
+    List<int>? scopeIds,
+  }) async {
     final localNow = now.toLocal();
     final today = DateTime(localNow.year, localNow.month, localNow.day);
     final todayKey = localDateKey(today);
-    final deckFilter = deckId == null ? '' : ' AND deck_id = ?';
-    final deckVars = deckId == null
-        ? const <Variable<Object>>[]
-        : [Variable.withInt(deckId)];
+    // v3.3：范围是「当前节点 + 其子科目」的集合，不是单个 deck_id。
+    // 全部科目（deckId == null 且没给 scopeIds）时仍然不加过滤。
+    final scope = _resolveScope(deckId: deckId, scopeIds: scopeIds);
+    final deckFilter = scope == null
+        ? ''
+        : ' AND deck_id IN ${deckScopePlaceholders(scope)}';
+    final deckVars = <Variable<Object>>[
+      for (final id in scope ?? const <int>[]) Variable.withInt(id),
+    ];
 
     DeckRow? deck;
     DeckConfig? config;
@@ -176,8 +219,13 @@ class DriftStatsRepository implements StatsRepository {
     }
     final total = newCards + learning + reviewCards + relearning;
 
-    final logJoin = deckId == null ? '' : 'JOIN cards c2 ON c2.id = l.card_id';
-    final logDeckFilter = deckId == null ? '' : ' AND c2.deck_id = ?';
+    // 范围是集合（父 + 子科目），占位符必须跟 deckVars 数量一致：
+    // 写成单数的 `c2.deck_id = ?` 而传两个变量会直接报参数个数不符——
+    // 真机上就是这里让总览一直转圈（统计页拉不起来）。
+    final logJoin = deckFilter.isEmpty ? '' : 'JOIN cards c2 ON c2.id = l.card_id';
+    final logDeckFilter = deckFilter.isEmpty
+        ? ''
+        : ' AND c2.deck_id IN ${deckScopePlaceholders(scope!)}';
     final fromKey = localDateKey(today.subtract(const Duration(days: 29)));
 
     final logRows = await _db
@@ -307,14 +355,21 @@ class DriftStatsRepository implements StatsRepository {
         .add(const Duration(days: 1))
         .toUtc()
         .millisecondsSinceEpoch;
-    final rows = await _db
+
+    final deckRows = await _db
         .customSelect(
-          'SELECT d.id AS deck_id, d.name AS name, COUNT(c.id) AS cnt '
-          'FROM decks d LEFT JOIN cards c ON c.deck_id = d.id '
-          'AND c.deleted_at IS NULL AND c.suspended = 0 '
+          'SELECT id, name, parent_id FROM decks WHERE deleted_at IS NULL',
+          readsFrom: {_db.decks},
+        )
+        .get();
+    final counts = await _db
+        .customSelect(
+          'SELECT c.deck_id AS deck_id, COUNT(c.id) AS cnt '
+          'FROM cards c JOIN decks d ON d.id = c.deck_id '
+          'AND d.deleted_at IS NULL '
+          'WHERE c.deleted_at IS NULL AND c.suspended = 0 '
           'AND (c.buried_until IS NULL OR c.buried_until <= ?) AND c.due < ? '
-          'WHERE d.deleted_at IS NULL '
-          'GROUP BY d.id, d.name ORDER BY cnt DESC, d.name ASC',
+          'GROUP BY c.deck_id',
           variables: [
             Variable.withInt(today.toUtc().millisecondsSinceEpoch),
             Variable.withInt(endMs),
@@ -322,13 +377,63 @@ class DriftStatsRepository implements StatsRepository {
           readsFrom: {_db.decks, _db.cards},
         )
         .get();
-    return [
-      for (final row in rows)
-        DeckDue(
-          deckId: row.read<int>('deck_id'),
-          name: row.read<String>('name'),
-          count: row.read<int>('cnt'),
-        ),
-    ];
+    final byDeck = <int, int>{
+      for (final row in counts) row.read<int>('deck_id'): row.read<int>('cnt'),
+    };
+
+    // 按父级聚合（契约 §2.14）：父行 = 父自己 + 全部子级；子行挂在下面。
+    // 子科目的父若已被删/不在表里，它自己当根出现，不会凭空消失。
+    final ids = <int>{for (final row in deckRows) row.read<int>('id')};
+    final childrenOf = <int, List<QueryRow>>{};
+    final roots = <QueryRow>[];
+    for (final row in deckRows) {
+      final parentId = row.read<int?>('parent_id');
+      if (parentId == null || !ids.contains(parentId) || parentId == row.read<int>('id')) {
+        roots.add(row);
+      } else {
+        (childrenOf[parentId] ??= <QueryRow>[]).add(row);
+      }
+    }
+
+    DeckDue due(QueryRow row) => DeckDue(
+      deckId: row.read<int>('id'),
+      name: row.read<String>('name'),
+      count: byDeck[row.read<int>('id')] ?? 0,
+    );
+
+    final out = <DeckDue>[];
+    for (final root in roots) {
+      final self = due(root);
+      final kids = [
+        for (final child in childrenOf[root.read<int>('id')] ?? const <QueryRow>[])
+          due(child),
+      ]..sort((a, b) => b.count.compareTo(a.count));
+      // 没有子级时不要包一层空 children：界面上就没得展开。
+      if (kids.isEmpty) {
+        out.add(self);
+      } else {
+        out.add(
+          DeckDue(
+            deckId: self.deckId,
+            name: self.name,
+            count: self.count + kids.fold(0, (sum, c) => sum + c.count),
+            children: kids,
+          ),
+        );
+      }
+    }
+    // 父级按合计从多到少；同分时名字升序，顺序稳定可测。
+    out.sort((a, b) {
+      final byCount = b.count.compareTo(a.count);
+      return byCount != 0 ? byCount : a.name.compareTo(b.name);
+    });
+    return out;
+  }
+
+  /// 取数范围：显式 [scopeIds] 优先（它已含当前节点）；
+  /// 没给时退回「只有 [deckId] 这一科」；[deckId] 也为 null 时返回 null = 全部科目。
+  List<int>? _resolveScope({int? deckId, List<int>? scopeIds}) {
+    if (scopeIds != null && scopeIds.isNotEmpty) return scopeIds;
+    return deckId == null ? null : [deckId];
   }
 }

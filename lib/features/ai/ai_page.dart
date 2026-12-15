@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/app_shell.dart';
 import '../../core/providers.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
@@ -48,7 +49,7 @@ class _AiPageState extends ConsumerState<AiPage> {
             bottom: false,
             child: ContentWidth(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 150),
+                padding: EdgeInsets.fromLTRB(20, 10, 20, navContentBottomInset(context)),
                 children: [
                   Text('AI', style: Theme.of(context).textTheme.headlineSmall),
                   const SizedBox(height: 2),
@@ -75,7 +76,10 @@ class _AiPageState extends ConsumerState<AiPage> {
     );
   }
 
-  /// 状态条：本地检索（v2 用 LIKE+标签，bge 真推理留 v2.1）+ 云端是否已配置。
+  /// 状态条：本地检索的真实索引状态 + 云端是否已配置。
+  ///
+  /// 这里如实说「还有几张开量没算」：补齐在后台跑，用户该看得见进度，
+  /// 而不是被一句永不变的「已就绪」糊弄。
   Widget _statusBar(PaperTheme t) {
     return FutureBuilder<bool>(
       future: ref.read(aiSecretStoreProvider).hasApiKey(),
@@ -87,12 +91,26 @@ class _AiPageState extends ConsumerState<AiPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _statusRow(
-                t,
-                Icons.memory,
-                '本地检索',
-                '已就绪 · 关键词 + 标签（bge 向量留 v2.1）',
-                ok: true,
+              FutureBuilder<int>(
+                future: ref.read(embeddingIndexerProvider).pendingCount(),
+                builder: (context, snap) {
+                  final pending = snap.data;
+                  final String detail;
+                  if (pending == null) {
+                    detail = '语义检索 · 索引状态未知';
+                  } else if (pending == 0) {
+                    detail = '已就绪 · 语义向量（bge-small-zh int8）';
+                  } else {
+                    detail = '语义向量 · 还有 $pending 张待索引（后台补齐）';
+                  }
+                  return _statusRow(
+                    t,
+                    Icons.memory,
+                    '本地检索',
+                    detail,
+                    ok: pending == 0,
+                  );
+                },
               ),
               const SizedBox(height: 8),
               _statusRow(
