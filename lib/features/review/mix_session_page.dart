@@ -464,7 +464,6 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
                           ),
                         ),
                         SizedBox(
-                          width: 64,
                           height: 36,
                           child: TextButton(
                             onPressed: (_session == null || _loading)
@@ -479,6 +478,8 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
                             ),
                             child: const Text(
                               AppStrings.stopReview,
+                              maxLines: 1,
+                              softWrap: false,
                               style: TextStyle(fontSize: 13),
                             ),
                           ),
@@ -619,6 +620,9 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
       ),
       badgeLabels: [card.modelType.label, card.state.label],
       chipLabels: [for (final type in labels) type?.label ?? '全部'],
+      // 右上角科目胶囊在飘带左侧（right: 62，宽至多 140 + 内边距）。
+      // 给「飘带 + 科目胶囊」整体让位，避免宽屏不折行时胶囊压住筛选条。
+      rightReserve: 62 + 140 + 8,
       isSelected: (i) => _typeFilter == labels[i],
       onChipTap: (i) => setState(() {
         _typeFilter = labels[i];

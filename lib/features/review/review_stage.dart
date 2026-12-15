@@ -178,6 +178,7 @@ class CardStageHeader extends StatelessWidget {
     required this.isSelected,
     required this.onChipTap,
     required this.chipBuilder,
+    this.rightReserve,
   });
 
   /// 徽标行（卡型 + 状态），由调用方传入具体 widget。
@@ -198,6 +199,13 @@ class CardStageHeader extends StatelessWidget {
   /// 用统一外观构建一个小胶囊。
   final Widget Function(String label, bool selected, VoidCallback onTap)
   chipBuilder;
+
+  /// 一行放得下时右侧要给悬浮徽标（科目胶囊）留的总宽度。
+  ///
+  /// 默认只给收藏飘带让位（[kRibbonReserve]）；混合复习页右上角还有
+  /// 科目胶囊，比飘带更宽，必须把它的实际宽度也算进去，否则宽屏不折行
+  /// 时筛选条会被科目胶囊压住（2026-12-15 平板横屏实测）。
+  final double? rightReserve;
 
   /// 胶囊的实测参数，必须与 [_TypeChip] / [_MixTypeChip] 的实际渲染一致，
   /// 否则这里算出来的宽度是假的，换行判断就会错（真机踩到过：算的是 11 号字，
@@ -263,8 +271,9 @@ class CardStageHeader extends StatelessWidget {
           gap: 8,
         );
 
-        // 徽标 / 筛选条都要避开右上角飘带，所以同一行时可用宽要扣掉它。
-        final available = raw - kRibbonReserve;
+        // 徽标 / 筛选条都要避开右上角飘带与科目胶囊，同一行时可用宽要扣掉它。
+        final reserve = rightReserve ?? kRibbonReserve;
+        final available = raw - reserve;
 
         // 1) 同一行：徽标 + 间距 + 筛选条。
         final sameLine = badgeWidth + 10 + chipsOneLine <= available;
@@ -298,7 +307,7 @@ class CardStageHeader extends StatelessWidget {
               // 之前只把 kRibbonReserve 算进「换不换行」的判断，布局里却没留白：
               // 筛选条靠右对齐，直接压到飘带底下。手机上因为折成了两行才侥幸躲开，
               // 一上宽屏（不折行）就露馅——2026-12-14 真平板实测的 bug。
-              const SizedBox(width: kRibbonReserve),
+              SizedBox(width: reserve),
             ],
           );
         }
