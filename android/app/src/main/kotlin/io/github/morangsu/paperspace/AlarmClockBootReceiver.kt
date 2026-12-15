@@ -23,6 +23,7 @@ class AlarmClockBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         val ctx = context ?: return
         val action = intent?.action ?: return
+        android.util.Log.i("AlarmClockBootReceiver", "onReceive action=$action")
         if (action != Intent.ACTION_BOOT_COMPLETED &&
             action != Intent.ACTION_MY_PACKAGE_REPLACED &&
             action != "android.intent.action.QUICKBOOT_POWERON"
