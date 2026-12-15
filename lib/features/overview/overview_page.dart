@@ -677,8 +677,11 @@ class _DueBars extends StatelessWidget {
             style: TextStyle(fontSize: 12, color: t.colors.hint),
           ),
           const SizedBox(height: 10),
-          SizedBox(
-            height: 104,
+          // 大字号（1.3×/1.5×）下数字与星期文字会变高；固定 104 高会把
+          // 列里的 Text 挤出底部（实测 1.3× 溢出 8px）。这里改为最小高度：
+          // 正常字号仍是 104（与原型一致），字号放大时整块自然长高。
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 104),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [

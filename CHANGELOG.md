@@ -2,6 +2,17 @@
 
 ## 未发布（pending，2026-12-15）
 
+**优化清单 P1-5：大字号布局溢出修复 + 页面冒烟扩面**
+
+- 总览「未来 7 天到期」柱状区的列容器从固定 `SizedBox(height: 104)` 改为
+  `ConstrainedBox(minHeight: 104)`：系统字号 1.3×/1.5× 时数字与星期文字变高不再底部溢出
+  （原实测 1.3× 溢出 8px）。
+- `PaperPill`（科目/筛选胶囊）的标签改为 `Flexible` + 单行省略：360 宽 + 1.5× 时
+  复习页顶栏科目名不再把 Row 撑破（原实测右侧溢出 19px）。
+- 新增 `test/page_smoke_more_test.dart`（22 条）：设置/统计/编辑器/AI 四页 × 360×800、
+  412×915；另加 1.3×/1.5× 系统字号下总览/复习/卡库/AI/设置/统计/编辑器 7 页整页冒烟。
+- 全量 `flutter test --no-pub`：**551 通过 / 1 跳过**；`flutter analyze --no-pub` No issues。
+
 **优化清单 P0-1：修 CI release 构建（AGP 9.3.2）**
 
 - `android/settings.gradle.kts` 的 AGP 从 9.3.1 升到 **9.3.2**。
