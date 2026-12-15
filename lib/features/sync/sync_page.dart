@@ -98,7 +98,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
         .read(syncSettingsRepositoryProvider)
         .saveWebDav(url: url, user: _user.text, password: _password.text);
     await _load();
-    _toast('已保存到本机（明文，不上传）');
+    _toast('已保存到本机（密码存安全存储，不上传）');
   }
 
   Future<void> _clearWebDav() async {
@@ -341,7 +341,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           if (medium == mediumWebDav) ...[
             Text(
               '填 WebDAV 地址（坚果云填 https://dav.jianguoyun.com/dav/）、账号与应用密码；'
-              '账号信息只存本机数据库，不上传、不写日志。',
+              '账号只存本机数据库，密码存系统安全存储，不上传、不写日志。',
               style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
             ),
             const SizedBox(height: 10),

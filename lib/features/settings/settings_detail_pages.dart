@@ -546,7 +546,8 @@ class _DataPageState extends ConsumerState<DataPage> {
               const SizedBox(height: 6),
               Text(
                 '把科目、笔记、卡片、复习日志、设置与图片导出为一个备份包（.paperbak）。'
-                '不含任何授权状态与云端密钥。同步传的是同一份数据但不含图片。',
+                '不含任何授权状态与云端密钥。注意：备份包本身是明文 zip，'
+                '请放到可信位置（网盘/他人可见目录请自行加密）。同步传的是同一份数据但不含图片。',
                 style: TextStyle(
                   fontSize: 11,
                   height: 1.6,

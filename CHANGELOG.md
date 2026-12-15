@@ -2,6 +2,17 @@
 
 ## 未发布（pending，2026-12-15）
 
+**优化清单 P1-4：WebDAV 密码移入安全存储 + 明文备份提示 + 关闭系统自动备份**
+
+- 新增 `lib/features/sync/sync_secret_store.dart`：`SyncSecretStore` 抽象 + `SecureSyncSecretStore`
+  （flutter_secure_storage，Android 上受 Keystore 保护）+ 测试用 `InMemorySyncSecretStore`。
+- `SyncSettingsRepository`：WebDAV 密码改存安全存储，不再写 `app_settings`（明文列保存时清空）；
+  旧版本遗留的明文密码在首次 `load()` 时自动迁移到安全存储并从 SQLite 清掉（迁移失败退回旧值，功能不坏）。
+- `AndroidManifest.xml` 显式 `android:allowBackup="false"`：系统自动备份不再带走未加密的本地库与偏好。
+- 「数据与隐私」导出说明补充：本机备份包 `.paperbak` 是明文 zip，请自行放到可信位置/自行加密。
+- 新增 `test/sync_secret_store_test.dart`（4 条）：保存后 DB 无明文、清除后安全存储清空、旧明文首读迁移、无密码不炸。
+- 全量 `flutter test --no-pub`：**555 通过 / 1 跳过**；`flutter analyze --no-pub` No issues。
+
 **优化清单 P1-5：大字号布局溢出修复 + 页面冒烟扩面**
 
 - 总览「未来 7 天到期」柱状区的列容器从固定 `SizedBox(height: 104)` 改为

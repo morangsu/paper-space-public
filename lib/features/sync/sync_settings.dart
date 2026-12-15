@@ -1,6 +1,7 @@
 import 'package:uuid/uuid.dart';
 
 import '../../core/db/database.dart';
+import 'sync_secret_store.dart';
 
 /// 同步相关的本机设置：都存 app_settings 的键值表，不新增 schema。
 class SyncSettings {
@@ -57,9 +58,11 @@ class SyncSettings {
 }
 
 class SyncSettingsRepository {
-  SyncSettingsRepository(this._db);
+  SyncSettingsRepository(this._db, {SyncSecretStore? secrets})
+    : _secrets = secrets ?? SecureSyncSecretStore();
 
   final AppDatabase _db;
+  final SyncSecretStore _secrets;
 
   static const _deviceIdKey = 'sync_device_id';
   static const _deviceNameKey = 'sync_device_name';
@@ -76,13 +79,28 @@ class SyncSettingsRepository {
       for (final row in rows) row.read<String>('key'): row.read<String>('value'),
     };
     final lastRaw = values[_lastSyncKey];
+    // 密码优先从 secure storage 读；旧版本留在 app_settings 里的明文密码
+    // 首读迁移到 secure storage 并从库里清掉（迁移失败时退回旧值，功能不坏）。
+    var password = await _readPasswordSafe();
+    final legacy = values[_webdavPasswordKey];
+    if (password == null && legacy != null && legacy.isNotEmpty) {
+      password = legacy;
+      try {
+        await _secrets.saveWebDavPassword(legacy);
+        await _db.into(_db.appSettings).insertOnConflictUpdate(
+          AppSettingsCompanion.insert(key: _webdavPasswordKey, value: ''),
+        );
+      } catch (_) {
+        // 迁移失败不阻断读取；下次再试。
+      }
+    }
     return SyncSettings(
       deviceId: values[_deviceIdKey] ?? '',
       deviceName: values[_deviceNameKey] ?? '本机',
       medium: values[_mediumKey] ?? 'saf',
       webdavUrl: values[_webdavUrlKey] ?? '',
       webdavUser: values[_webdavUserKey] ?? '',
-      webdavPassword: values[_webdavPasswordKey] ?? '',
+      webdavPassword: password ?? '',
       lastSyncAt: lastRaw == null ? null : DateTime.tryParse(lastRaw)?.toLocal(),
       lastPeerName: values[_lastPeerKey],
     );
@@ -102,13 +120,16 @@ class SyncSettingsRepository {
   Future<void> saveWebDav({required String url, required String user, required String password}) async {
     await _put(_webdavUrlKey, url.trim());
     await _put(_webdavUserKey, user.trim());
-    await _put(_webdavPasswordKey, password);
+    await _secrets.saveWebDavPassword(password);
+    // 明文列永远清空：即使旧版本写过，也不再留任何密码在 SQLite 里。
+    await _put(_webdavPasswordKey, '');
   }
 
   Future<void> clearWebDav() async {
     await _put(_webdavUrlKey, '');
     await _put(_webdavUserKey, '');
     await _put(_webdavPasswordKey, '');
+    await _secrets.clearWebDavPassword();
   }
 
   Future<void> saveDeviceName(String name) => _put(_deviceNameKey, name.trim().isEmpty ? '本机' : name.trim());
@@ -122,4 +143,12 @@ class SyncSettingsRepository {
 
   Future<void> _put(String key, String value) =>
       _db.into(_db.appSettings).insertOnConflictUpdate(AppSettingsCompanion.insert(key: key, value: value));
+
+  Future<String?> _readPasswordSafe() async {
+    try {
+      return await _secrets.readWebDavPassword();
+    } catch (_) {
+      return null;
+    }
+  }
 }
