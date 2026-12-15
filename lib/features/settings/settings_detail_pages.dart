@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../app/app_shell.dart';
+import '../../core/app_version.dart';
 import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
@@ -765,7 +766,8 @@ class AboutPage extends StatelessWidget {
               ),
               const SizedBox(height: 20),
               // 版本号以前硬编码成 1.0.0，实际早已是 2.0.0，这里改回真的。
-              _line(context, '版本', '2.1.0'),
+              // 现在取构建注入的版本（与 pubspec.yaml 的 version 一致）。
+              _line(context, '版本', appVersionString),
               _line(context, '包名', 'io.github.morangsu.paperspace'),
               _line(context, '调度引擎', 'dart-fsrs 2.0.1（FSRS-6，纯 Dart）'),
               _line(context, '数据', '本地 SQLite（Drift），不上传'),

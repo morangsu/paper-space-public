@@ -1,5 +1,62 @@
 # 更新记录
 
+## 未发布（pending，2026-12-15）
+
+**优化清单 P0-1：修 CI release 构建（AGP 9.3.2）**
+
+- `android/settings.gradle.kts` 的 AGP 从 9.3.1 升到 **9.3.2**。
+- 原因：AGP 9.3.0/9.3.1 的 lint 在 JDK 17 上 `JavaDocParser` 报 `NoSuchMethodError: java.util.List.removeLast()`
+  （Google issue 522845800，JDK 21 API 泄漏进 intellij-core）；CI 用 JDK 17，`build-release-apk` 的
+  `:camera_android_camerax:lintVitalAnalyzeRelease` 因此失败。9.3.2 的 release notes 明确修复该问题。
+- 本地验证（JDK 21）：`flutter build apk --release --no-pub` 成功，verbose 日志确认
+  `:camera_android_camerax:lintVitalAnalyzeRelease` 实际执行并通过，产物 3.18.0+27 / 87.2MB。
+- 远端 CI（JDK 17）结果：见下方「验证记录」一节。
+
+**优化清单 P0-3：版本号不再写死**
+
+- 新增 `lib/core/app_version.dart`，从构建注入的 `FLUTTER_BUILD_NAME` /
+  `FLUTTER_BUILD_NUMBER` 取版本（与 `pubspec.yaml` 的 `version:` 一致，可被
+  `--build-name` / `--build-number` 覆盖）。
+- 备份/同步包 manifest 的 `app_version` 不再写死 `1.0.0+1`；关于页的版本
+  不再写死 `2.1.0`。两处都改取同一来源。
+- 新增测试：`test/app_version_test.dart`（导出包版本 == pubspec 版本，先红后绿）、
+  `test/about_version_test.dart`（关于页显示注入版本，不含 2.1.0）。
+
+## 3.18.0 — 2026-12-15
+
+**混合复习页加入撤销**
+
+- 混合页 `_grade` 走同一个 `submitReview`（真实 FSRS），评分前后
+  `_captureSnapshot` + `_siblingIdsOf`，`_armUndo` 10 秒窗口；`_undoLast` 调
+  `undoLastReview`，退回 `_index` 并清答题态，`_recomputeFinishedDecks()` 撤回
+  「已完成科目」提示。
+- 复用 `ReviewControls(onUndo:)` 小字撤销，key 前缀 `mix-` → `mix-undo`。
+- 修 `undoLastReview` 模式 B 假预留：`alwaysReserved` 与 `submitReview` 完全镜像。
+- 测试：`test/mix_undo_test.dart`、`test/mix_undo_ui_test.dart`；全量 527 通过 / 1 跳过。
+- 真机（vivo V2148A）：混合页显示答案→良好→撤销，进度 3/21 回 2/21，同一张卡，撤销按钮消失。
+
+## 3.17.0 — 2026-12-15
+
+**撤销按钮改小（显示答案右上角小字）**
+
+- 卡片上方 77×36dp 胶囊 + 150ms `AnimatedSize` 改为「显示答案」右上角 40×28dp
+  小字按钮：无底色、text3 灰、12 号字、字重 500、无动画、无位移。
+- `ReviewControls` 顶部固定 `SizedBox(height: 28)` 占位，防按钮上下跳；key `${keyPrefix}undo`。
+- `test/undo_ui_test.dart` 扩 4 条几何断言；全量 525 通过 / 1 跳过。
+- 真机：按钮 bounds `[837,1779][957,1863]` = 40×28dp，显示答案位置不变。
+
+## 3.16.0 — 2026-12-14
+
+**混合复习中断恢复 + 预留回收（修 v3.15 回归）**
+
+- `startMixedSession` 写 `mix_queue_json`（`{cardIds, deckIds, deckNames}`），会话 id 撞主键加 `-bump`。
+- `resumableMixedSession` 只认同一天、`deck_id IS NULL`、`status=0`，剔除本轮已评卡并保持
+  card↔deck 对应；`dispose` 只取消 timer 不调 `finishSession`。
+- 开新批前关闭当天还开着但恢复不了的旧混合会话归还预留（修 v3.15 引入的预留累积）。
+- 测试：`test/mix_resume_test.dart`（8 条）；反向验证：不写 `mix_queue_json` 1/2/3 红，
+  不回收旧会话 7 红。
+- 真机：2/22 → force-stop → 重启仍 2/22 同一张卡；连续进出 3 次 `reserved_review` 不涨。
+
 ## 3.15.0 — 2026-12-15
 
 **复习中断恢复（同一天内）**

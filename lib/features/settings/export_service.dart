@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/db/database.dart';
+import '../../core/app_version.dart';
 import '../cards/media_store.dart';
 import 'backup_bundle.dart';
 import 'backup_models.dart';
@@ -56,11 +57,11 @@ class ExportService {
       'format': 'paper_space.backup',
       'format_version': backupFormatVersion,
       'schema_version': backupSchemaVersion,
-      'app_version': '1.0.0+1',
+      'app_version': appVersionString,
       'exported_at': at.toUtc().toIso8601String(),
       'fsrs_engine': 'dart-fsrs 2.0.1 (FSRS-6)',
       'manifest': {
-        'app_version': '1.0.0+1',
+        'app_version': appVersionString,
         'exported_at': at.toUtc().toIso8601String(),
         'tables': counts,
       },
