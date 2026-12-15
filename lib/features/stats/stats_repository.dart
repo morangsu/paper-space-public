@@ -287,21 +287,32 @@ class DriftStatsRepository implements StatsRepository {
       cursor = cursor.subtract(const Duration(days: 1));
     }
 
+    // 「今天到期」要把**昨天及更早的逾期卡**一起算进来：
+    // 卡库、复习队列、混合入口、提醒服务都是 `due <= now`，如果这里只从
+    // 今天 0 点起算（`due >= 今天0点`），隔天回来时会看到「今天到期 0 /
+    // 没有到期卡片」，而卡库却显示几千张——真机平板实测踩到过。
+    //
+    // 做法：拿 today 0 点到 today+7 0 点的所有到期卡，到期日早于今天的
+    // 折叠进今天那一格（dueNext7[0]）；未来 6 天仍按自然日分组。
+    // buried_until 用当前时刻判断（不是今天 0 点），埋到今晚的卡今天仍不出现。
     final startMs = today.toUtc().millisecondsSinceEpoch;
     final endMs = today
         .add(const Duration(days: 7))
         .toUtc()
         .millisecondsSinceEpoch;
+    final nowMs = now.toUtc().millisecondsSinceEpoch;
     final dueRows = await _db
         .customSelect(
-          "SELECT CAST(strftime('%Y-%m-%d', due / 1000, 'unixepoch', 'localtime') AS TEXT) AS d, "
+          "SELECT CASE WHEN due < ? THEN ? "
+          "ELSE CAST(strftime('%Y-%m-%d', due / 1000, 'unixepoch', 'localtime') AS TEXT) END AS d, "
           'COUNT(*) AS cnt FROM cards '
           'WHERE deleted_at IS NULL AND suspended = 0 '
-          'AND (buried_until IS NULL OR buried_until <= ?) AND due >= ? AND due < ?$deckFilter '
+          'AND (buried_until IS NULL OR buried_until <= ?) AND due < ?$deckFilter '
           'GROUP BY d',
           variables: [
             Variable.withInt(startMs),
-            Variable.withInt(startMs),
+            Variable.withString(todayKey),
+            Variable.withInt(nowMs),
             Variable.withInt(endMs),
             ...deckVars,
           ],
