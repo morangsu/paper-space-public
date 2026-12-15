@@ -64,7 +64,7 @@ ParsedImport parseApkgBytes(List<int> rawBytes) {
         });
       }
     } catch (_) {
-      // 映射表坏了不影响文字导入，音频按缺失处理。
+      // 有意降级：映射表坏了不影响文字导入，音频按缺失处理。
     }
   }
   for (final entry in entries.entries) {
@@ -114,7 +114,7 @@ ParsedImport parseApkgBytes(List<int> rawBytes) {
     try {
       tempDir.deleteSync(recursive: true);
     } catch (_) {
-      // 清理失败不影响结果
+      // 有意降级：临时目录清理失败不影响导入结果。
     }
   }
 }
@@ -337,6 +337,7 @@ Map<String, dynamic>? _tryDecodeJson(String? raw) {
     final decoded = jsonDecode(raw);
     return decoded is Map<String, dynamic> ? decoded : null;
   } catch (_) {
+    // 有意降级：Anki 模型 JSON 损坏时按「没有可选配置」处理。
     return null;
   }
 }

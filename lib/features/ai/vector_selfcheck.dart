@@ -78,7 +78,9 @@ Future<File?> runVectorSelfCheck() async {
         await f.writeAsString(const JsonEncoder.withIndent('  ').convert(report));
         return f;
       }
-    } catch (_) {}
+    } catch (_) {
+      // 有意降级：自检报告写外部存储失败时返回 null，不让自检本身抛错。
+    }
     return null;
   }
 }

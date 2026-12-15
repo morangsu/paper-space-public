@@ -35,6 +35,7 @@
 
     <application
         android:label="纸间"
+        android:allowBackup="false"
         android:name="${applicationName}"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher">

@@ -284,12 +284,18 @@ class PaperPill extends StatelessWidget {
                 ),
                 const SizedBox(width: 6),
               ],
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: selected ? t.colors.accentStrong : t.colors.text2,
+              // 大字号 / 窄容器（如复习页顶栏的科目胶囊）下标签不能撑破一行：
+              // 用 Flexible 让它在有界宽度里收窄并省略。
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? t.colors.accentStrong : t.colors.text2,
+                  ),
                 ),
               ),
               if (trailingArrow) ...[
@@ -658,4 +664,3 @@ class _RibbonPainter extends CustomPainter {
   bool shouldRepaint(covariant _RibbonPainter old) =>
       old.fill != fill || old.starred != starred;
 }
-

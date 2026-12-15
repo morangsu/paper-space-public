@@ -67,7 +67,7 @@ class AiRecallService {
         // 向量给了结果就用它，不混关键词——混进来的低相关条目会稀释上下文。
         if (out.isNotEmpty) return out;
       } catch (_) {
-        // 走下面的关键词兜底。
+        // 有意降级：向量索引/模型不可用时走下面的关键词兜底。
       }
     }
 

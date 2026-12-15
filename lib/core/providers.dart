@@ -30,6 +30,7 @@ import '../features/tags/tag_repository.dart';
 import '../features/stats/stats_repository.dart';
 import '../features/sync/sync_service.dart';
 import '../features/sync/sync_settings.dart';
+import '../features/sync/sync_secret_store.dart';
 import '../features/trash/trash_repository.dart';
 import '../features/settings/settings_repository.dart';
 import 'db/database.dart';
@@ -172,7 +173,10 @@ final embeddingIndexerProvider = Provider<EmbeddingIndexer>(
 );
 
 final syncSettingsRepositoryProvider = Provider<SyncSettingsRepository>(
-  (ref) => SyncSettingsRepository(ref.watch(databaseProvider)),
+  (ref) => SyncSettingsRepository(
+    ref.watch(databaseProvider),
+    secrets: SecureSyncSecretStore(),
+  ),
 );
 
 final syncServiceProvider = Provider<SyncService>(

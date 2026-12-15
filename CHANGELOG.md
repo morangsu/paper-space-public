@@ -2,6 +2,42 @@
 
 ## 未发布（pending，2026-12-15）
 
+**优化清单 P2-1：开启 R8 压缩（82.0MB）+ 补插件注册类 keep 规则**
+
+- `android/app/build.gradle.kts` release 构建 `isMinifyEnabled = true` / `isShrinkResources = true`；
+  APK 91.4MB → **82.0MB**（实测 arm64-v8a 单包）。
+- `android/app/proguard-rules.pro` 增加 `-keep class io.flutter.plugins.GeneratedPluginRegistrant { *; }`：
+  Flutter 引擎通过反射加载它，R8 开启后会因无静态引用被裁掉，启动即 `ClassNotFoundException`。
+- 真机实测（vivo V2148A / Android 13，整机测试机，按用户授权卸载重装）：R8 release 包可启动、
+  能过引导进入总览、AI 页本地检索显示「已就绪 · 语义向量（bge-small-zh int8）」，无崩溃。
+- 注意（本地构建坑）：Flutter 3.50.3 的 `flutter build --no-pub` 不会重新生成
+  `GeneratedPluginRegistrant.java`（`regeneratePlatformSpecificToolingIfApplicable` 仅在 `shouldRunPub` 时执行）。
+  之前为绕开集成测试注册残留而删掉该文件后，`--no-pub` 构建出的 release APK 会缺插件注册类；
+  需先跑一次 `flutter pub get --offline`（重新生成，含 dev 插件 integration_test），
+  再手动去掉 release 注册里的 integration_test 项后 `--no-pub` 构建。CI 的 `flutter pub get` 正常不受影响。
+
+**优化清单 P1-4：WebDAV 密码移入安全存储 + 明文备份提示 + 关闭系统自动备份**
+
+- 新增 `lib/features/sync/sync_secret_store.dart`：`SyncSecretStore` 抽象 + `SecureSyncSecretStore`
+  （flutter_secure_storage，Android 上受 Keystore 保护）+ 测试用 `InMemorySyncSecretStore`。
+- `SyncSettingsRepository`：WebDAV 密码改存安全存储，不再写 `app_settings`（明文列保存时清空）；
+  旧版本遗留的明文密码在首次 `load()` 时自动迁移到安全存储并从 SQLite 清掉（迁移失败退回旧值，功能不坏）。
+- `AndroidManifest.xml` 显式 `android:allowBackup="false"`：系统自动备份不再带走未加密的本地库与偏好。
+- 「数据与隐私」导出说明补充：本机备份包 `.paperbak` 是明文 zip，请自行放到可信位置/自行加密。
+- 新增 `test/sync_secret_store_test.dart`（4 条）：保存后 DB 无明文、清除后安全存储清空、旧明文首读迁移、无密码不炸。
+- 全量 `flutter test --no-pub`：**555 通过 / 1 跳过**；`flutter analyze --no-pub` No issues。
+
+**优化清单 P1-5：大字号布局溢出修复 + 页面冒烟扩面**
+
+- 总览「未来 7 天到期」柱状区的列容器从固定 `SizedBox(height: 104)` 改为
+  `ConstrainedBox(minHeight: 104)`：系统字号 1.3×/1.5× 时数字与星期文字变高不再底部溢出
+  （原实测 1.3× 溢出 8px）。
+- `PaperPill`（科目/筛选胶囊）的标签改为 `Flexible` + 单行省略：360 宽 + 1.5× 时
+  复习页顶栏科目名不再把 Row 撑破（原实测右侧溢出 19px）。
+- 新增 `test/page_smoke_more_test.dart`（22 条）：设置/统计/编辑器/AI 四页 × 360×800、
+  412×915；另加 1.3×/1.5× 系统字号下总览/复习/卡库/AI/设置/统计/编辑器 7 页整页冒烟。
+- 全量 `flutter test --no-pub`：**551 通过 / 1 跳过**；`flutter analyze --no-pub` No issues。
+
 **优化清单 P0-1：修 CI release 构建（AGP 9.3.2）**
 
 - `android/settings.gradle.kts` 的 AGP 从 9.3.1 升到 **9.3.2**。

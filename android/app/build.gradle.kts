@@ -69,8 +69,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             // 规则文件必须显式接上：以前只放了 proguard-rules.pro，
             // 但 gradle 里没有 proguardFiles，等于一张废纸。
             // 现在 minify 是关的，规则不生效；一旦开启，ONNX 的 JNI 绑定
