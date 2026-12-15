@@ -10,7 +10,7 @@
   `:camera_android_camerax:lintVitalAnalyzeRelease` 因此失败。9.3.2 的 release notes 明确修复该问题。
 - 本地验证（JDK 21）：`flutter build apk --release --no-pub` 成功，verbose 日志确认
   `:camera_android_camerax:lintVitalAnalyzeRelease` 实际执行并通过，产物 3.18.0+27 / 87.2MB。
-- 远端 CI（JDK 17）结果：见下方「验证记录」一节。
+- 远端 CI（JDK 17）：提交 `ce681f0` 的 run `49493323021` 两个 job 均 success，`build-release-apk` 通过（原先红在 `camera_android_camerax:lintVitalAnalyzeRelease`）。
 
 **优化清单 P0-3：版本号不再写死**
 
