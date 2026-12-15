@@ -73,7 +73,6 @@ void main() {
       var bestId = -1;
       for (var j = 0; j < n; j++) {
         var dot = 0.0;
-        final base = j * BgeEmbedder.dimension;
         for (var d = 0; d < BgeEmbedder.dimension; d++) {
           dot += vectors[j][d] * query[d];
         }
