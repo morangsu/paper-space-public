@@ -17,7 +17,29 @@ import 'fsrs.dart';
 import 'review_chips.dart';
 import 'review_controls.dart';
 import 'review_repository.dart';
+import 'card_snapshot.dart';
 import 'review_stage.dart';
+
+/// 一次可撤销评分的完整记录（v3.18，混合页）。
+///
+/// 与单科复习页的 _UndoRecord 同构：卡片快照、评分时间、兄弟卡 id、
+/// 以及退回时需要的队列下标。混合页也走 `submitReview`（内部执行 FSRS），
+/// 所以同样需要撤销。
+class _MixUndoRecord {
+  const _MixUndoRecord({
+    required this.cardId,
+    required this.index,
+    required this.reviewedAt,
+    required this.snapshot,
+    required this.siblingIds,
+  });
+
+  final int cardId;
+  final int index;
+  final DateTime reviewedAt;
+  final CardSnapshot snapshot;
+  final List<int> siblingIds;
+}
 
 /// /review/mix —— 多学科混合复习（v3.0.1 契约 §2.5 / §2.7）。
 ///
@@ -59,6 +81,14 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
   int _resumedDone = 0;
   int _resumedTotal = 0;
 
+  /// 撤销所需的上一次评分快照（v3.18）。
+  ///
+  /// 混合页同样走 submitReview，内部会执行 FSRS 计算并改写卡片状态；
+  /// 点错档位和单科页一样代价大，所以加入撤销。只保留最后一次。
+  _MixUndoRecord? _undo;
+  Timer? _undoTimer;
+  static const _undoWindow = Duration(seconds: 10);
+
 
 
   List<CardItem> get _queue => _typeFilter == null
@@ -77,6 +107,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
   @override
   void dispose() {
     _leaseTimer?.cancel();
+    _undoTimer?.cancel();
     // v3.16：**离开页面不结束会话**，故意留着供下次恢复。
     //
     // 第一版这里写成了 dispose 里调 finishSession 归还预留，那是错的：
@@ -99,9 +130,11 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
       });
       return;
     }
+    _undoTimer?.cancel();
     setState(() {
       _loading = true;
       _error = null;
+      _undo = null;
     });
     try {
       final now = DateTime.now().toUtc();
@@ -216,6 +249,11 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
     final card = queue[_index];
     final at = DateTime.now().toUtc();
     final elapsedMs = at.difference(_shownAt).inMilliseconds;
+    // v3.18：混合页也走 submitReview，里面执行的是真正的 FSRS
+    // （engine.review 会改写 state/stability/difficulty/due），
+    // 所以和单科页一样，评分前抓快照，供「刚点错立刻撤」。
+    final snapshot = await _captureSnapshot(card.id);
+    final siblings = _siblingIdsOf(card);
     try {
       await ref
           .read(reviewRepositoryProvider)
@@ -227,6 +265,17 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
             elapsedMs: elapsedMs,
           );
       if (!mounted) return;
+      if (snapshot != null) {
+        _armUndo(
+          _MixUndoRecord(
+            cardId: card.id,
+            index: _index,
+            reviewedAt: at,
+            snapshot: snapshot,
+            siblingIds: siblings,
+          ),
+        );
+      }
       setState(() {
         _index += 1;
         _showAnswer = false;
@@ -251,6 +300,74 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     }
+  }
+
+  /// 读一张卡的当前快照，供撤销用。读不到就返回 null（撤销按钮不显示）。
+  Future<CardSnapshot?> _captureSnapshot(int cardId) async {
+    try {
+      return await ref.read(reviewRepositoryProvider).snapshotOf(cardId);
+    } on Object {
+      return null;
+    }
+  }
+
+  /// 同一笔记下的其它卡（评分时会被自动埋藏，撤销要一并恢复）。
+  List<int> _siblingIdsOf(CardItem card) => [
+    for (final c in _cards)
+      if (c.noteId == card.noteId && c.id != card.id) c.id,
+  ];
+
+  /// 显示撤销按钮并启动倒计时。
+  void _armUndo(_MixUndoRecord record) {
+    _undoTimer?.cancel();
+    setState(() => _undo = record);
+    _undoTimer = Timer(_undoWindow, () {
+      if (mounted) setState(() => _undo = null);
+    });
+  }
+
+  /// 撤销上一次评分：数据回滚 + UI 退回那一张卡。
+  Future<void> _undoLast() async {
+    final undo = _undo;
+    final session = _session;
+    if (undo == null || session == null) return;
+    _undoTimer?.cancel();
+    setState(() => _undo = null);
+    try {
+      await ref
+          .read(reviewRepositoryProvider)
+          .undoLastReview(
+            sessionId: session.sessionId,
+            cardId: undo.cardId,
+            reviewedAt: undo.reviewedAt,
+            snapshot: undo.snapshot,
+            siblingCardIds: undo.siblingIds,
+          );
+      ref.read(dataRevisionProvider.notifier).bump();
+      if (!mounted) return;
+      setState(() {
+        // 退回被撤销的那一张：_index 指向它，并重置答题态。
+        _index = undo.index;
+        _showAnswer = false;
+        _selectedOption = null;
+        _shownAt = DateTime.now().toUtc();
+        _recomputeFinishedDecks();
+      });
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('已撤销，这张卡回到待复习')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('撤销失败：$e')));
+    }
+  }
+
+  /// 撤销后重新计算「哪些科目已完成」：刚评完的科目可能因为退回而不再完成。
+  void _recomputeFinishedDecks() {
+    _finishedDecks.clear();
+    _markFinishedDecks();
   }
 
   /// 记录「某个科目在本次会话里的卡都评完了」。
@@ -293,6 +410,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
     );
     if (confirmed != true) return;
     _leaseTimer?.cancel();
+    _undoTimer?.cancel();
     if (session != null) {
       await ref
           .read(reviewRepositoryProvider)
@@ -615,6 +733,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
     reduceMotion: reduceMotion,
     onGrade: _grade,
     onShowAnswer: () => setState(() => _showAnswer = true),
+    onUndo: _undo == null ? null : _undoLast,
     keyPrefix: 'mix-',
   );
 }

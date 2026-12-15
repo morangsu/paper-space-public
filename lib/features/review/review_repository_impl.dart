@@ -1074,8 +1074,19 @@ class DriftReviewRepository implements ReviewRepository {
         if (cardRows.isNotEmpty) {
           final deckId = cardRows.first.deckId;
           final wasNew = log.stateBefore == CardState.newCard.value;
+          // 与 submitReview 的 alwaysReserved 完全镜像：
+          // 混合会话的模式 B 只记账本、没写 daily_counters，撤销时不能去加
+          // reserved_review（否则预留凭空 +1，额度被吃掉）。
+          //
+          // 旧写法用 `card.deckId != null || reservedByDeck.contains('"id"')`：
+          // 模式 B 的账本里同样有该科 key（只是 _counters=0），会被误判成
+          // 「有预留」→ reserved_review 被多加 1，真机验证能复现。
+          final reservedForCard =
+              _reservedByDeckOf(session.reservedByDeck)[deckId];
           final alwaysReserved = session.deckId != null ||
-              (session.reservedByDeck ?? '').contains('"\$deckId"');
+              (_countersReservedOf(session.reservedByDeck) &&
+                  reservedForCard != null &&
+                  reservedForCard.review > 0);
           final decrement = alwaysReserved ? 1 : 0;
 
           await _db.customStatement(
