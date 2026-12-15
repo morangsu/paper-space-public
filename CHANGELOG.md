@@ -2,6 +2,20 @@
 
 ## 未发布（pending，2026-12-15）
 
+**优化清单 P2-1：开启 R8 压缩（82.0MB）+ 补插件注册类 keep 规则**
+
+- `android/app/build.gradle.kts` release 构建 `isMinifyEnabled = true` / `isShrinkResources = true`；
+  APK 91.4MB → **82.0MB**（实测 arm64-v8a 单包）。
+- `android/app/proguard-rules.pro` 增加 `-keep class io.flutter.plugins.GeneratedPluginRegistrant { *; }`：
+  Flutter 引擎通过反射加载它，R8 开启后会因无静态引用被裁掉，启动即 `ClassNotFoundException`。
+- 真机实测（vivo V2148A / Android 13，整机测试机，按用户授权卸载重装）：R8 release 包可启动、
+  能过引导进入总览、AI 页本地检索显示「已就绪 · 语义向量（bge-small-zh int8）」，无崩溃。
+- 注意（本地构建坑）：Flutter 3.50.3 的 `flutter build --no-pub` 不会重新生成
+  `GeneratedPluginRegistrant.java`（`regeneratePlatformSpecificToolingIfApplicable` 仅在 `shouldRunPub` 时执行）。
+  之前为绕开集成测试注册残留而删掉该文件后，`--no-pub` 构建出的 release APK 会缺插件注册类；
+  需先跑一次 `flutter pub get --offline`（重新生成，含 dev 插件 integration_test），
+  再手动去掉 release 注册里的 integration_test 项后 `--no-pub` 构建。CI 的 `flutter pub get` 正常不受影响。
+
 **优化清单 P1-4：WebDAV 密码移入安全存储 + 明文备份提示 + 关闭系统自动备份**
 
 - 新增 `lib/features/sync/sync_secret_store.dart`：`SyncSecretStore` 抽象 + `SecureSyncSecretStore`
