@@ -82,14 +82,26 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
     }
 
-    // 撤销条必须出现，而且**可点**（不是被盖住）。
+    // v3.17：撤销是「显示答案」右上角的一行小字，不是占位胶囊条。
     final undo = find.text('撤销');
     // ignore: avoid_print
     print('DIAG 撤销条数量=${undo.evaluate().length} '
         '显示答案=${find.text('显示答案').evaluate().length}');
-    expect(undo, findsWidgets, reason: '评分后应出现撤销条');
+    expect(undo, findsWidgets, reason: '评分后应出现撤销按钮');
     final rect = tester.getRect(undo.first);
     expect(rect.width, greaterThan(0));
+    // 小、不起眼：比整宽的「显示答案」小得多。
+    final showAnswerBtn = tester.getRect(find.byType(FilledButton).first);
+    expect(rect.height, lessThanOrEqualTo(32),
+        reason: '撤销是小字按钮，不该是 44dp 高的胶囊条');
+    expect(rect.width, lessThanOrEqualTo(90));
+    expect(rect.width, lessThan(showAnswerBtn.width / 3),
+        reason: '要比占满整宽的显示答案按钮小得多');
+    // 位置在「显示答案」上方、右对齐。
+    expect(rect.bottom, lessThanOrEqualTo(showAnswerBtn.top + 1),
+        reason: '撤销应在显示答案按钮上方');
+    expect((rect.right - showAnswerBtn.right).abs(), lessThanOrEqualTo(40),
+        reason: '撤销应靠右，在显示答案右上角');
 
     await tester.tap(undo.first, warnIfMissed: false);
     for (var i = 0; i < 8; i++) {

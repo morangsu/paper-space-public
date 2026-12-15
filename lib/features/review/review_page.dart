@@ -628,25 +628,9 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // v3.14 撤销条放在**卡片外面**。
-              //
-              // 第一版浮在卡片里（Stack + Positioned top:6），真机上点了没反应：
-              // 卡片内部的滚动区盖住了它，并且压着「学习中」徽标。
-              // 挪到卡外既不挡内容，也不参与卡片的手势竞争。
-              //
-              // 高度固定为 0 或 34：有没有撤销可用不该让卡片跳一下，
-              // 所以用 AnimatedSize 而不是条件插入/移除。
-              AnimatedSize(
-                duration: reduceMotion
-                    ? Duration.zero
-                    : const Duration(milliseconds: 150),
-                child: _undo == null
-                    ? const SizedBox(height: 0, width: double.infinity)
-                    : Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Center(child: _undoBar(t)),
-                      ),
-              ),
+              // v3.17：撤销不再是卡片上方的胶囊条（那会顶动卡片 44dp + 150ms 动画，
+              // 对快速刷题的人是干扰）。改成「显示答案」按钮右上角的一行小字，
+              // 由共享的 ReviewControls 画（见 review_controls.dart）。
               Expanded(
                 child: ReviewStage(
                   ribbon: BookmarkRibbon(
@@ -658,40 +642,6 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                   content: _cardContent(card, t),
                   controls: _buildControls(card, reduceMotion),
                   footerHint: _showAnswer ? AppStrings.gradeHint : null,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// 撤销条（v3.14）。
-  ///
-  /// 为什么不放在底部：底部已经被「显示答案 / 四档评分」占满，
-  /// 再塞一条会把刚记住位置的按钮又挤走（这正是 v3.8 修过的问题）。
-  /// 放顶部不遮正文——正文从卡片上部开始，且它会自己消失。
-  Widget _undoBar(PaperTheme t) {
-    return Material(
-      color: t.colors.accent,
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: _undoLast,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.undo, size: 15, color: t.colors.onAccent),
-              const SizedBox(width: 6),
-              Text(
-                '撤销',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: t.colors.onAccent,
                 ),
               ),
             ],
@@ -891,6 +841,8 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     reduceMotion: reduceMotion,
     onGrade: _grade,
     onShowAnswer: () => setState(() => _showAnswer = true),
+    // 有可撤销的评分时才给：空着 = 不画那个小按钮。
+    onUndo: _undo == null ? null : _undoLast,
   );
 
   Future<void> _switchSubject(Deck? current) async {

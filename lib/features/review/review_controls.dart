@@ -23,6 +23,7 @@ class ReviewControls extends StatelessWidget {
     required this.reduceMotion,
     required this.onGrade,
     required this.onShowAnswer,
+    this.onUndo,
     this.keyPrefix = '',
   });
 
@@ -44,6 +45,13 @@ class ReviewControls extends StatelessWidget {
   /// 点了「显示答案」。
   final VoidCallback onShowAnswer;
 
+  /// 点了右上角的「撤销」（v3.17）。
+  ///
+  /// 为空则不画。做成「显示答案按钮右上角的一小行字」，而不是原来的
+  /// 卡片上方胶囊条：胶囊条会把卡片整体顶下去 44dp，对快速刷题的人是干扰。
+  /// 这里固定在按钮上方右侧，卡片位置不动。
+  final VoidCallback? onUndo;
+
   /// Key 前缀，用来区分两个页面的同名元素（测试按它找）。
   /// 单科空串 → `show-answer`；混合传 `mix-` → `mix-show-answer`。
   final String keyPrefix;
@@ -53,28 +61,73 @@ class ReviewControls extends StatelessWidget {
     final t = PaperTheme.of(context);
 
     // 选择题还没选时不给评分：先让用户选。
-    if (card.modelType == NoteModelType.choice && selectedOption == null) {
-      return Center(
-        child: Text(
-          '选一个选项后评分',
-          style: TextStyle(fontSize: 12, color: t.colors.hint),
-        ),
-      );
-    }
+    // v3.17：这一支也要带上撤销按钮——上一张刚评完、下一张恰好是选择题时，
+    // 提前 return 会让撤销凭空消失（用户还没来得及撤）。
+    final Widget? noSelectionHint =
+        card.modelType == NoteModelType.choice && selectedOption == null
+        ? Center(
+            child: Text(
+              '选一个选项后评分',
+              style: TextStyle(fontSize: 12, color: t.colors.hint),
+            ),
+          )
+        : null;
 
     final suggested = card.modelType == NoteModelType.choice &&
             selectedOption != null
         ? (selectedOption == card.choiceAnswer ? Grade.good : Grade.again)
         : null;
 
-    final panel = showAnswer
-        ? _ratingBar(context, t, suggested)
-        : _showAnswerButton();
+    final panel =
+        noSelectionHint ??
+        (showAnswer ? _ratingBar(context, t, suggested) : _showAnswerButton());
 
-    if (reduceMotion) return panel;
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 180),
-      child: panel,
+    // v3.17：撤销按钮挂在**显示答案按钮的右上角**，只是一个小字按钮：
+    // 没有底色、没有图标、12 号灰字，比占满整宽的显示答案按钮小得多。
+    // 放在 Column 里按钮位置不动（按钮在 card 底部，上方只是内容区让出一点），
+    // 去掉原来「胶囊条 + AnimatedSize」的 44dp 位移与 150ms 动画。
+    final body = reduceMotion
+        ? panel
+        : AnimatedSwitcher(
+            duration: const Duration(milliseconds: 180),
+            child: panel,
+          );
+
+    // 这一行**永远占位**（28dp）：撤销随评分出现、10 秒后消失，
+    // 如果这一行按需显隐，下面的「显示答案 / 四档评分」就会上下跳 28dp——
+    // v3.8 立下的规矩是按钮位置不动（手指记不住会点错档位）。
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 28,
+          child: onUndo == null
+              ? null
+              : Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    key: ValueKey('${keyPrefix}undo'),
+                    onPressed: onUndo,
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 28),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      foregroundColor: t.colors.text3,
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    child: const Text('撤销'),
+                  ),
+                ),
+        ),
+        body,
+      ],
     );
   }
 
