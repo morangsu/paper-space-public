@@ -166,12 +166,15 @@ String cardTextForEmbedding({
         front = (f['front'] as String?) ?? '';
     }
   } catch (_) {
+    // 有意降级：卡片字段 JSON 损坏时该卡不参与向量化（与其他坏字段一致）。
     return '';
   }
   final tags = <String>[];
   try {
     tags.addAll((jsonDecode(tagsJson) as List).cast<String>());
-  } catch (_) {}
+  } catch (_) {
+    // 有意降级：标签 JSON 损坏时按无标签处理。
+  }
   final parts = [
     front,
     back,

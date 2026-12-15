@@ -91,7 +91,7 @@ class SyncSettingsRepository {
           AppSettingsCompanion.insert(key: _webdavPasswordKey, value: ''),
         );
       } catch (_) {
-        // 迁移失败不阻断读取；下次再试。
+        // 有意降级：安全存储不可用时密码暂留旧列，不阻断读取；下次再试。
       }
     }
     return SyncSettings(
@@ -148,6 +148,7 @@ class SyncSettingsRepository {
     try {
       return await _secrets.readWebDavPassword();
     } catch (_) {
+      // 有意降级：安全存储读取失败按「没有已存密码」处理，用户可重填。
       return null;
     }
   }

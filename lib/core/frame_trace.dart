@@ -52,7 +52,7 @@ Future<void> installFrameTrace() async {
     try {
       await _out!.writeAsString('$chunk\n', mode: FileMode.append, flush: true);
     } catch (_) {
-      // 写失败就算了：这是测量工具，不能反过来影响被测对象。
+      // 有意降级：写失败就算了——这是测量工具，不能反过来影响被测对象。
     } finally {
       flushing = false;
     }
