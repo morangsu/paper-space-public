@@ -88,20 +88,21 @@ final appRouter = GoRouter(
             GoRoute(
               path: '/review',
               builder: (context, state) => const ReviewPage(),
+            ),
+            // v3.0.1：多学科混合复习。**与 /review 并列为本分支的根路由**，
+            // 不能写成 /review 的子路由：go_router 会把父页一起建出来，
+            // ReviewPage 的 _autoKick 会在后台开一个单科会话并占掉该科
+            // 当天的额度（2026-12-15 真机：进混合复习时 V35test 被预留
+            // 20 复习 + 19 新卡）。并列根路由时底部导航仍停在「复习」。
+            GoRoute(
+              path: '/review/mix',
+              builder: (context, state) => const MixReviewPage(),
               routes: [
-                // v3.0.1：多学科混合复习。子路由挂在 /review 下，
-                // 这样底部导航仍停在「复习」这一 tab（契约 §2.2 入口在复习页）。
                 GoRoute(
-                  path: 'mix',
-                  builder: (context, state) => const MixReviewPage(),
-                  routes: [
-                    GoRoute(
-                      path: 'result',
-                      builder: (context, state) => MixResultPage(
-                        sessionId: state.uri.queryParameters['s'],
-                      ),
-                    ),
-                  ],
+                  path: 'result',
+                  builder: (context, state) => MixResultPage(
+                    sessionId: state.uri.queryParameters['s'],
+                  ),
                 ),
               ],
             ),
