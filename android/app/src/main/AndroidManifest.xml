@@ -73,6 +73,19 @@
                 <action android:name="io.github.morangsu.paperspace.REVIEW_REMINDER" />
             </intent-filter>
         </receiver>
+        <!-- v3.19（P1-2）：setAlarmClock 的闹钟在系统重启后会丢；本 receiver
+             在 BOOT_COMPLETED / MY_PACKAGE_REPLACED 时按持久化的时刻重排。
+             没有它，重启后要等用户手动打开 App 才会重新排上提醒。 -->
+        <receiver
+            android:name=".AlarmClockBootReceiver"
+            android:exported="true"
+            android:permission="android.permission.RECEIVE_BOOT_COMPLETED">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
 
         <!-- v3.12：系统重启后让插件把已排的闹钟重新挂上。
              缺了这段，用户重启手机后提醒会静默消失。 -->

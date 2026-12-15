@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import java.util.Calendar
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
@@ -47,6 +48,51 @@ class AlarmClockPlugin(private val context: Context) : MethodChannel.MethodCallH
 
         private const val REQUEST_CODE = 1001
         private const val NOTIFICATION_ID = 1001
+
+        // v3.19（P1-2）：重启后系统会清空所有闹钟。setAlarmClock 走的是本插件，
+        // 没有注册给 flutter_local_notifications 的那个 boot receiver，
+        // 所以把「下一次闹钟」的排程信息持久化，由 AlarmClockBootReceiver 重排。
+        private const val PREFS = "alarm_clock"
+        private const val KEY_AT = "atMillis"
+        private const val KEY_HOUR = "hour"
+        private const val KEY_MINUTE = "minute"
+        private const val KEY_TITLE = "title"
+        private const val KEY_BODY = "body"
+
+        internal fun savePending(context: Context, atMillis: Long, title: String, body: String) {
+            val cal = Calendar.getInstance().apply { timeInMillis = atMillis }
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putLong(KEY_AT, atMillis)
+                .putInt(KEY_HOUR, cal.get(Calendar.HOUR_OF_DAY))
+                .putInt(KEY_MINUTE, cal.get(Calendar.MINUTE))
+                .putString(KEY_TITLE, title)
+                .putString(KEY_BODY, body)
+                .apply()
+        }
+
+        internal fun clearPending(context: Context) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        }
+
+        /** 已保存的每日提醒时刻（本地时区的 hour/minute）与文案。 */
+        internal data class PendingAlarm(
+            val hour: Int,
+            val minute: Int,
+            val title: String,
+            val body: String,
+        )
+
+        internal fun readPending(context: Context): PendingAlarm? {
+            val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val at = p.getLong(KEY_AT, 0L)
+            if (at <= 0L) return null
+            return PendingAlarm(
+                hour = p.getInt(KEY_HOUR, -1),
+                minute = p.getInt(KEY_MINUTE, -1),
+                title = p.getString(KEY_TITLE, "") ?: "",
+                body = p.getString(KEY_BODY, "") ?: "",
+            ).takeIf { it.hour in 0..23 && it.minute in 0..59 }
+        }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -119,7 +165,7 @@ class AlarmClockPlugin(private val context: Context) : MethodChannel.MethodCallH
      * 而是由 App 每次启动 / 每次改设置时重排下一次——与 v3.12 的语义一致，
      * 也避免了「重复闹钟在跨天后文案变旧」的问题。
      */
-    private fun schedule(atMillis: Long, title: String, body: String) {
+    internal fun schedule(atMillis: Long, title: String, body: String) {
         cancel()
         val am = alarmManager() ?: throw IllegalStateException("AlarmManager 不可用")
 
@@ -136,6 +182,7 @@ class AlarmClockPlugin(private val context: Context) : MethodChannel.MethodCallH
         )
         val info = AlarmManager.AlarmClockInfo(atMillis, showIntent)
         am.setAlarmClock(info, pendingIntent(title, body))
+        savePending(context, atMillis, title, body)
     }
 
     private fun cancel() {
@@ -152,6 +199,7 @@ class AlarmClockPlugin(private val context: Context) : MethodChannel.MethodCallH
             am.cancel(it)
             it.cancel()
         }
+        clearPending(context)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         nm?.cancel(NOTIFICATION_ID)
     }

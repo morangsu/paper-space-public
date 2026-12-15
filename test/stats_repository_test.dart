@@ -157,6 +157,26 @@ void main() {
     }
   });
 
+  test('逾期的卡计入今天到期（dueNext7[0]），未来天数不受影响', () async {
+    final overdue = await cards.createBasicCard(deckId: deckId, front: '逾期', back: 'a');
+    final todayDue = await cards.createBasicCard(deckId: deckId, front: '今天', back: 'b');
+    final future = await cards.createBasicCard(deckId: deckId, front: '明天', back: 'c');
+    await (db.update(db.cards)..where((t) => t.id.equals(overdue))).write(
+      CardsCompanion(due: Value(todayDate.subtract(const Duration(days: 1)).toUtc().millisecondsSinceEpoch)),
+    );
+    await (db.update(db.cards)..where((t) => t.id.equals(todayDue))).write(
+      CardsCompanion(due: Value(todayDate.toUtc().millisecondsSinceEpoch)),
+    );
+    await (db.update(db.cards)..where((t) => t.id.equals(future))).write(
+      CardsCompanion(due: Value(todayDate.add(const Duration(days: 1)).toUtc().millisecondsSinceEpoch)),
+    );
+
+    final snapshot = await stats.load(deckId: deckId, now: todayDate.add(const Duration(hours: 9)));
+    expect(snapshot.dueNext7[0].count, 2, reason: '逾期 1 张 + 今天 1 张都要算今天到期');
+    expect(snapshot.dueNext7[1].count, 1);
+    expect(snapshot.dueNext7.length, 7);
+  });
+
   test('各科待复习：按今天到期数排序，软删科目不计', () async {
     final deck2 = (await decks.createDeck('第二个科目')).id;
     final c1 = await cards.createBasicCard(deckId: deckId, front: 'a', back: 'b');
