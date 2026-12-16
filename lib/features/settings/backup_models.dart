@@ -50,6 +50,10 @@ const Set<String> backupExcludedSettingKeys = {
   'sync_last_peer',
   // 同步范围（完整 / 仅进度）是这台设备自己的同步策略，不随备份带走。
   'sync_scope',
+  // 启动自动同步开关、增量开关与增量基线都是本机同步状态。
+  'sync_auto_sync',
+  'sync_incremental',
+  'sync_push_state_v1',
 };
 
 class BackupManifest {

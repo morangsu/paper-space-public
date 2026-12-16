@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:uuid/uuid.dart';
 
 import '../../core/db/database.dart';
+import 'sync_incremental.dart';
 import 'sync_secret_store.dart';
 import 'sync_models.dart';
 
@@ -23,6 +24,9 @@ class SyncSettings {
     this.giteeDirectory = '',
     this.giteeToken = '',
     this.scope = syncScopeFull,
+    this.autoSync = false,
+    this.incremental = false,
+    this.hasStoredPassphrase = false,
     this.lastSyncAt,
     this.lastPeerName,
   });
@@ -45,6 +49,12 @@ class SyncSettings {
   final String giteeToken;
   /// full（完整备份）/ progress（仅复习进度）。
   final String scope;
+  /// 启动后自动合并对端并保存本机一次（仅对不需要手选文件的介质有效）。
+  final bool autoSync;
+  /// 仅进度包按「自上次推送以来的变化」打包（没有基线时退回全量）。
+  final bool incremental;
+  /// 口令是否已存进系统安全存储（只有用户主动开启自动同步才会存）。
+  final bool hasStoredPassphrase;
   final DateTime? lastSyncAt;
   final String? lastPeerName;
 
@@ -74,6 +84,9 @@ class SyncSettings {
     String? giteeDirectory,
     String? giteeToken,
     String? scope,
+    bool? autoSync,
+    bool? incremental,
+    bool? hasStoredPassphrase,
     DateTime? lastSyncAt,
     String? lastPeerName,
   }) =>
@@ -93,6 +106,9 @@ class SyncSettings {
         giteeDirectory: giteeDirectory ?? this.giteeDirectory,
         giteeToken: giteeToken ?? this.giteeToken,
         scope: scope ?? this.scope,
+        autoSync: autoSync ?? this.autoSync,
+        incremental: incremental ?? this.incremental,
+        hasStoredPassphrase: hasStoredPassphrase ?? this.hasStoredPassphrase,
         lastSyncAt: lastSyncAt ?? this.lastSyncAt,
         lastPeerName: lastPeerName ?? this.lastPeerName,
       );
@@ -118,6 +134,9 @@ class SyncSettingsRepository {
   static const _giteeBranchKey = 'sync_gitee_branch';
   static const _giteeDirectoryKey = 'sync_gitee_directory';
   static const _scopeKey = 'sync_scope';
+  static const _autoSyncKey = 'sync_auto_sync';
+  static const _incrementalKey = 'sync_incremental';
+  static const _pushStateKey = syncPushStateKey;
   static const _lastSyncKey = 'sync_last_at';
   static const _lastPeerKey = 'sync_last_peer';
 
@@ -132,6 +151,7 @@ class SyncSettingsRepository {
     var password = await _readPasswordSafe();
     final githubToken = await _readHostTokenSafe('github');
     final giteeToken = await _readHostTokenSafe('gitee');
+    final storedPassphrase = await _readPassphraseSafe();
     final legacy = values[_webdavPasswordKey];
     if (password == null && legacy != null && legacy.isNotEmpty) {
       password = legacy;
@@ -162,6 +182,10 @@ class SyncSettingsRepository {
       scope: values[_scopeKey] == syncScopeProgress
           ? syncScopeProgress
           : syncScopeFull,
+      autoSync: values[_autoSyncKey] == 'true',
+      incremental: values[_incrementalKey] == 'true',
+      hasStoredPassphrase:
+          storedPassphrase != null && storedPassphrase.trim().length >= 6,
       lastSyncAt: lastRaw == null ? null : DateTime.tryParse(lastRaw)?.toLocal(),
       lastPeerName: values[_lastPeerKey],
     );
@@ -209,6 +233,50 @@ class SyncSettingsRepository {
     _scopeKey,
     scope == syncScopeProgress ? syncScopeProgress : syncScopeFull,
   );
+
+  Future<void> saveIncremental(bool enabled) =>
+      _put(_incrementalKey, enabled ? 'true' : 'false');
+
+  /// 打开自动同步时必须把口令存进安全存储；关闭自动同步时一并清掉口令。
+  Future<void> saveAutoSync(bool enabled, {String? passphrase}) async {
+    if (!enabled) {
+      await _put(_autoSyncKey, 'false');
+      // 关闭自动同步后口令不再留在安全存储里，避免「关了还在」的误解。
+      await _clearPassphraseSafe();
+      return;
+    }
+    final trimmed = passphrase?.trim() ?? '';
+    if (trimmed.length < 6) {
+      throw ArgumentError('开启自动同步需要至少 6 位的同步口令');
+    }
+    await _secrets.savePassphrase(trimmed);
+    await _put(_autoSyncKey, 'true');
+  }
+
+  Future<String?> readStoredPassphrase() => _readPassphraseSafe();
+
+  /// 增量同步的推送状态（基线 / 待确认 / 对端确认）。读失败按空状态处理。
+  Future<SyncPushState> readPushState() async {
+    final rows = await _db.customSelect(
+      'SELECT value FROM app_settings WHERE key = ?',
+      variables: [Variable.withString(_pushStateKey)],
+    ).get();
+    if (rows.isEmpty) return SyncPushState.empty;
+    return SyncPushState.tryDecode(rows.single.read<String>('value'));
+  }
+
+  Future<void> savePushState(SyncPushState state) =>
+      _put(_pushStateKey, state.encode());
+
+  Future<void> saveStoredPassphrase(String passphrase) async {
+    final trimmed = passphrase.trim();
+    if (trimmed.length < 6) {
+      throw ArgumentError('同步口令至少 6 位');
+    }
+    await _secrets.savePassphrase(trimmed);
+  }
+
+  Future<void> clearStoredPassphrase() => _clearPassphraseSafe();
 
   Future<void> saveWebDav({required String url, required String user, required String password}) async {
     await _put(_webdavUrlKey, url.trim());
@@ -298,6 +366,23 @@ class SyncSettingsRepository {
     } catch (_) {
       // 有意降级：安全存储读取失败按「没有已存 Token」处理，用户可重填。
       return null;
+    }
+  }
+
+  Future<String?> _readPassphraseSafe() async {
+    try {
+      return await _secrets.readPassphrase();
+    } catch (_) {
+      // 有意降级：安全存储不可用时按「没有存过口令」处理，自动同步不执行。
+      return null;
+    }
+  }
+
+  Future<void> _clearPassphraseSafe() async {
+    try {
+      await _secrets.clearPassphrase();
+    } catch (_) {
+      // 清不掉也不阻断关闭开关；下次打开仍以开关为准。
     }
   }
 }

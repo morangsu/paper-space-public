@@ -33,6 +33,7 @@ class SyncEnvelope {
     required this.payload,
     this.version = syncFormatVersion,
     this.scope = syncScopeFull,
+    this.seen = const <String, int>{},
   });
 
   final int version;
@@ -51,6 +52,10 @@ class SyncEnvelope {
   final String nonce;
   final String mac;
   final String payload;
+
+  /// 本包作者已经合并过的对端包时间：对端设备 ID → 已合并的 exportedAt（毫秒）。
+  /// 只用来推进增量同步的基线（对端确认收到我上一次推送）；旧包没有这个字段。
+  final Map<String, int> seen;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'format': syncFormat,
@@ -72,6 +77,7 @@ class SyncEnvelope {
           'mac': mac,
         },
         'payload': payload,
+        if (seen.isNotEmpty) 'seen': seen,
       };
 
   /// 解析信封；格式不符 / 版本过新 / 字段缺失都抛 [SyncFormatException]。
@@ -103,6 +109,14 @@ class SyncEnvelope {
         if (entry.value is int) rows['${entry.key}'] = entry.value as int;
       }
     }
+    final rawSeen = json['seen'];
+    final seen = <String, int>{};
+    if (rawSeen is Map) {
+      for (final entry in rawSeen.entries) {
+        final value = entry.value;
+        if (value is num) seen['${entry.key}'] = value.toInt();
+      }
+    }
     return SyncEnvelope(
       version: version,
       scope: scope as String,
@@ -119,6 +133,7 @@ class SyncEnvelope {
       nonce: _string(cipher['nonce'], 'nonce'),
       mac: _string(cipher['mac'], 'mac'),
       payload: _string(json['payload'], 'payload'),
+      seen: seen,
     );
   }
 

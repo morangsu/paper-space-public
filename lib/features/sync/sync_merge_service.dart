@@ -47,6 +47,46 @@ class SyncMergeReport {
   bool get changedAnything =>
       decksAdded + notesAdded + notesUpdated + notesRemoved + cardsAdded + cardsUpdated + cardsRemoved + logsAdded > 0;
 
+  /// 多对端逐份合并后汇总：计数相加，警告按「设备名」并入调用方。
+  static SyncMergeReport combine(Iterable<SyncMergeReport> reports) {
+    var decksAdded = 0, notesAdded = 0, notesUpdated = 0, notesRemoved = 0;
+    var notesKept = 0, cardsAdded = 0, cardsUpdated = 0, cardsRemoved = 0;
+    var logsAdded = 0, countersMerged = 0, cardsMissing = 0, logsSkipped = 0;
+    final warnings = <String>[];
+    for (final r in reports) {
+      decksAdded += r.decksAdded;
+      notesAdded += r.notesAdded;
+      notesUpdated += r.notesUpdated;
+      notesRemoved += r.notesRemoved;
+      notesKept += r.notesKept;
+      cardsAdded += r.cardsAdded;
+      cardsUpdated += r.cardsUpdated;
+      cardsRemoved += r.cardsRemoved;
+      logsAdded += r.logsAdded;
+      countersMerged += r.countersMerged;
+      cardsMissing += r.cardsMissing;
+      logsSkipped += r.logsSkipped;
+      for (final warning in r.warnings) {
+        if (!warnings.contains(warning)) warnings.add(warning);
+      }
+    }
+    return SyncMergeReport(
+      decksAdded: decksAdded,
+      notesAdded: notesAdded,
+      notesUpdated: notesUpdated,
+      notesRemoved: notesRemoved,
+      notesKept: notesKept,
+      cardsAdded: cardsAdded,
+      cardsUpdated: cardsUpdated,
+      cardsRemoved: cardsRemoved,
+      logsAdded: logsAdded,
+      countersMerged: countersMerged,
+      cardsMissing: cardsMissing,
+      logsSkipped: logsSkipped,
+      warnings: warnings,
+    );
+  }
+
   String get summary {
     final parts = <String>[
       if (notesAdded > 0) '新增 $notesAdded 篇',

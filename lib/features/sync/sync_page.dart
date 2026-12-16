@@ -133,6 +133,72 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     });
   }
 
+  Future<void> _setIncremental(bool enabled) async {
+    await ref.read(syncSettingsRepositoryProvider).saveIncremental(enabled);
+    await _load();
+  }
+
+  Future<void> _setAutoSync(bool enabled) async {
+    final repo = ref.read(syncSettingsRepositoryProvider);
+    if (!enabled) {
+      await repo.saveAutoSync(false);
+      // 关闭自动同步后口令也不再留在安全存储里。
+      await repo.clearStoredPassphrase();
+      await _load();
+      if (!mounted) return;
+      _toast('已关闭启动自动同步，已存的口令也已清除');
+      return;
+    }
+    if ((_settings?.medium ?? mediumSaf) == mediumSaf) {
+      _toast('「同步文件」每次都要手选文件，不能自动同步；请先换介质');
+      return;
+    }
+    if (!_passphraseOk) {
+      _toast('开启自动同步需要先在口令框填入至少 6 位口令（会存入系统安全存储）');
+      return;
+    }
+    await repo.saveAutoSync(true, passphrase: _passphrase.text);
+    await _load();
+    if (!mounted) return;
+    _toast('已开启：启动后会先合并对端，再保存本机一次');
+  }
+
+  Future<void> _rotatePassphrase() async {
+    final current = _passphrase.text.trim();
+    if (current.length < 6) {
+      _toast('请先在口令框填入当前口令（至少 6 位）');
+      return;
+    }
+    final next = await showDialog<String>(
+      context: context,
+      builder: (context) => _RotatePassphraseDialog(oldPassphrase: current),
+    );
+    if (next == null || !mounted) return;
+    final provider = _provider;
+    if (provider == null) return;
+    setState(() => _busy = true);
+    try {
+      final result = await ref.read(syncServiceProvider).rotatePassphrase(
+            oldPassphrase: current,
+            newPassphrase: next,
+            provider: provider,
+          );
+      _passphrase.text = next;
+      if (!mounted) return;
+      setState(() {
+        _pushResult = result;
+        _pullResult = null;
+      });
+      await _load();
+      _toast('口令已轮换并用新口令重写了本机包；其他设备需输入新口令后重新合并');
+    } catch (error) {
+      diagnostics.record(error, source: 'sync');
+      _toast(describeSyncError(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _saveWebDav() async {
     final url = _url.text.trim();
     if (!url.startsWith('http://') && !url.startsWith('https://')) {
@@ -319,6 +385,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                         _scopeCard(t, settings),
                         const SizedBox(height: 16),
                         _passphraseCard(t),
+                        const SizedBox(height: 16),
+                        _optionsCard(t, settings),
                         const SizedBox(height: 16),
                         _actionsCard(t),
                         if (_pullResult != null) ...[
@@ -667,7 +735,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            '两台设备用同一个口令。口令只在内存里，不保存、不上传、不写日志。',
+            '多台设备用同一个口令。默认只在内存里，不保存、不上传、不写日志；'
+            '只有打开「启动后自动同步」时才会把口令存进系统安全存储。',
             style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
           ),
           const SizedBox(height: 12),
@@ -738,6 +807,64 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     );
   }
 
+  Widget _optionsCard(PaperTheme t, SyncSettings? settings) {
+    final auto = settings?.autoSync ?? false;
+    final incremental = settings?.incremental ?? false;
+    final medium = settings?.medium ?? mediumSaf;
+    final stored = settings?.hasStoredPassphrase ?? false;
+    return PaperCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '同步选项',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('启动后自动同步一次', style: TextStyle(fontSize: 13)),
+            subtitle: Text(
+              auto
+                  ? '已开启。口令存系统安全存储；启动后先合并所有对端，再保存本机。'
+                  : (medium == mediumSaf
+                      ? '「同步文件」每次要手选文件，无法自动同步。'
+                      : '默认关闭。开启会把口令存入系统安全存储，供启动时使用。'),
+              style: TextStyle(fontSize: 11, height: 1.5, color: t.colors.hint),
+            ),
+            value: auto,
+            onChanged: _busy ? null : _setAutoSync,
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('增量同步（仅进度包）', style: TextStyle(fontSize: 13)),
+            subtitle: Text(
+              incremental
+                  ? '只发相对「所有对端都已确认的基线」的变化；对端未确认前自动回退全量。'
+                  : '默认关闭，每次发完整进度包。开启后只发变化，多端都确认后基线前移。',
+              style: TextStyle(fontSize: 11, height: 1.5, color: t.colors.hint),
+            ),
+            value: incremental,
+            onChanged: _busy ? null : _setIncremental,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            stored
+                ? '同步口令当前已存系统安全存储（仅开启自动同步时保存）。'
+                : '同步口令当前只在内存里，不保存、不上传、不写日志。',
+            style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _busy || !_passphraseOk ? null : _rotatePassphrase,
+            icon: const Icon(Icons.key_outlined, size: 18),
+            label: const Text('轮换口令'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _pullCard(PaperTheme t, SyncPullResult result) {
     final report = result.report;
     return PaperCard(
@@ -765,9 +892,11 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           ),
           const SizedBox(height: 10),
           _line(t, '对端', '${result.peer.deviceName}（${result.peer.summary}）'),
+          if (result.mergedPeers.length > 1)
+            _line(t, '已合并', '${result.mergedPeers.length} 份对端包'),
+          if (result.skippedPeers > 0)
+            _line(t, '已跳过', '${result.skippedPeers} 份（见下方提示）'),
           _line(t, '结果', report.summary),
-          if (result.otherPeers > 0)
-            _line(t, '其他对端', '还有 ${result.otherPeers} 份未合并'),
           for (final warning in result.warnings)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -810,7 +939,13 @@ class _SyncPageState extends ConsumerState<SyncPage> {
             ],
           ),
           const SizedBox(height: 10),
-          _line(t, '内容', '${result.totalRows} 行数据，已用口令加密'),
+          _line(
+            t,
+            '内容',
+            result.incremental
+                ? '增量 ${result.totalRows} 行数据（较全量少 ${result.omittedRows} 行），已用口令加密'
+                : '${result.totalRows} 行数据，已用口令加密',
+          ),
           _line(t, '时间', formatStamp(result.at.toLocal())),
         ],
       ),
@@ -957,6 +1092,94 @@ class _DeviceNameDialogState extends State<_DeviceNameDialog> {
         textInputAction: TextInputAction.done,
         onSubmitted: (_) => _submit(),
         decoration: const InputDecoration(hintText: '给这台设备起个名字（如：平板 / 手机）'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text(AppStrings.cancel),
+        ),
+        FilledButton(onPressed: _submit, child: const Text(AppStrings.confirm)),
+      ],
+    );
+  }
+}
+
+/// 口令轮换：输入当前口令确认后，再输两遍新口令。
+class _RotatePassphraseDialog extends StatefulWidget {
+  const _RotatePassphraseDialog({required this.oldPassphrase});
+
+  final String oldPassphrase;
+
+  @override
+  State<_RotatePassphraseDialog> createState() => _RotatePassphraseDialogState();
+}
+
+class _RotatePassphraseDialogState extends State<_RotatePassphraseDialog> {
+  final _next = TextEditingController();
+  final _confirm = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _next.dispose();
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final a = _next.text.trim();
+    final b = _confirm.text.trim();
+    if (a.length < 6) {
+      setState(() => _error = '新口令至少 6 位');
+      return;
+    }
+    if (a == widget.oldPassphrase.trim()) {
+      setState(() => _error = '新口令不能和当前口令一样');
+      return;
+    }
+    if (a != b) {
+      setState(() => _error = '两次输入的新口令不一致');
+      return;
+    }
+    Navigator.pop(context, a);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('轮换口令'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '会先用当前口令验证现有包，再用新口令重写本机包。其他设备需输入新口令才能解开；旧包在它们那里仍可用旧口令合并，本机会跳过解不开的包。',
+            style: TextStyle(fontSize: 12, height: 1.5),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _next,
+            obscureText: true,
+            autofocus: true,
+            decoration: const InputDecoration(hintText: '新口令（至少 6 位）'),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _confirm,
+            obscureText: true,
+            decoration: const InputDecoration(hintText: '再输一遍新口令'),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _error!,
+              style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(

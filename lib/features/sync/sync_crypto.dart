@@ -35,6 +35,7 @@ Future<SyncEnvelope> sealSyncPayload({
   required int schemaVersion,
   String scope = syncScopeFull,
   int iterations = syncKdfIterations,
+  Map<String, int> seen = const {},
 }) async {
   if (passphrase.isEmpty) {
     throw ArgumentError('passphrase must not be empty');
@@ -56,6 +57,7 @@ Future<SyncEnvelope> sealSyncPayload({
     nonce: base64Encode(nonce),
     mac: base64Encode(box.mac.bytes),
     payload: base64Encode(box.cipherText),
+    seen: seen,
   );
 }
 
