@@ -33,6 +33,7 @@ Future<SyncEnvelope> sealSyncPayload({
   required DateTime exportedAt,
   required Map<String, int> rowCounts,
   required int schemaVersion,
+  String scope = syncScopeFull,
   int iterations = syncKdfIterations,
 }) async {
   if (passphrase.isEmpty) {
@@ -48,6 +49,8 @@ Future<SyncEnvelope> sealSyncPayload({
     exportedAt: exportedAt.toUtc(),
     rowCounts: rowCounts,
     schemaVersion: schemaVersion,
+    version: scope == syncScopeProgress ? progressEnvelopeVersion : syncFormatVersion,
+    scope: scope,
     iterations: iterations,
     salt: base64Encode(salt),
     nonce: base64Encode(nonce),

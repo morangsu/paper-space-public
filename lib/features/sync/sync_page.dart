@@ -8,6 +8,7 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../error/diagnostics.dart';
 import 'sync_medium.dart';
+import 'sync_models.dart';
 import 'sync_provider.dart';
 import 'sync_service.dart';
 import 'sync_settings.dart';
@@ -76,6 +77,16 @@ class _SyncPageState extends ConsumerState<SyncPage> {
 
   Future<void> _setMedium(String medium) async {
     await ref.read(syncSettingsRepositoryProvider).saveMedium(medium);
+    await _load();
+    if (!mounted) return;
+    setState(() {
+      _pullResult = null;
+      _pushResult = null;
+    });
+  }
+
+  Future<void> _setScope(String scope) async {
+    await ref.read(syncSettingsRepositoryProvider).saveScope(scope);
     await _load();
     if (!mounted) return;
     setState(() {
@@ -217,6 +228,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                         _statusCard(t, settings),
                         const SizedBox(height: 16),
                         _mediumCard(t, settings),
+                        const SizedBox(height: 16),
+                        _scopeCard(t, settings),
                         const SizedBox(height: 16),
                         _passphraseCard(t),
                         const SizedBox(height: 16),
@@ -463,7 +476,9 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            '建议顺序：先合并对端，再保存本机——这样推出去的包里已经包含刚合并的内容。',
+            (_settings?.scope ?? syncScopeFull) == syncScopeProgress
+                ? '建议顺序：先合并对端，再保存本机。仅进度包不含笔记正文和向量，两台设备需要已有相同卡库；本机找不到的卡片会跳过。'
+                : '建议顺序：先合并对端，再保存本机——这样推出去的包里已经包含刚合并的内容。',
             style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
           ),
           const SizedBox(height: 14),
@@ -602,6 +617,45 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _scopeCard(PaperTheme t, SyncSettings? settings) {
+    final scope = settings?.scope ?? syncScopeFull;
+    return PaperCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '同步范围',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('完整备份'),
+                selected: scope == syncScopeFull,
+                onSelected: _busy ? null : (_) => _setScope(syncScopeFull),
+              ),
+              ChoiceChip(
+                label: const Text('仅复习进度'),
+                selected: scope == syncScopeProgress,
+                onSelected: _busy ? null : (_) => _setScope(syncScopeProgress),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            scope == syncScopeProgress
+                ? '只传卡片 FSRS 进度、复习日志和每日计数，不含笔记正文、图片和向量；不能用来同步新卡库，两台设备需要已有相同卡片。'
+                : '完整备份包：包含科目、笔记正文、卡片进度、复习日志、每日计数和 AI 数据，不含图片与向量。',
+            style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+          ),
         ],
       ),
     );

@@ -39,6 +39,8 @@ const Set<String> backupExcludedSettingKeys = {
   'sync_device_id',
   'sync_last_at',
   'sync_last_peer',
+  // 同步范围（完整 / 仅进度）是这台设备自己的同步策略，不随备份带走。
+  'sync_scope',
 };
 
 class BackupManifest {

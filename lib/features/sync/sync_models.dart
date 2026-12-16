@@ -4,8 +4,19 @@ import 'dart:convert';
 /// 不含内容的摘要，所以没口令也能在页面上显示对端概况。
 const String syncFormat = 'paper_space.sync';
 const int syncFormatVersion = 1;
+/// 仅进度包使用更高信封版本，旧版 App 会明确提示升级，
+/// 不会把缺少正文的包当内容包合并。
+const int progressEnvelopeVersion = 2;
 const String syncKdf = 'pbkdf2-hmac-sha256';
 const String syncCipher = 'aes-gcm-256';
+
+/// 同步范围：完整备份（默认）或只同步复习进度。
+const String syncScopeFull = 'full';
+const String syncScopeProgress = 'progress';
+
+/// 仅进度包格式（与完整备份包分开，避免被旧合并逻辑当作内容包吃下）。
+const String progressFormat = 'paper_space.progress';
+const int progressFormatVersion = 1;
 
 /// 同步包的明文头（不含任何卡片/笔记正文）。
 class SyncEnvelope {
@@ -21,9 +32,12 @@ class SyncEnvelope {
     required this.mac,
     required this.payload,
     this.version = syncFormatVersion,
+    this.scope = syncScopeFull,
   });
 
   final int version;
+  /// full / progress；旧包没有该字段，按 full 处理。
+  final String scope;
   final String deviceId;
   final String deviceName;
   final DateTime exportedAt;
@@ -41,6 +55,7 @@ class SyncEnvelope {
   Map<String, dynamic> toJson() => <String, dynamic>{
         'format': syncFormat,
         'version': version,
+        'scope': scope,
         'device_id': deviceId,
         'device_name': deviceName,
         'exported_at': exportedAt.toUtc().millisecondsSinceEpoch,
@@ -65,8 +80,13 @@ class SyncEnvelope {
       throw const SyncFormatException('不是纸间的同步包');
     }
     final version = _int(json['version'], 'version');
-    if (version > syncFormatVersion) {
-      throw SyncFormatException('同步包版本 $version 高于本机支持（$syncFormatVersion），请先升级 App');
+    if (version > progressEnvelopeVersion) {
+      throw SyncFormatException('同步包版本 $version 高于本机支持（$progressEnvelopeVersion），请先升级 App');
+    }
+    final rawScope = json['scope'];
+    final scope = rawScope ?? syncScopeFull;
+    if (scope != syncScopeFull && scope != syncScopeProgress) {
+      throw const SyncFormatException('同步包范围不受支持，请先升级 App');
     }
     final kdf = json['kdf'];
     final cipher = json['cipher'];
@@ -85,6 +105,7 @@ class SyncEnvelope {
     }
     return SyncEnvelope(
       version: version,
+      scope: scope as String,
       deviceId: _string(json['device_id'], 'device_id'),
       deviceName: _string(json['device_name'], 'device_name'),
       exportedAt: DateTime.fromMillisecondsSinceEpoch(

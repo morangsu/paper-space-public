@@ -2,6 +2,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/db/database.dart';
 import 'sync_secret_store.dart';
+import 'sync_models.dart';
 
 /// 同步相关的本机设置：都存 app_settings 的键值表，不新增 schema。
 class SyncSettings {
@@ -12,6 +13,7 @@ class SyncSettings {
     this.webdavUrl = '',
     this.webdavUser = '',
     this.webdavPassword = '',
+    this.scope = syncScopeFull,
     this.lastSyncAt,
     this.lastPeerName,
   });
@@ -24,6 +26,8 @@ class SyncSettings {
   final String webdavUrl;
   final String webdavUser;
   final String webdavPassword;
+  /// full（完整备份）/ progress（仅复习进度）。
+  final String scope;
   final DateTime? lastSyncAt;
   final String? lastPeerName;
 
@@ -42,6 +46,7 @@ class SyncSettings {
     String? webdavUrl,
     String? webdavUser,
     String? webdavPassword,
+    String? scope,
     DateTime? lastSyncAt,
     String? lastPeerName,
   }) =>
@@ -52,6 +57,7 @@ class SyncSettings {
         webdavUrl: webdavUrl ?? this.webdavUrl,
         webdavUser: webdavUser ?? this.webdavUser,
         webdavPassword: webdavPassword ?? this.webdavPassword,
+        scope: scope ?? this.scope,
         lastSyncAt: lastSyncAt ?? this.lastSyncAt,
         lastPeerName: lastPeerName ?? this.lastPeerName,
       );
@@ -70,6 +76,7 @@ class SyncSettingsRepository {
   static const _webdavUrlKey = 'sync_webdav_url';
   static const _webdavUserKey = 'sync_webdav_user';
   static const _webdavPasswordKey = 'sync_webdav_password';
+  static const _scopeKey = 'sync_scope';
   static const _lastSyncKey = 'sync_last_at';
   static const _lastPeerKey = 'sync_last_peer';
 
@@ -101,6 +108,9 @@ class SyncSettingsRepository {
       webdavUrl: values[_webdavUrlKey] ?? '',
       webdavUser: values[_webdavUserKey] ?? '',
       webdavPassword: password ?? '',
+      scope: values[_scopeKey] == syncScopeProgress
+          ? syncScopeProgress
+          : syncScopeFull,
       lastSyncAt: lastRaw == null ? null : DateTime.tryParse(lastRaw)?.toLocal(),
       lastPeerName: values[_lastPeerKey],
     );
@@ -116,6 +126,11 @@ class SyncSettingsRepository {
   }
 
   Future<void> saveMedium(String medium) => _put(_mediumKey, medium);
+
+  Future<void> saveScope(String scope) => _put(
+    _scopeKey,
+    scope == syncScopeProgress ? syncScopeProgress : syncScopeFull,
+  );
 
   Future<void> saveWebDav({required String url, required String user, required String password}) async {
     await _put(_webdavUrlKey, url.trim());

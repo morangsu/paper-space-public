@@ -7,6 +7,8 @@ import '../../core/db/database.dart';
 import '../cards/dedupe.dart';
 import '../review/review_repository_impl.dart';
 import '../settings/backup_models.dart';
+import 'sync_models.dart';
+import 'sync_progress.dart';
 
 /// 双向合并的结果，页面按这个逐行展示「同步了什么」。
 class SyncMergeReport {
@@ -21,6 +23,8 @@ class SyncMergeReport {
     this.cardsRemoved = 0,
     this.logsAdded = 0,
     this.countersMerged = 0,
+    this.cardsMissing = 0,
+    this.logsSkipped = 0,
     this.warnings = const [],
   });
 
@@ -34,6 +38,10 @@ class SyncMergeReport {
   final int cardsRemoved;
   final int logsAdded;
   final int countersMerged;
+  /// 仅进度同步：对端有进度、本机没有对应卡片的数量（跳过，不建空卡）。
+  final int cardsMissing;
+  /// 仅进度同步：日志的对端卡片在本机找不到或被跳过，未写入。
+  final int logsSkipped;
   final List<String> warnings;
 
   bool get changedAnything =>
@@ -48,6 +56,8 @@ class SyncMergeReport {
       if (cardsAdded > 0) '新增 $cardsAdded 张卡',
       if (cardsUpdated > 0) '更新 $cardsUpdated 张卡',
       if (logsAdded > 0) '补 $logsAdded 条日志',
+      if (cardsMissing > 0) '跳过 $cardsMissing 张本机没有的卡',
+      if (logsSkipped > 0) '跳过 $logsSkipped 条对端日志',
     ];
     return parts.isEmpty ? '没有需要合并的内容' : parts.join(' · ');
   }
@@ -63,6 +73,17 @@ class SyncMergeService {
   static const _uuid = Uuid();
 
   Future<SyncMergeReport> merge(Map<String, dynamic> package, {DateTime? now}) async {
+    if (package['format'] == progressFormat) {
+      final progress = await mergeProgressOnly(_db, package, now: now);
+      return SyncMergeReport(
+        cardsUpdated: progress.cardsUpdated,
+        logsAdded: progress.logsAdded,
+        countersMerged: progress.countersMerged,
+        cardsMissing: progress.cardsMissing,
+        logsSkipped: progress.logsSkipped,
+        warnings: progress.warnings,
+      );
+    }
     final manifest = BackupManifest.parse(package);
     if (manifest.formatVersion > backupFormatVersion) {
       throw FormatException('同步包来自更新的版本（format ${manifest.formatVersion}），请先升级 App');

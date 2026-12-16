@@ -6,6 +6,7 @@ import '../settings/export_service.dart';
 import 'sync_crypto.dart';
 import 'sync_merge_service.dart';
 import 'sync_models.dart';
+import 'sync_progress.dart';
 import 'sync_provider.dart';
 import 'sync_settings.dart';
 
@@ -63,6 +64,7 @@ class SyncService {
   }) async {
     _checkPassphrase(passphrase);
     final deviceId = await _settings.ensureDeviceId();
+    final settings = await _settings.load();
     final at = DateTime.now();
 
     // 老库里可能还有 uid 为 NULL 的行，先补齐，合并才认得对同一篇笔记。
@@ -85,6 +87,9 @@ class SyncService {
       throw FormatException('对端数据来自更新的版本（schema ${newest.info.schemaVersion}），请先升级本机 App');
     }
     final envelope = decodeSyncEnvelope(newest.text);
+    if (envelope.scope != settings.scope) {
+      throw const FormatException('同步包范围与本机设置不一致：完整包和仅进度包不能混用');
+    }
     final clear = await openSyncPayload(passphrase: passphrase, envelope: envelope);
     final decoded = jsonDecode(utf8.decode(clear));
     if (decoded is! Map<String, dynamic>) {
@@ -116,14 +121,29 @@ class SyncService {
     final at = DateTime.now();
     await backfillNoteUids(_db);
 
-    final package = await _export.buildPackage(now: at);
-    final payload = utf8.encode(const JsonEncoder.withIndent('  ').convert(package));
+    final package = settings.scope == syncScopeProgress
+        ? await buildProgressPackage(_db, now: at)
+        : await _export.buildPackage(now: at);
+    // 仅进度包用紧凑 JSON：几千张卡时体积压在 1 MB 以下，避开大文件下载/上传限制；
+    // 完整备份包保持原有缩进格式，确保与已有同步包/测试一致。
+    final payload = utf8.encode(
+      settings.scope == syncScopeProgress
+          ? jsonEncode(package)
+          : const JsonEncoder.withIndent('  ').convert(package),
+    );
     final rows = <String, int>{};
-    final manifest = package['manifest'];
-    if (manifest is Map && manifest['tables'] is Map) {
-      (manifest['tables'] as Map).forEach((key, value) {
-        if (value is num) rows['$key'] = value.toInt();
-      });
+    if (settings.scope == syncScopeProgress) {
+      for (final key in const ['decks', 'notes', 'cards', 'review_logs', 'daily_counters']) {
+        final list = package[key];
+        if (list is List) rows[key] = list.length;
+      }
+    } else {
+      final manifest = package['manifest'];
+      if (manifest is Map && manifest['tables'] is Map) {
+        (manifest['tables'] as Map).forEach((key, value) {
+          if (value is num) rows['$key'] = value.toInt();
+        });
+      }
     }
     final envelope = await sealSyncPayload(
       passphrase: passphrase,
@@ -133,6 +153,7 @@ class SyncService {
       exportedAt: at.toUtc(),
       rowCounts: rows,
       schemaVersion: backupSchemaVersion,
+      scope: settings.scope,
     );
     final text = encodeSyncEnvelope(envelope);
     await provider.writeLocal(deviceId, text);
