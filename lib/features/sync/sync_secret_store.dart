@@ -9,6 +9,9 @@ abstract interface class SyncSecretStore {
   Future<String?> readWebDavPassword();
   Future<void> saveWebDavPassword(String password);
   Future<void> clearWebDavPassword();
+  Future<String?> readHostToken(String host);
+  Future<void> saveHostToken(String host, String token);
+  Future<void> clearHostToken(String host);
 }
 
 /// flutter_secure_storage 实现：密码不再写 app_settings，
@@ -20,6 +23,7 @@ class SecureSyncSecretStore implements SyncSecretStore {
   final FlutterSecureStorage _storage;
 
   static const _webdavPasswordKey = 'sync_webdav_password_v1';
+  static const _hostTokenPrefix = 'sync_host_token_v1_';
 
   @override
   Future<String?> readWebDavPassword() => _storage.read(key: _webdavPasswordKey);
@@ -36,11 +40,30 @@ class SecureSyncSecretStore implements SyncSecretStore {
 
   @override
   Future<void> clearWebDavPassword() => _storage.delete(key: _webdavPasswordKey);
+
+  @override
+  Future<String?> readHostToken(String host) =>
+      _storage.read(key: '$_hostTokenPrefix$host');
+
+  @override
+  Future<void> saveHostToken(String host, String token) async {
+    final trimmed = token.trim();
+    if (trimmed.isEmpty) {
+      await clearHostToken(host);
+      return;
+    }
+    await _storage.write(key: '$_hostTokenPrefix$host', value: trimmed);
+  }
+
+  @override
+  Future<void> clearHostToken(String host) =>
+      _storage.delete(key: '$_hostTokenPrefix$host');
 }
 
 /// 内存实现（单元测试用，不碰平台通道）。
 class InMemorySyncSecretStore implements SyncSecretStore {
   String? _password;
+  final Map<String, String> _tokens = {};
 
   @override
   Future<String?> readWebDavPassword() async => _password;
@@ -53,4 +76,20 @@ class InMemorySyncSecretStore implements SyncSecretStore {
 
   @override
   Future<void> clearWebDavPassword() async => _password = null;
+
+  @override
+  Future<String?> readHostToken(String host) async => _tokens[host];
+
+  @override
+  Future<void> saveHostToken(String host, String token) async {
+    final trimmed = token.trim();
+    if (trimmed.isEmpty) {
+      _tokens.remove(host);
+    } else {
+      _tokens[host] = trimmed;
+    }
+  }
+
+  @override
+  Future<void> clearHostToken(String host) async => _tokens.remove(host);
 }

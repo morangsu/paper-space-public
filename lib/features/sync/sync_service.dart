@@ -66,6 +66,11 @@ class SyncService {
     final deviceId = await _settings.ensureDeviceId();
     final settings = await _settings.load();
     final at = DateTime.now();
+    if (settings.medium == 'github' || settings.medium == 'gitee') {
+      if (settings.scope != syncScopeProgress) {
+        throw const FormatException('GitHub/Gitee 只用于「仅复习进度」同步，请先在同步范围里切到仅复习进度');
+      }
+    }
 
     // 老库里可能还有 uid 为 NULL 的行，先补齐，合并才认得对同一篇笔记。
     await backfillNoteUids(_db);
@@ -119,6 +124,11 @@ class SyncService {
     final deviceId = await _settings.ensureDeviceId();
     final settings = await _settings.load();
     final at = DateTime.now();
+    if (settings.medium == 'github' || settings.medium == 'gitee') {
+      if (settings.scope != syncScopeProgress) {
+        throw const FormatException('GitHub/Gitee 只用于「仅复习进度」同步，请先在同步范围里切到仅复习进度');
+      }
+    }
     await backfillNoteUids(_db);
 
     final package = settings.scope == syncScopeProgress

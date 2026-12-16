@@ -13,6 +13,14 @@ class SyncSettings {
     this.webdavUrl = '',
     this.webdavUser = '',
     this.webdavPassword = '',
+    this.githubRepo = '',
+    this.githubBranch = 'main',
+    this.githubDirectory = '',
+    this.githubToken = '',
+    this.giteeRepo = '',
+    this.giteeBranch = 'master',
+    this.giteeDirectory = '',
+    this.giteeToken = '',
     this.scope = syncScopeFull,
     this.lastSyncAt,
     this.lastPeerName,
@@ -26,12 +34,22 @@ class SyncSettings {
   final String webdavUrl;
   final String webdavUser;
   final String webdavPassword;
+  final String githubRepo;
+  final String githubBranch;
+  final String githubDirectory;
+  final String githubToken;
+  final String giteeRepo;
+  final String giteeBranch;
+  final String giteeDirectory;
+  final String giteeToken;
   /// full（完整备份）/ progress（仅复习进度）。
   final String scope;
   final DateTime? lastSyncAt;
   final String? lastPeerName;
 
   bool get hasWebDav => webdavUrl.trim().isNotEmpty && webdavUser.trim().isNotEmpty && webdavPassword.isNotEmpty;
+  bool get hasGithub => githubRepo.trim().isNotEmpty && githubToken.isNotEmpty;
+  bool get hasGitee => giteeRepo.trim().isNotEmpty && giteeToken.isNotEmpty;
 
   /// 页面展示用：密码只露最后 2 位。
   String get maskedWebDavPassword {
@@ -46,6 +64,14 @@ class SyncSettings {
     String? webdavUrl,
     String? webdavUser,
     String? webdavPassword,
+    String? githubRepo,
+    String? githubBranch,
+    String? githubDirectory,
+    String? githubToken,
+    String? giteeRepo,
+    String? giteeBranch,
+    String? giteeDirectory,
+    String? giteeToken,
     String? scope,
     DateTime? lastSyncAt,
     String? lastPeerName,
@@ -57,6 +83,14 @@ class SyncSettings {
         webdavUrl: webdavUrl ?? this.webdavUrl,
         webdavUser: webdavUser ?? this.webdavUser,
         webdavPassword: webdavPassword ?? this.webdavPassword,
+        githubRepo: githubRepo ?? this.githubRepo,
+        githubBranch: githubBranch ?? this.githubBranch,
+        githubDirectory: githubDirectory ?? this.githubDirectory,
+        githubToken: githubToken ?? this.githubToken,
+        giteeRepo: giteeRepo ?? this.giteeRepo,
+        giteeBranch: giteeBranch ?? this.giteeBranch,
+        giteeDirectory: giteeDirectory ?? this.giteeDirectory,
+        giteeToken: giteeToken ?? this.giteeToken,
         scope: scope ?? this.scope,
         lastSyncAt: lastSyncAt ?? this.lastSyncAt,
         lastPeerName: lastPeerName ?? this.lastPeerName,
@@ -76,6 +110,12 @@ class SyncSettingsRepository {
   static const _webdavUrlKey = 'sync_webdav_url';
   static const _webdavUserKey = 'sync_webdav_user';
   static const _webdavPasswordKey = 'sync_webdav_password';
+  static const _githubRepoKey = 'sync_github_repo';
+  static const _githubBranchKey = 'sync_github_branch';
+  static const _githubDirectoryKey = 'sync_github_directory';
+  static const _giteeRepoKey = 'sync_gitee_repo';
+  static const _giteeBranchKey = 'sync_gitee_branch';
+  static const _giteeDirectoryKey = 'sync_gitee_directory';
   static const _scopeKey = 'sync_scope';
   static const _lastSyncKey = 'sync_last_at';
   static const _lastPeerKey = 'sync_last_peer';
@@ -89,6 +129,8 @@ class SyncSettingsRepository {
     // 密码优先从 secure storage 读；旧版本留在 app_settings 里的明文密码
     // 首读迁移到 secure storage 并从库里清掉（迁移失败时退回旧值，功能不坏）。
     var password = await _readPasswordSafe();
+    final githubToken = await _readHostTokenSafe('github');
+    final giteeToken = await _readHostTokenSafe('gitee');
     final legacy = values[_webdavPasswordKey];
     if (password == null && legacy != null && legacy.isNotEmpty) {
       password = legacy;
@@ -108,6 +150,14 @@ class SyncSettingsRepository {
       webdavUrl: values[_webdavUrlKey] ?? '',
       webdavUser: values[_webdavUserKey] ?? '',
       webdavPassword: password ?? '',
+      githubRepo: values[_githubRepoKey] ?? '',
+      githubBranch: values[_githubBranchKey] ?? 'main',
+      githubDirectory: values[_githubDirectoryKey] ?? '',
+      githubToken: githubToken ?? '',
+      giteeRepo: values[_giteeRepoKey] ?? '',
+      giteeBranch: values[_giteeBranchKey] ?? 'master',
+      giteeDirectory: values[_giteeDirectoryKey] ?? '',
+      giteeToken: giteeToken ?? '',
       scope: values[_scopeKey] == syncScopeProgress
           ? syncScopeProgress
           : syncScopeFull,
@@ -147,6 +197,44 @@ class SyncSettingsRepository {
     await _secrets.clearWebDavPassword();
   }
 
+  Future<void> saveGithub({
+    required String repo,
+    required String branch,
+    required String directory,
+    required String token,
+  }) async {
+    await _put(_githubRepoKey, repo.trim());
+    await _put(_githubBranchKey, branch.trim().isEmpty ? 'main' : branch.trim());
+    await _put(_githubDirectoryKey, directory.trim());
+    await _secrets.saveHostToken('github', token);
+  }
+
+  Future<void> clearGithub() async {
+    await _put(_githubRepoKey, '');
+    await _put(_githubBranchKey, 'main');
+    await _put(_githubDirectoryKey, '');
+    await _secrets.clearHostToken('github');
+  }
+
+  Future<void> saveGitee({
+    required String repo,
+    required String branch,
+    required String directory,
+    required String token,
+  }) async {
+    await _put(_giteeRepoKey, repo.trim());
+    await _put(_giteeBranchKey, branch.trim().isEmpty ? 'master' : branch.trim());
+    await _put(_giteeDirectoryKey, directory.trim());
+    await _secrets.saveHostToken('gitee', token);
+  }
+
+  Future<void> clearGitee() async {
+    await _put(_giteeRepoKey, '');
+    await _put(_giteeBranchKey, 'master');
+    await _put(_giteeDirectoryKey, '');
+    await _secrets.clearHostToken('gitee');
+  }
+
   Future<void> saveDeviceName(String name) => _put(_deviceNameKey, name.trim().isEmpty ? '本机' : name.trim());
 
   Future<void> markSynced(DateTime at, {String? peerName}) async {
@@ -164,6 +252,15 @@ class SyncSettingsRepository {
       return await _secrets.readWebDavPassword();
     } catch (_) {
       // 有意降级：安全存储读取失败按「没有已存密码」处理，用户可重填。
+      return null;
+    }
+  }
+
+  Future<String?> _readHostTokenSafe(String host) async {
+    try {
+      return await _secrets.readHostToken(host);
+    } catch (_) {
+      // 有意降级：安全存储读取失败按「没有已存 Token」处理，用户可重填。
       return null;
     }
   }

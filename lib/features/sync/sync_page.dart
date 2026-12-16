@@ -29,6 +29,14 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   final _url = TextEditingController();
   final _user = TextEditingController();
   final _password = TextEditingController();
+  final _githubRepo = TextEditingController();
+  final _githubBranch = TextEditingController();
+  final _githubDir = TextEditingController();
+  final _githubToken = TextEditingController();
+  final _giteeRepo = TextEditingController();
+  final _giteeBranch = TextEditingController();
+  final _giteeDir = TextEditingController();
+  final _giteeToken = TextEditingController();
 
   SyncSettings? _settings;
   SyncProvider? _provider;
@@ -51,6 +59,14 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     _url.dispose();
     _user.dispose();
     _password.dispose();
+    _githubRepo.dispose();
+    _githubBranch.dispose();
+    _githubDir.dispose();
+    _githubToken.dispose();
+    _giteeRepo.dispose();
+    _giteeBranch.dispose();
+    _giteeDir.dispose();
+    _giteeToken.dispose();
     super.dispose();
   }
 
@@ -70,6 +86,14 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       if (_url.text.isEmpty) _url.text = settings.webdavUrl;
       if (_user.text.isEmpty) _user.text = settings.webdavUser;
       if (_password.text.isEmpty) _password.text = settings.webdavPassword;
+      if (_githubRepo.text.isEmpty) _githubRepo.text = settings.githubRepo;
+      if (_githubBranch.text.isEmpty) _githubBranch.text = settings.githubBranch;
+      if (_githubDir.text.isEmpty) _githubDir.text = settings.githubDirectory;
+      if (_githubToken.text.isEmpty) _githubToken.text = settings.githubToken;
+      if (_giteeRepo.text.isEmpty) _giteeRepo.text = settings.giteeRepo;
+      if (_giteeBranch.text.isEmpty) _giteeBranch.text = settings.giteeBranch;
+      if (_giteeDir.text.isEmpty) _giteeDir.text = settings.giteeDirectory;
+      if (_giteeToken.text.isEmpty) _giteeToken.text = settings.giteeToken;
     });
   }
 
@@ -121,13 +145,62 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     _toast('已清除 WebDAV 配置');
   }
 
+  Future<void> _saveHost({required bool github}) async {
+    final repo = (github ? _githubRepo : _giteeRepo).text.trim();
+    final branch = (github ? _githubBranch : _giteeBranch).text.trim();
+    final directory = (github ? _githubDir : _giteeDir).text.trim();
+    final token = (github ? _githubToken : _giteeToken).text.trim();
+    final label = github ? 'GitHub' : 'Gitee';
+    if (!repo.contains('/') || repo.startsWith('/') || repo.endsWith('/')) {
+      _toast('仓库要写成 owner/repo');
+      return;
+    }
+    if (branch.isEmpty) {
+      _toast('分支不能为空');
+      return;
+    }
+    if (token.isEmpty) {
+      _toast('Token 不能为空');
+      return;
+    }
+    final repoStore = ref.read(syncSettingsRepositoryProvider);
+    if (github) {
+      await repoStore.saveGithub(repo: repo, branch: branch, directory: directory, token: token);
+    } else {
+      await repoStore.saveGitee(repo: repo, branch: branch, directory: directory, token: token);
+    }
+    await _load();
+    _toast('已保存 $label 配置（Token 存安全存储，不上传）');
+  }
+
+  Future<void> _clearHost({required bool github}) async {
+    final repoStore = ref.read(syncSettingsRepositoryProvider);
+    if (github) {
+      await repoStore.clearGithub();
+      _githubRepo.clear();
+      _githubToken.clear();
+    } else {
+      await repoStore.clearGitee();
+      _giteeRepo.clear();
+      _giteeToken.clear();
+    }
+    await _load();
+    _toast('已清除 ${github ? 'GitHub' : 'Gitee'} 配置');
+  }
+
   Future<void> _testConnection() async {
     final provider = _provider;
     if (provider == null) return;
     setState(() => _busy = true);
     try {
       final ok = await provider.isReady();
-      _toast(ok ? '连得上，目录可读写' : '连不上：检查地址、账号与应用密码');
+      _toast(
+        ok
+            ? (provider.id == 'github' || provider.id == 'gitee'
+                ? '连得上，仓库与 Token 可用'
+                : '连得上，目录可读写')
+            : '连不上：检查地址、账号与应用密码/Token',
+      );
     } catch (error) {
       diagnostics.record(error, source: 'sync');
       _toast(describeSyncError(error));
@@ -322,6 +395,16 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                   label: 'WebDAV',
                   icon: Icons.cloud_outlined,
                 ),
+                (
+                  value: mediumGithub,
+                  label: 'GitHub',
+                  icon: Icons.code_outlined,
+                ),
+                (
+                  value: mediumGitee,
+                  label: 'Gitee',
+                  icon: Icons.code_outlined,
+                ),
               ])
                 ChoiceChip(
                   avatar: Icon(option.icon, size: 16),
@@ -419,6 +502,125 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                   height: 1.5,
                   color: t.colors.hint,
                 ),
+              ),
+            ],
+          ],
+          if (medium == mediumGithub) ...[
+            Text(
+              'GitHub 私有仓库同步，只支持「仅复习进度」范围（请先把上面范围切到仅复习进度）。请先建一个私有仓库，并填细粒度 Token（对该仓库有 Contents 读写权限）；仓库历史会累积每次同步加密包。',
+              style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _githubRepo,
+              decoration: const InputDecoration(hintText: '仓库 owner/repo'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _githubBranch,
+              decoration: const InputDecoration(hintText: '分支（默认 main）'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _githubDir,
+              decoration: const InputDecoration(hintText: '目录（可空=仓库根）'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _githubToken,
+              obscureText: _obscurePassword,
+              decoration: InputDecoration(
+                hintText: 'Fine-grained Token（Contents 读写）',
+                suffixIcon: IconButton(
+                  tooltip: _obscurePassword ? '显示 Token' : '隐藏 Token',
+                  icon: Icon(_obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: _busy ? null : () => _saveHost(github: true),
+                  icon: const Icon(Icons.save_outlined, size: 18),
+                  label: const Text('保存配置'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _testConnection,
+                  icon: const Icon(Icons.wifi_tethering, size: 18),
+                  label: const Text('测试连接'),
+                ),
+                if (settings?.hasGithub ?? false)
+                  TextButton(
+                    onPressed: _busy ? null : () => _clearHost(github: true),
+                    child: const Text('清除'),
+                  ),
+              ],
+            ),
+            if (settings?.hasGithub ?? false) ...[
+              const SizedBox(height: 6),
+              Text(
+                '当前已配置：${settings!.githubRepo} @ ${settings.githubBranch}（Token ${settings.githubToken.isEmpty ? '未存' : '已存安全存储'}）',
+                style: TextStyle(fontSize: 11, height: 1.5, color: t.colors.hint),
+              ),
+            ],
+          ],
+          if (medium == mediumGitee) ...[
+            Text(
+              'Gitee 私有仓库同步，只支持「仅复习进度」范围（请先把上面范围切到仅复习进度）。请先建一个私有仓库，并填私人令牌（projects 权限）；仓库历史会累积每次同步加密包。',
+              style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _giteeRepo,
+              decoration: const InputDecoration(hintText: '仓库 owner/repo'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _giteeBranch,
+              decoration: const InputDecoration(hintText: '分支（默认 master）'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _giteeDir,
+              decoration: const InputDecoration(hintText: '目录（可空=仓库根）'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _giteeToken,
+              obscureText: _obscurePassword,
+              decoration: const InputDecoration(hintText: '私人令牌（projects 权限）'),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: _busy ? null : () => _saveHost(github: false),
+                  icon: const Icon(Icons.save_outlined, size: 18),
+                  label: const Text('保存配置'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _testConnection,
+                  icon: const Icon(Icons.wifi_tethering, size: 18),
+                  label: const Text('测试连接'),
+                ),
+                if (settings?.hasGitee ?? false)
+                  TextButton(
+                    onPressed: _busy ? null : () => _clearHost(github: false),
+                    child: const Text('清除'),
+                  ),
+              ],
+            ),
+            if (settings?.hasGitee ?? false) ...[
+              const SizedBox(height: 6),
+              Text(
+                '当前已配置：${settings!.giteeRepo} @ ${settings.giteeBranch}（Token ${settings.giteeToken.isEmpty ? '未存' : '已存安全存储'}）',
+                style: TextStyle(fontSize: 11, height: 1.5, color: t.colors.hint),
               ),
             ],
           ],

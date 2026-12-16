@@ -164,4 +164,24 @@ void main() {
     ).pushNow(passphrase: 'secret123', provider: provider());
     expect(progress.bytes, lessThan(full.bytes));
   });
+
+  test('GitHub/Gitee 介质在完整范围下被拒绝，切到仅进度才允许', () async {
+    await _seed(a, front: 'A 正文', reps: 1);
+    final repo = SyncSettingsRepository(a, secrets: InMemorySyncSecretStore());
+    await repo.saveMedium('github');
+    await expectLater(
+      SyncService(a, settings: repo).pushNow(passphrase: 'secret123', provider: provider()),
+      throwsA(isA<FormatException>()),
+    );
+    await expectLater(
+      SyncService(a, settings: repo).pullNow(passphrase: 'secret123', provider: provider()),
+      throwsA(isA<FormatException>()),
+    );
+    await repo.saveScope(syncScopeProgress);
+    final result = await SyncService(a, settings: repo).pushNow(
+      passphrase: 'secret123',
+      provider: provider(),
+    );
+    expect(result.bytes, greaterThan(0));
+  });
 }

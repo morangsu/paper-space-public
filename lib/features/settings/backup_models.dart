@@ -36,6 +36,13 @@ const int backupSchemaVersion = 8;
 /// 注：AI 云端密钥不在库里（走 Keystore），因此不在此列。
 const Set<String> backupExcludedSettingKeys = {
   'sync_webdav_password',
+  // GitHub/Gitee 的 Token 走安全存储；仓库/分支/目录是本机同步配置，不随备份带走。
+  'sync_github_repo',
+  'sync_github_branch',
+  'sync_github_directory',
+  'sync_gitee_repo',
+  'sync_gitee_branch',
+  'sync_gitee_directory',
   'sync_device_id',
   'sync_last_at',
   'sync_last_peer',

@@ -87,5 +87,30 @@ void main() {
           .get();
       expect(rows.single.read<String>('value'), 'progress');
     });
+
+    testWidgets('[${entry.key}] 同步页可切到 GitHub/Gitee 并按条件显示配置表单', (tester) async {
+      await boot(tester, entry.value);
+      appRouter.go('/sync');
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      await tester.ensureVisible(find.text('GitHub'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('GitHub'));
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      expectNoOverflow(tester);
+      expect(find.text('仓库 owner/repo'), findsOneWidget);
+      expect(find.textContaining('GitHub 私有仓库同步'), findsOneWidget);
+      await tester.ensureVisible(find.text('Gitee'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tap(find.text('Gitee'));
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      expectNoOverflow(tester);
+      expect(find.textContaining('Gitee 私有仓库同步'), findsOneWidget);
+    });
   }
 }
