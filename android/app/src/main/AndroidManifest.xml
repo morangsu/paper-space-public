@@ -10,6 +10,11 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
 
+    <!-- v3.19：GitHub/Gitee/WebDAV 同步需要联网。main manifest 之前没有声明 INTERNET，
+         只在 debug/profile manifest 里有；release 包安装后测试连接一直报不可达
+         （设备端实测 curl 正常，但 App 请求全部被系统拦截）。 -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+
     <!-- v3.12 复习提醒。
          POST_NOTIFICATIONS：Android 13+ 的通知是运行时权限，不声明就发不出。
          RECEIVE_BOOT_COMPLETED：重启后闹钟会丢，需要重新排（插件自带 receiver 处理）。 -->
