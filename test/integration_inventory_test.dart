@@ -12,6 +12,7 @@ void main() {
   const expected = <String>[
     'ai_recall_e2e_test.dart',
     'ann_scale_test.dart',
+    'bge_scale_test.dart',
     'bge_bench_test.dart',
     'bge_index_test.dart',
     'bge_stress_test.dart',
@@ -45,7 +46,7 @@ void main() {
     final doc = File('docs/集成测试验收记录.md');
     expect(doc.existsSync(), isTrue, reason: 'P2-5 需要固定的验收记录文档');
     final text = doc.readAsStringSync();
-    for (final name in ['ui_tour_test', 'perf_test', 'ann_scale_test']) {
+    for (final name in ['ui_tour_test', 'perf_test', 'ann_scale_test', 'bge_scale_test']) {
       expect(text, contains(name), reason: '验收记录需覆盖 $name');
     }
   });
