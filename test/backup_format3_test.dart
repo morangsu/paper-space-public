@@ -63,7 +63,7 @@ void main() {
     });
 
     test('deviceId 与同步状态不进备份（避免新机撞号）', () async {
-      for (final key in ['sync_device_id', 'sync_last_at', 'sync_last_peer', 'sync_scope']) {
+      for (final key in ['sync_device_id', 'sync_device_name', 'sync_last_at', 'sync_last_peer', 'sync_scope']) {
         await db
             .into(db.appSettings)
             .insertOnConflictUpdate(
@@ -76,6 +76,7 @@ void main() {
           .map((r) => r['key'])
           .toSet();
       expect(keys, isNot(contains('sync_device_id')));
+      expect(keys, isNot(contains('sync_device_name')));
       expect(keys, isNot(contains('sync_last_at')));
       expect(keys, isNot(contains('sync_last_peer')));
       expect(keys, isNot(contains('sync_scope')));

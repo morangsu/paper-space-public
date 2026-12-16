@@ -32,7 +32,10 @@ Future<Map<String, dynamic>> buildProgressPackage(
     db,
     'SELECT card_id, grade, reviewed_at, reviewed_local_date, fsrs_version, '
     'state_before, state_after, elapsed_ms, elapsed_days, scheduled_days, '
-    'interval_before_ms, stability_after, difficulty_after FROM review_logs',
+    'interval_before_ms, stability_after, difficulty_after FROM review_logs '
+    // 孤儿日志（卡片已删除/进回收站，card_id 为 NULL）没有可匹配的卡片，
+    // 不带进进度包，否则对端每次合并都只会报「跳过 N 条对端日志」。
+    'WHERE card_id IS NOT NULL',
   );
   final counters = await _select(
     db,
@@ -208,7 +211,10 @@ Future<ProgressMergeResult> _mergeProgress(
     };
     for (final row in logs) {
       final oldCardId = _int(row, 'card_id');
-      final mapped = oldCardId == null ? null : cardMap[oldCardId];
+      // 旧版对端包可能还带着 card_id 为 NULL 的孤儿日志：它本来就没有卡片可对，
+      // 静默忽略即可，不要计进「对端卡片不在本机」的跳过数制造噪音。
+      if (oldCardId == null) continue;
+      final mapped = cardMap[oldCardId];
       if (mapped == null) {
         logsSkipped++;
         continue;

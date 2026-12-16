@@ -186,6 +186,67 @@ void main() {
     );
   });
 
+  test('进度包不打包孤儿日志，合并旧包时也不把孤儿日志算进跳过数', () async {
+    final (_, _, cardId) = await _seedLibrary(db);
+    await db.into(db.reviewLogs).insert(
+      ReviewLogsCompanion.insert(
+        cardId: Value(cardId),
+        grade: 3,
+        reviewedAt: 1000,
+        reviewedLocalDate: '2026-12-15',
+        fsrsVersion: '6',
+        stateBefore: 2,
+        stateAfter: 2,
+        elapsedMs: 1000,
+        elapsedDays: 0,
+        stabilityAfter: 5,
+        difficultyAfter: 5,
+      ),
+    );
+    // 孤儿日志：卡片删进回收站后 card_id 被置 NULL。
+    await db.into(db.reviewLogs).insert(
+      ReviewLogsCompanion.insert(
+        cardId: const Value(null),
+        grade: 4,
+        reviewedAt: 2000,
+        reviewedLocalDate: '2026-12-15',
+        fsrsVersion: '6',
+        stateBefore: 2,
+        stateAfter: 2,
+        elapsedMs: 500,
+        elapsedDays: 0,
+        stabilityAfter: 5,
+        difficultyAfter: 5,
+      ),
+    );
+    final pkg = await buildProgressPackage(db);
+    final logs = (pkg['review_logs'] as List).cast<Map<String, dynamic>>();
+    expect(logs.length, 1);
+    expect(logs.single['card_id'], cardId);
+    expect(logs.every((row) => row['card_id'] != null), isTrue);
+
+    // 旧版对端包：仍带一条 card_id 为 NULL 的孤儿日志，合并时静默忽略。
+    final legacy = jsonDecode(jsonEncode(pkg)) as Map<String, dynamic>;
+    (legacy['review_logs'] as List).add({
+      'card_id': null,
+      'grade': 4,
+      'reviewed_at': 3000,
+      'reviewed_local_date': '2026-12-15',
+      'fsrs_version': '6',
+      'state_before': 2,
+      'state_after': 2,
+      'elapsed_ms': 500,
+      'elapsed_days': 0,
+      'stability_after': 5,
+      'difficulty_after': 5,
+    });
+    final report = await SyncMergeService(db).merge(legacy);
+    expect(report.logsSkipped, 0);
+    expect(report.logsAdded, 0);
+    expect(report.cardsMissing, 0);
+    expect(report.warnings, isEmpty);
+  });
+
   test('信封 scope 随 JSON 往返，旧包默认 full', () async {
     final env = await sealSyncPayload(
       passphrase: 'secret123',

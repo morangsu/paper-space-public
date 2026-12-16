@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Variable;
 import 'package:uuid/uuid.dart';
 
 import '../../core/db/database.dart';
@@ -167,12 +168,39 @@ class SyncSettingsRepository {
   }
 
   /// 首次读取时生成稳定设备 ID（UUID v4），写回后复用。
+  ///
+  /// 旧版本只写设备 ID、不写设备名，两端都显示「本机」时分不清对端；
+  /// 这里为缺失设备名的设备补一个基于 ID 的默认名，已有名字不动。
   Future<String> ensureDeviceId() async {
     final current = await load();
-    if (current.deviceId.isNotEmpty) return current.deviceId;
+    if (current.deviceId.isNotEmpty) {
+      await _backfillDeviceName(current.deviceId);
+      return current.deviceId;
+    }
     final id = const Uuid().v4();
     await _put(_deviceIdKey, id);
+    await _backfillDeviceName(id);
     return id;
+  }
+
+  /// 设备名默认值：取设备 ID 前 4 位十六进制（如「设备-1A2B」）。
+  static String defaultDeviceNameFor(String deviceId) {
+    final hex = deviceId.replaceAll('-', '').toUpperCase();
+    if (hex.isEmpty) return '本机';
+    final short = hex.length > 4 ? hex.substring(0, 4) : hex;
+    return '设备-$short';
+  }
+
+  Future<void> _backfillDeviceName(String deviceId) async {
+    final rows = await _db
+        .customSelect(
+          'SELECT value FROM app_settings WHERE key = ?',
+          variables: [Variable.withString(_deviceNameKey)],
+        )
+        .get();
+    final saved = rows.isEmpty ? '' : rows.single.read<String>('value').trim();
+    if (saved.isNotEmpty) return;
+    await _put(_deviceNameKey, defaultDeviceNameFor(deviceId));
   }
 
   Future<void> saveMedium(String medium) => _put(_mediumKey, medium);
@@ -235,7 +263,15 @@ class SyncSettingsRepository {
     await _secrets.clearHostToken('gitee');
   }
 
-  Future<void> saveDeviceName(String name) => _put(_deviceNameKey, name.trim().isEmpty ? '本机' : name.trim());
+  Future<void> saveDeviceName(String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isNotEmpty) {
+      await _put(_deviceNameKey, trimmed);
+      return;
+    }
+    final current = await load();
+    await _put(_deviceNameKey, defaultDeviceNameFor(current.deviceId));
+  }
 
   Future<void> markSynced(DateTime at, {String? peerName}) async {
     await _put(_lastSyncKey, at.toUtc().toIso8601String());

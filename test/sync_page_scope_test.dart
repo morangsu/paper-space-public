@@ -112,5 +112,34 @@ void main() {
       expectNoOverflow(tester);
       expect(find.textContaining('Gitee 私有仓库同步'), findsOneWidget);
     });
+
+    testWidgets('[${entry.key}] 同步状态卡可修改设备名，写入后显示新名字', (tester) async {
+      await boot(tester, entry.value);
+      appRouter.go('/sync');
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expectNoOverflow(tester);
+      final editButton = find.byTooltip('修改设备名');
+      expect(editButton, findsOneWidget);
+      await tester.tap(editButton);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      await tester.enterText(
+        find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
+        '我的测试平板',
+      );
+      await tester.tap(find.text('确认'));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expectNoOverflow(tester);
+      expect(find.textContaining('本机：我的测试平板'), findsOneWidget);
+      final rows = await thisDb
+          .customSelect('SELECT value FROM app_settings WHERE key = ?', variables: [Variable.withString('sync_device_name')])
+          .get();
+      expect(rows.single.read<String>('value'), '我的测试平板');
+    });
   }
 }

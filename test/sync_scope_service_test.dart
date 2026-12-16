@@ -76,6 +76,33 @@ void main() {
     expect((await repo.load()).scope, syncScopeFull);
   });
 
+  test('设备名缺失时按设备 ID 补默认名，已有名字不被覆盖', () async {
+    final repo = SyncSettingsRepository(a, secrets: InMemorySyncSecretStore());
+    final id = await repo.ensureDeviceId();
+    final first = await repo.load();
+    expect(first.deviceName, SyncSettingsRepository.defaultDeviceNameFor(id));
+    expect(first.deviceName, startsWith('设备-'));
+    expect(first.deviceName, isNot('本机'));
+
+    await repo.saveDeviceName('我的平板');
+    await repo.ensureDeviceId();
+    expect((await repo.load()).deviceName, '我的平板');
+
+    // 清空名称时回到基于 ID 的默认名，而不是所有设备都叫「本机」。
+    await repo.saveDeviceName('');
+    expect((await repo.load()).deviceName, SyncSettingsRepository.defaultDeviceNameFor(id));
+  });
+
+  test('旧库已有设备 ID 但没有设备名：ensureDeviceId 补默认名', () async {
+    await a.into(a.appSettings).insertOnConflictUpdate(
+      AppSettingsCompanion.insert(key: 'sync_device_id', value: '1a2b3c4d-0000-4000-8000-000000000000'),
+    );
+    final repo = SyncSettingsRepository(a, secrets: InMemorySyncSecretStore());
+    expect((await repo.load()).deviceName, '本机');
+    await repo.ensureDeviceId();
+    expect((await repo.load()).deviceName, '设备-1A2B');
+  });
+
   test('仅进度推送：对端包不含正文/向量，信封 scope=progress', () async {
     await _seed(a, front: 'A 本机问', reps: 2);
     final repo = SyncSettingsRepository(a, secrets: InMemorySyncSecretStore());

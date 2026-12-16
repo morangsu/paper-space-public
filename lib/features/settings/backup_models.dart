@@ -44,6 +44,8 @@ const Set<String> backupExcludedSettingKeys = {
   'sync_gitee_branch',
   'sync_gitee_directory',
   'sync_device_id',
+  // 设备名跟设备 ID 一样属于「这台设备是谁」，恢复/同步到新机不应冒用旧名。
+  'sync_device_name',
   'sync_last_at',
   'sync_last_peer',
   // 同步范围（完整 / 仅进度）是这台设备自己的同步策略，不随备份带走。

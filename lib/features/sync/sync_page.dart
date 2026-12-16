@@ -99,6 +99,20 @@ class _SyncPageState extends ConsumerState<SyncPage> {
 
   bool get _passphraseOk => _passphrase.text.trim().length >= 6;
 
+  Future<void> _editDeviceName() async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => _DeviceNameDialog(
+        initial: _settings?.deviceName ?? '',
+      ),
+    );
+    if (name == null || !mounted) return;
+    await ref.read(syncSettingsRepositoryProvider).saveDeviceName(name);
+    await _load();
+    if (!mounted) return;
+    _toast('设备名已保存，下次同步生效');
+  }
+
   Future<void> _setMedium(String medium) async {
     await ref.read(syncSettingsRepositoryProvider).saveMedium(medium);
     await _load();
@@ -343,11 +357,24 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                 '同步状态',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
-              const Spacer(),
-              Text(
-                settings == null ? '读取中…' : '本机：${settings.deviceName}',
-                style: TextStyle(fontSize: 11, color: t.colors.hint),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  settings == null ? '读取中…' : '本机：${settings.deviceName}',
+                  textAlign: TextAlign.end,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: t.colors.hint),
+                ),
               ),
+              if (settings != null)
+                IconButton(
+                  tooltip: '修改设备名',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  onPressed: _busy ? null : _editDeviceName,
+                  icon: Icon(Icons.edit_outlined, size: 16, color: t.colors.hint),
+                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -888,6 +915,56 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 修改设备名：同步包里会带上这个名字，对端「合并对端」时就能分清是哪台设备。
+/// controller 由对话框自己持有，避免退场动画期间触发 TextField 的断言。
+class _DeviceNameDialog extends StatefulWidget {
+  const _DeviceNameDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_DeviceNameDialog> createState() => _DeviceNameDialogState();
+}
+
+class _DeviceNameDialogState extends State<_DeviceNameDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final v = _controller.text.trim();
+    Navigator.pop(context, v.isEmpty ? null : v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('设备名'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLength: 24,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _submit(),
+        decoration: const InputDecoration(hintText: '给这台设备起个名字（如：平板 / 手机）'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text(AppStrings.cancel),
+        ),
+        FilledButton(onPressed: _submit, child: const Text(AppStrings.confirm)),
+      ],
     );
   }
 }
