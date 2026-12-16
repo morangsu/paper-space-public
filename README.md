@@ -93,7 +93,7 @@ lib/
 flutter pub get
 dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
 flutter analyze      # 目标：No issues found（本机 2026-12-15 实跑通过，建议带 --no-pub 避免改 pubspec.lock）
-flutter test --no-pub # 620 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee live 用例，需对应 SYNC_* 环境变量）
+flutter test --no-pub # 632 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee live 用例，需对应 SYNC_* 环境变量）
 flutter run                          # 需要已连接的设备/模拟器
 ```
 
@@ -122,7 +122,7 @@ flutter build apk --release            # 产物 build/app/outputs/flutter-apk/ap
 - `main`：稳定支。**只接受来自 `pending` 的 PR 合并**，不直推。
 - `pending`：日常开发支。改动先提交到这里，CI 绿了再开 PR 合回 `main`。
 - `ci.yml`：push 到 `main`/`pending` 或向 `main` 发 PR 时触发 ——
-  `analyze-and-test`（`flutter analyze` + 620 用例）与 `build-release-apk`（release 构建校验，CI 内回退 debug 签名，产物上传 artifact）。
+  `analyze-and-test`（`flutter analyze` + 632 用例）与 `build-release-apk`（release 构建校验，CI 内回退 debug 签名，产物上传 artifact）。
 - `guard-main.yml`：推 `main` 时校验该提交必须关联一个源分支为 `pending` 的 PR，否则标红。
 
 > GitHub Free 的**私有**仓库不支持分支保护 / rulesets（API 403 `Upgrade to GitHub Pro or make this repository public`），

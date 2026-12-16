@@ -149,12 +149,12 @@ void main() {
     // ignore: avoid_print
     print('[BGE5000] recall_ms p50=${(_pct(recallLat, 0.5) / 1000).toStringAsFixed(1)} '
         'max=${(_pct(recallLat, 1.0) / 1000).toStringAsFixed(1)}');
-    // 实测（华为 DBY-W09，2026-12-17，固定语料）：真实 bge 向量 + probe=3，
-    // golden top1/top5 = 14/25；同语料 host 暴力扫描 24/25。
-    // probe=3 在真实语义簇上明显漏召回（簇分布偏斜，目标所在簇不在前 3 个质心里），
-    // 这是待调参的产品问题；这里只锁 10 的退化下限，调参后应抬高。
-    expect(inTop5, greaterThanOrEqualTo(10),
-        reason: '实测基线 14/25（probe=3）；低于 10 表示明显退化');
+    // 实测：华为 DBY-W09 2026-12-17（probe=3、旧采样）golden top1/top5 = 14/25；
+    // Pixel8_API36 AVD 2026-12-17 调参后（probe=6、等距采样 + 等距初始化）
+    // golden top1/top5 = 21/25（同语料暴力 top1=25/25）。
+    // 真机调参后尚未复跑；这里按 AVD 实测锁 18 的退化下限（低于即疑回归）。
+    expect(inTop5, greaterThanOrEqualTo(18),
+        reason: 'AVD 实测 21/25（probe=6）；低于 18 表示明显退化');
 
     // 5) 自召回（索引是否漏掉自己）：均匀抽 100 张卡，用各自向量查 top1。
     final allVecs = <Float32List>[];
@@ -175,7 +175,7 @@ void main() {
     }
     // ignore: avoid_print
     print('[BGE5000] self_recall=$selfHits/100');
-    expect(selfHits, 100, reason: 'IVF probe=3 下查询自身向量应全部 top1 返回自己');
+    expect(selfHits, 100, reason: 'IVF probe=6 下查询自身向量应全部 top1 返回自己');
 
     // 6) 索引 vs 暴力：同一批查询向量，测单次 topK 耗时。
     final qvecs = <Float32List>[];

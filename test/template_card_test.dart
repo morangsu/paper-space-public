@@ -168,5 +168,13 @@ void main() {
     expect(fields['note'], '加了个字段');
     final snap = Map<String, dynamic>.from(fields['_template'] as Map);
     expect((snap['fields'] as List), hasLength(2));
+    // 改模板卡也必须让向量过期，否则旧向量继续被召回。
+    final vec = await db
+        .customSelect(
+          'SELECT embedding_model_version FROM cards WHERE id = ?',
+          variables: [Variable.withInt(cardId)],
+        )
+        .getSingle();
+    expect(vec.read<String?>('embedding_model_version'), isNull);
   });
 }

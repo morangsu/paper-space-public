@@ -175,8 +175,19 @@ void main() {
     expect(note.fieldsJson, contains('本机问'));
   });
 
-  test('对端更新更晚 → 覆盖文案', () async {
-    await seedNote(db);
+  test('对端更新更晚 → 覆盖文案并标记向量过期', () async {
+    final deckId = await seedNote(db);
+    final noteId = (await db.select(db.notes).getSingle()).id;
+    await db.into(db.cards).insert(
+          CardsCompanion.insert(
+            noteId: noteId,
+            deckId: deckId,
+            ord: 0,
+            state: 2,
+            due: 5000,
+            embeddingModelVersion: const Value('bge-small-zh-int8@1'),
+          ),
+        );
     final report = await SyncMergeService(db).merge(
       package(
         decks: [
@@ -187,6 +198,8 @@ void main() {
     );
     expect(report.notesUpdated, 1);
     expect((await db.select(db.notes).getSingle()).fieldsJson, contains('远端新'));
+    final card = await db.select(db.cards).getSingle();
+    expect(card.embeddingModelVersion, isNull, reason: '合并更新正文后旧向量必须作废');
   });
 
   test('FSRS 取复习次数多的一侧', () async {

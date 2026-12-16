@@ -21,9 +21,12 @@ class AnnConfig {
     return raw.clamp(8, 64);
   }
 
-  /// 每次查询探几个簇。3 个能在 32 簇规模下保住绝大多数正确答案，
-  /// 又只扫约 10% 的向量。
-  static const probeClusters = 3;
+  /// 每次查询探几个簇。
+  ///
+  /// 实测（真实 bge 向量 5000 卡，固定语料，host 复算）：probe=3 时
+  /// 语义基准 top1 14/25（同语料暴力 25/25），probe=6 升到 22/25；
+  /// 每多探 1 个簇多扫约 70 张卡（64 簇下每簇约 78 张）。
+  static const probeClusters = 6;
 
   /// 训练质心时最多抽多少样本：全量训 5000×32×512×8 次乘加在手机上太慢，
   /// 抽 2000 条已经够把簇心摆到正确的位置。
@@ -84,7 +87,6 @@ class AnnIndex {
        // ignore: prefer_initializing_formals
        _postings = postings;
 
-
   final int deckId;
   final List<int> cardIds;
   final int clusterCount;
@@ -141,10 +143,22 @@ class AnnIndex {
     }
 
     final clusters = AnnConfig.clustersFor(n);
-    final centroids = trainInIsolate
-        ? await Isolate.run(() => _train(flat, n, clusters))
-        : _train(flat, n, clusters);
-    final postings = _assign(flat, n, centroids, clusters);
+    // 训练和分桶都进后台 isolate：两段都是 5000×64×512 量级的乘加，
+    // 分桶留在主 isolate 时，后台预建仍会掉帧、卡住用户操作。
+    final Float32List centroids;
+    final List<List<int>> postings;
+    if (trainInIsolate) {
+      final built = await Isolate.run(() {
+        final c = _train(flat, n, clusters);
+        final p = _assign(flat, n, c, clusters);
+        return (c, p);
+      });
+      centroids = built.$1;
+      postings = built.$2;
+    } else {
+      centroids = _train(flat, n, clusters);
+      postings = _assign(flat, n, centroids, clusters);
+    }
     sw.stop();
     return AnnIndex._(
       deckId: deckId,
@@ -204,15 +218,26 @@ class AnnIndex {
     return sum;
   }
 
-  /// k-means 训练簇心（k-means++ 初始化 + 固定轮数）。
+  /// k-means 训练簇心（等距初始化 + 固定轮数）。
   ///
   /// 纯函数、只碰传入的 TypedData，所以能直接丢进 Isolate.run。
   static Float32List _train(Float32List flat, int n, int clusters) {
     final dim = dimension;
-    final sampleStride = math.max(1, n ~/ AnnConfig.trainSampleLimit);
+    // 跨全库等距取 trainSampleLimit 条：旧写法按 n ~/ limit 步长实得
+    // 2500 条（5000 张）而不是注释说的 2000 条，且不同规模下样本数漂移，
+    // 簇心训练结果不稳定。这里固定取样上限，首尾都取到。
+    final count = math.min(n, AnnConfig.trainSampleLimit);
     final samples = <int>[];
-    for (var i = 0; i < n; i += sampleStride) {
-      samples.add(i);
+    if (count <= 1) {
+      samples.add(0);
+    } else {
+      for (var i = 0; i < count; i++) {
+        // 近似 linspace 并四舍五入：纯 floor 会把末尾样本挤靠前，
+        // host 复算上四舍五入版在 25 条基准 top5 多召回 2 条。
+        samples.add(
+          ((i * (n - 1) + (count - 1) ~/ 2) ~/ (count - 1)).clamp(0, n - 1),
+        );
+      }
     }
     if (samples.length < clusters) {
       for (var i = 0; i < n && samples.length < clusters; i++) {
@@ -221,9 +246,9 @@ class AnnIndex {
     }
 
     final centroids = Float32List(clusters * dim);
-    // k-means++ 的第一颗：取样本中心附近，避免全挤在一个角上。
+    // 初始质心：在样本里等距取 clusters 个，避免全挤在一个角上。
     for (var c = 0; c < clusters; c++) {
-      final src = samples[(c * samples.length ~/ clusters) % samples.length];
+      final src = samples[c * (samples.length - 1) ~/ (clusters - 1)];
       final base = c * dim;
       for (var d = 0; d < dim; d++) {
         centroids[base + d] = flat[src * dim + d];

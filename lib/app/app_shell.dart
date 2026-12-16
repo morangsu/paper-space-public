@@ -7,6 +7,7 @@ import '../core/providers.dart';
 import '../core/strings.dart';
 import '../core/theme/tokens.dart';
 import '../features/settings/reminder_bootstrap.dart';
+import '../features/ai/embedding_bootstrap.dart';
 import '../features/sync/sync_bootstrap.dart';
 import '../features/settings/settings_repository.dart';
 
@@ -308,15 +309,17 @@ class AppShell extends ConsumerWidget {
         ref.watch(settingsProvider).valueOrNull ?? const AppSettings();
     // v3.12：每次进主壳都按当前设置校准一次提醒（没卡就取消、有卡就排上）。
     return SyncBootstrap(
-      child: ReminderBootstrap(
-        child: AppNavChrome(
-          currentIndex: navigationShell.currentIndex,
-          onSelect: (index) => navigationShell.goBranch(
-            index,
-            initialLocation: index == navigationShell.currentIndex,
+      child: EmbeddingBootstrap(
+        child: ReminderBootstrap(
+          child: AppNavChrome(
+            currentIndex: navigationShell.currentIndex,
+            onSelect: (index) => navigationShell.goBranch(
+              index,
+              initialLocation: index == navigationShell.currentIndex,
+            ),
+            mobileOrder: settings.navOrder,
+            child: navigationShell,
           ),
-          mobileOrder: settings.navOrder,
-          child: navigationShell,
         ),
       ),
     );

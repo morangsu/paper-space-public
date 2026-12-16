@@ -306,6 +306,11 @@ class SyncMergeService {
             local.id,
           ],
         );
+        // 合并进来的正文/标签更新了本机笔记：对应卡片向量作废，后台补齐重算。
+        await _db.customStatement(
+          'UPDATE cards SET embedding_model_version = NULL WHERE note_id = ?',
+          [local.id],
+        );
         notesUpdated++;
       } else {
         notesKept++;
