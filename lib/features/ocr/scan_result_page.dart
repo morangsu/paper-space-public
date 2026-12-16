@@ -31,6 +31,9 @@ class _ScanResultPageState extends ConsumerState<ScanResultPage> {
   late List<OcrBlock> _blocks;
   late final List<bool> _selected;
   late final List<TextEditingController> _controllers;
+  /// 窄屏下图片区是否展开。编辑文本时键盘弹出会自动收起，让编辑区拿到整屏；
+  /// 收起后仍可点「图片」重新展开（或点缩略图全屏放大对照纸质）。
+  bool _imageExpanded = true;
 
   @override
   void initState() {
@@ -67,6 +70,7 @@ class _ScanResultPageState extends ConsumerState<ScanResultPage> {
   @override
   Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Scaffold(
       body: Stack(
         children: [
@@ -84,25 +88,56 @@ class _ScanResultPageState extends ConsumerState<ScanResultPage> {
                     builder: (context, constraints) {
                       // 契约「上原图、下文本块」；宽屏改左右分栏，屏幕不浪费。
                       final wide = constraints.maxWidth >= 720;
-                      final image = _imagePane(t);
-                      final list = _blockPane(t);
-                      if (!wide) {
-                        return Column(
+                      if (wide) {
+                        final image = _imagePane(t);
+                        final list = _blockPane(t);
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            SizedBox(
-                              height: constraints.maxHeight * 0.4,
-                              child: image,
-                            ),
+                            Expanded(child: image),
+                            Container(width: 1, color: t.colors.border),
                             Expanded(child: list),
                           ],
                         );
                       }
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: image),
-                          Container(width: 1, color: t.colors.border),
-                          Expanded(child: list),
+                      // 窄屏：图片与文本块进同一个滚动视图。
+                      // 键盘弹出时图片自动收起：编辑条目时用户是在改文字，
+                      // 不需要图片占掉四成高度；收起后编辑区可以用满剩余空间。
+                      // 图片与文本块放在同一个滚动视图里：用户往下看条目时
+                      // 图片会跟随滚出视口，而不是固定占着顶部一块、让编辑区
+                      // 只剩一小截（真机上用户反馈的问题）。
+                      final showImage = _imageExpanded && !keyboardOpen;
+                      final image = _imagePane(t);
+                      final list = _blockPane(t);
+                      return CustomScrollView(
+                        key: const ValueKey('scan-result-scroll'),
+                        slivers: [
+                          if (showImage)
+                            SliverToBoxAdapter(
+                              child: SizedBox(
+                                height: (constraints.maxHeight * 0.3)
+                                    .clamp(120.0, 260.0),
+                                child: image,
+                              ),
+                            )
+                          else
+                            SliverToBoxAdapter(
+                              child: _imageToggleBar(t, expanded: false),
+                            ),
+                          if (_blocks.isEmpty)
+                            SliverFillRemaining(
+                              hasScrollBody: false,
+                              child: list,
+                            )
+                          else
+                            SliverPadding(
+                              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                              sliver: SliverList.builder(
+                                itemCount: _blocks.length,
+                                itemBuilder: (context, index) =>
+                                    _blockCard(t, index),
+                              ),
+                            ),
                         ],
                       );
                     },
@@ -127,19 +162,138 @@ class _ScanResultPageState extends ConsumerState<ScanResultPage> {
         borderRadius: BorderRadius.circular(t.radii.md),
       ),
       clipBehavior: Clip.antiAlias,
-      child: InteractiveViewer(
-        minScale: 1,
-        maxScale: 4,
-        child: Image.file(
-          File(widget.imagePath),
-          fit: BoxFit.contain,
-          width: double.infinity,
-          errorBuilder: (context, error, stack) => Center(
-            child: Text(
-              '原图加载失败',
-              style: TextStyle(fontSize: 12, color: t.colors.hint),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // 点缩略图 → 全屏查看，可双指缩放；小屏上缩略图太小，
+          // 对照纸质材料时经常需要放大看某一行。
+          GestureDetector(
+            key: const ValueKey('scan-image-open'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _openImageViewer(t),
+            child: InteractiveViewer(
+              minScale: 1,
+              maxScale: 6,
+              child: Image.file(
+                File(widget.imagePath),
+                fit: BoxFit.contain,
+                width: double.infinity,
+                errorBuilder: (context, error, stack) => Center(
+                  child: Text(
+                    '原图加载失败',
+                    style: TextStyle(fontSize: 12, color: t.colors.hint),
+                  ),
+                ),
+              ),
             ),
           ),
+          Positioned(
+            right: 6,
+            bottom: 6,
+            child: _imageOverlayButton(
+              t,
+              icon: Icons.zoom_in,
+              tooltip: '放大图片',
+              onTap: () => _openImageViewer(t),
+            ),
+          ),
+          Positioned(
+            right: 6,
+            top: 6,
+            child: _imageOverlayButton(
+              t,
+              icon: Icons.expand_less,
+              tooltip: '收起图片',
+              onTap: () => setState(() => _imageExpanded = false),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _imageToggleBar(PaperTheme t, {required bool expanded}) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+      child: Row(
+        children: [
+          TextButton.icon(
+            key: const ValueKey('scan-image-toggle'),
+            onPressed: () => setState(() => _imageExpanded = !expanded),
+            icon: Icon(
+              expanded ? Icons.expand_less : Icons.image_outlined,
+              size: 18,
+            ),
+            label: Text(expanded ? '收起图片' : '展开图片'),
+          ),
+          const Spacer(),
+          if (!expanded)
+            Text(
+              '点缩略图可全屏放大',
+              style: TextStyle(fontSize: 10, color: t.colors.hint),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _imageOverlayButton(
+    PaperTheme t, {
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: Colors.black.withValues(alpha: 0.45),
+      shape: const CircleBorder(),
+      child: IconButton(
+        tooltip: tooltip,
+        visualDensity: VisualDensity.compact,
+        constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+        padding: EdgeInsets.zero,
+        onPressed: onTap,
+        icon: Icon(icon, size: 18, color: Colors.white),
+      ),
+    );
+  }
+
+  Future<void> _openImageViewer(PaperTheme t) async {
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black,
+      builder: (context) => Dialog.fullscreen(
+        backgroundColor: Colors.black,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: InteractiveViewer(
+                minScale: 1,
+                maxScale: 8,
+                child: Center(
+                  child: Image.file(
+                    File(widget.imagePath),
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stack) => const Center(
+                      child: Text(
+                        '原图加载失败',
+                        style: TextStyle(color: Colors.white70),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            SafeArea(
+              child: Align(
+                alignment: Alignment.topRight,
+                child: IconButton(
+                  tooltip: '关闭图片',
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close, color: Colors.white),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -275,7 +429,10 @@ class _ScanResultPageState extends ConsumerState<ScanResultPage> {
         20,
         8,
         20,
-        12 + MediaQuery.viewInsetsOf(context).bottom,
+        // 键盘高度由 Scaffold 的 resizeToAvoidBottomInset 处理；
+        // 这里再加一次 viewInsets 会把底栏顶到键盘上方再垫一层空白
+        // （真机截图里就是编辑时中间那一大段空白的来源）。
+        12,
       ),
       child: Row(
         children: [
