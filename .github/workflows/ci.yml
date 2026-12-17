@@ -8,6 +8,12 @@ on:
       - '**.md'
       - 'docs/**'
       - '.shots/**'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.shots/**'
   # 手动触发：可在 pending 上按需跑一次完整分析 + release 构建校验。
   workflow_dispatch:
 
