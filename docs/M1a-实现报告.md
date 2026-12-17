@@ -10,7 +10,7 @@
 | 1 | 范围 | handoff 全量 M1a（14 条路由）+ 导入 |
 | 2 | 数据层 | 主文档 §5 完整 schema；卡型 V1 只启用 basic |
 | 3 | 状态/路由 | Riverpod 3 + go_router |
-| 4 | 落盘 | `<本机路径已脱敏>` |
+| 4 | 落盘 | 仓库根目录 |
 | 5 | 包名 | `io.github.morangsu.paperspace`（Dart 包 `paper_space`，显示名「纸间」） |
 | 6 | 验收 | `flutter analyze` + `flutter test`，不实跑 |
 | 7 | 视觉 | v1 原型实际 CSS 令牌 |

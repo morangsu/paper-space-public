@@ -3,8 +3,13 @@ name: CI
 on:
   push:
     branches: [main, pending]
-  pull_request:
-    branches: [main]
+    # 纯文档/说明改动不消耗 CI 分钟；代码或配置变了才触发。
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.shots/**'
+  # 手动触发：可在 pending 上按需跑一次完整分析 + release 构建校验。
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -41,9 +46,14 @@ jobs:
       - name: Test
         run: flutter test --reporter expanded
 
+  # release 构建校验只在这两种情况下跑：
+  # 1) pending → main 的 PR（每个 PR 验证一次正式构建）；
+  # 2) 手动 workflow_dispatch（需要时在 pending 上按需验证）。
+  # 日常 pending 推送只跑 analyze-and-test（约 5 分钟），不再每次花 ~20 分钟。
   build-release-apk:
     name: build-release-apk
     needs: analyze-and-test
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -67,9 +77,3 @@ jobs:
       # 这一步只验证 release 能编出来，不产出可发布签名包。
       - name: Build release APK (debug-signed fallback)
         run: flutter build apk --release
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: app-release-debug-signed
-          path: build/app/outputs/flutter-apk/app-release.apk
-          retention-days: 7

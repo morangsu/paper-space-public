@@ -48,7 +48,7 @@
 
 ## 4. 构建环境改动（都是本机环境，不是项目逻辑）
 
-1. **Gradle 全局 init 脚本**：`<本机路径已脱敏>` 原只给 settings 层注入镜像，插件自带的 `buildscript`（`android_file_picker`、`share_plus`）仍走 `dl.google.com` 并挂起。已扩展为：`gradle.beforeSettings` / `settingsEvaluated` 注入 pluginManagement、dependencyResolutionManagement、**settings.buildscript**；`gradle.beforeProject` 只注入 `project.buildscript`（不动依赖仓库，避免 `FAIL_ON_PROJECT_REPOS`）；并把不可达官方源从仓库集合**移除**（原来只移到末尾，会挂起）。备份：`init.gradle.bak_m1b_20261211`。
+1. **Gradle 全局 init 脚本**（本机路径）原只给 settings 层注入镜像，插件自带的 `buildscript`（`android_file_picker`、`share_plus`）仍走 `dl.google.com` 并挂起。已扩展为：`gradle.beforeSettings` / `settingsEvaluated` 注入 pluginManagement、dependencyResolutionManagement、**settings.buildscript**；`gradle.beforeProject` 只注入 `project.buildscript`（不动依赖仓库，避免 `FAIL_ON_PROJECT_REPOS`）；并把不可达官方源从仓库集合**移除**（原来只移到末尾，会挂起）。备份：`init.gradle.bak_m1b_20261211`。
 2. **Flutter 引擎制品源**：`storage.googleapis.com` 在本机不可达。构建需 `FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn`（已实测该镜像返回 206）。
 3. **Kotlin 增量编译**：本机关闭（`kotlin.incremental=false`），否则 `Could not close incremental caches` 必失败；同时给 Gradle HTTP 设了连接/读取超时（`systemProp.org.gradle.internal.http.*`）。
 

@@ -80,7 +80,7 @@
 复现：
 
     adb shell wm size 1600x2560 && adb shell wm density 320
-    SHOT_DIR=E:/HarnessWorkspace/harness/paper_space/.shots/tablet-rail \
+    SHOT_DIR=$PWD/.shots/tablet-rail \
       flutter drive --driver=test_driver/ui_tour_driver.dart \
       --target=integration_test/ui_tour_test.dart -d <设备ID> --use-application-binary=build/app/outputs/flutter-apk/app-debug.apk
     adb shell wm size reset && adb shell wm density reset
