@@ -27,6 +27,7 @@ class PracticeSyncSettings {
     this.lastSyncAt,
     this.lastPeerName,
     this.incremental = true,
+    this.syncProgress = true,
     this.autoSync = false,
     this.hasStoredPassphrase = false,
   });
@@ -51,6 +52,10 @@ class PracticeSyncSettings {
 
   /// 增量推送（首次/没有可用基线时自动回退全量）。默认开。
   final bool incremental;
+
+  /// 是否同步每题作答进度（统计/错题本/主观题记录）；默认开。
+  /// 关闭时只同步题库与题目纯文本，不发送也不合并对端进度。
+  final bool syncProgress;
 
   /// 启动后自动同步一次；口令是否已存安全存储（设置页提示用）。
   final bool autoSync;
@@ -88,6 +93,7 @@ class PracticeSyncSettingsRepository {
   static const _lastSyncKey = '${_prefix}last_sync_at';
   static const _lastPeerKey = '${_prefix}last_peer';
   static const _incrementalKey = '${_prefix}incremental';
+  static const _progressKey = '${_prefix}progress';
   static const _autoSyncKey = '${_prefix}auto_sync';
 
   Future<Map<String, String>> _readMeta() async {
@@ -148,8 +154,57 @@ class PracticeSyncSettingsRepository {
           : DateTime.tryParse(lastRaw)?.toLocal(),
       lastPeerName: values[_lastPeerKey],
       incremental: values[_incrementalKey] != 'false',
+      syncProgress: values[_progressKey] != 'false',
       autoSync: auto,
       hasStoredPassphrase: passphrase != null && passphrase.trim().length >= 6,
+    );
+  }
+
+  /// 同步/启动自动同步用：只读当前介质所需的凭据。
+  ///
+  /// 非当前介质的密码/Token 不读取（减少启动时安全存储访问次数）；
+  /// 设置页仍用 [load] 读取全部介质，便于切换介质时回填。
+  /// 本方法不读取同步口令，调用方在确实需要时再读。
+  Future<PracticeSyncSettings> loadForSync() async {
+    final values = await _readMeta();
+    final medium = switch (values[_mediumKey]) {
+      'folder' || 'github' || 'gitee' || 'webdav' => values[_mediumKey]!,
+      _ => 'webdav',
+    };
+    final password = medium == 'webdav' ? await _readPasswordSafe() : null;
+    final githubToken = medium == 'github'
+        ? await _readHostTokenSafe('github')
+        : null;
+    final giteeToken = medium == 'gitee'
+        ? await _readHostTokenSafe('gitee')
+        : null;
+    final lastRaw = values[_lastSyncKey];
+    return PracticeSyncSettings(
+      medium: medium,
+      webdavUrl: values[_webdavUrlKey] ?? '',
+      webdavUser: values[_webdavUserKey] ?? '',
+      webdavPassword: password ?? '',
+      webdavDirectory: _nonEmpty(
+        values[_webdavDirectoryKey],
+        'paper_space_practice',
+      ),
+      githubRepo: values[_githubRepoKey] ?? '',
+      githubBranch: _nonEmpty(values[_githubBranchKey], 'main'),
+      githubDirectory: _nonEmpty(values[_githubDirectoryKey], 'practice'),
+      githubToken: githubToken ?? '',
+      giteeRepo: values[_giteeRepoKey] ?? '',
+      giteeBranch: _nonEmpty(values[_giteeBranchKey], 'master'),
+      giteeDirectory: _nonEmpty(values[_giteeDirectoryKey], 'practice'),
+      giteeToken: giteeToken ?? '',
+      deviceId: values[_deviceIdKey] ?? '',
+      deviceName: values[_deviceNameKey] ?? '',
+      lastSyncAt: lastRaw == null
+          ? null
+          : DateTime.tryParse(lastRaw)?.toLocal(),
+      lastPeerName: values[_lastPeerKey],
+      incremental: values[_incrementalKey] != 'false',
+      syncProgress: values[_progressKey] != 'false',
+      autoSync: values[_autoSyncKey] == 'true',
     );
   }
 
@@ -210,6 +265,9 @@ class PracticeSyncSettingsRepository {
 
   Future<void> saveIncremental(bool enabled) =>
       _put(_incrementalKey, enabled ? 'true' : 'false');
+
+  Future<void> saveSyncProgress(bool enabled) =>
+      _put(_progressKey, enabled ? 'true' : 'false');
 
   /// 开启自动同步时保存口令；关闭时一并清除口令。
   Future<void> saveAutoSync(bool enabled, {String? passphrase}) async {

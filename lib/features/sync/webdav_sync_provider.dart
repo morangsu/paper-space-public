@@ -46,7 +46,7 @@ class WebDavConfig {
 ///
 /// 目录按 paper_space/ 固定，每台设备各一份包，互不覆盖；HTTP 层只做这一件事，
 /// 加密与合并仍在 SyncService/SyncMergeService 里，与服务端无关。
-class WebDavSyncProvider implements SyncProvider, SyncAssetProvider {
+class WebDavSyncProvider implements SyncProvider, SyncPackageDeleter {
   WebDavSyncProvider({
     required this.config,
     http.Client? client,
@@ -134,58 +134,27 @@ class WebDavSyncProvider implements SyncProvider, SyncAssetProvider {
   }
 
   @override
-  Future<bool> hasAsset(String name) async {
-    if (!isPracticeAssetName(name)) {
-      throw const SyncFormatException('非法刷题图片资产名');
+  Future<void> deletePackage(String deviceId) async {
+    if (!isSafeSyncDeviceId(deviceId)) {
+      throw const SyncFormatException('非法设备标识');
     }
     await _ensureDirectory();
-    final status = await _propfind(Uri.parse('$directoryUri$name'));
-    if (status == 207 || status == 200) return true;
-    if (status == 404) return false;
-    if (status == 401 || status == 403) {
-      throw const SyncAuthException('WebDAV 账号或应用密码不对');
-    }
-    throw SyncIoException('WebDAV 探测刷题图片失败（HTTP $status）');
-  }
-
-  @override
-  Future<String?> readAsset(String name) async {
-    if (!isPracticeAssetName(name)) {
-      throw const SyncFormatException('非法刷题图片资产名');
-    }
-    await _ensureDirectory();
-    return _get(Uri.parse('$directoryUri$name'));
-  }
-
-  @override
-  Future<void> writeAsset(String name, String content) async {
-    if (!isPracticeAssetName(name)) {
-      throw const SyncFormatException('非法刷题图片资产名');
-    }
-    await _ensureDirectory();
-    final uri = Uri.parse('$directoryUri$name');
     late http.Response response;
     try {
       response = await _client
-          .put(
-            uri,
-            headers: {
-              ..._authHeaders,
-              'content-type': 'text/plain; charset=utf-8',
-            },
-            body: utf8.encode(content),
-          )
+          .delete(fileUri(deviceId), headers: _authHeaders)
           .timeout(timeout);
     } on TimeoutException {
-      throw const SyncIoException('WebDAV 写入刷题图片超时');
+      throw const SyncIoException('WebDAV 删除旧同步包超时');
     } on Exception {
-      throw const SyncIoException('WebDAV 写入刷题图片失败');
+      throw const SyncIoException('WebDAV 删除旧同步包失败');
     }
+    if (response.statusCode == 404) return;
     if (response.statusCode == 401 || response.statusCode == 403) {
       throw const SyncAuthException('WebDAV 账号或应用密码不对');
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw SyncIoException('WebDAV 写入刷题图片被拒（HTTP ${response.statusCode}）');
+      throw SyncIoException('WebDAV 删除旧同步包被拒（HTTP ${response.statusCode}）');
     }
   }
 

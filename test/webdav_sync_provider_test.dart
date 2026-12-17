@@ -88,6 +88,13 @@ class FakeDav {
           request.response.write(text);
         }
         await request.response.close();
+      case 'DELETE':
+        if (files.remove(path) != null) {
+          request.response.statusCode = 204;
+        } else {
+          request.response.statusCode = 404;
+        }
+        await request.response.close();
       default:
         request.response.statusCode = 405;
         await request.response.close();
@@ -184,15 +191,16 @@ void main() {
     expect(await empty.isReady(), isFalse);
   });
 
-  test('刷题图片资产单独读写，不混入同步包列表', () async {
-    final name = 'practice_asset.${'a' * 64}.b64';
-    await provider.writeAsset(name, 'asset-body');
-    expect(dav.files['/dav/paper_space/$name'], 'asset-body');
-    expect(await provider.readAsset(name), 'asset-body');
-    expect(await provider.readAll(), isEmpty);
-    expect(await provider.readAsset('practice_asset.${'b' * 64}.b64'), isNull);
+  test('按设备 ID 删除旧包（不存在视为成功，非法 ID 拒绝）', () async {
+    await provider.writeLocal('dev-1', encodeSyncEnvelope(envelope()));
+    await provider.deletePackage('dev-1');
+    expect(
+      dav.files.containsKey('/dav/paper_space/paper_space.dev-1.sync.json'),
+      isFalse,
+    );
+    await provider.deletePackage('dev-1');
     await expectLater(
-      provider.writeAsset('bad.txt', 'x'),
+      provider.deletePackage('../escape'),
       throwsA(isA<SyncFormatException>()),
     );
   });

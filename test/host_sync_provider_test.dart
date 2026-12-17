@@ -41,6 +41,7 @@ class FakeHost {
   final Map<String, String> files = {};
   final Map<String, String> shas = {};
   final List<Map<String, dynamic>> writes = [];
+  final List<String> deletes = [];
   int conflictOnceOnPut = 0;
   late HttpServer _server;
 
@@ -151,6 +152,29 @@ class FakeHost {
       _json(request.response, method == 'POST' ? 201 : 200, {
         'content': {'path': path, 'sha': shas[path]},
       });
+      return;
+    }
+    if (method == 'DELETE') {
+      Map<String, dynamic>? body;
+      if (request.headers.contentLength > 0) {
+        body = jsonDecode(
+          await utf8.decoder.bind(request).join(),
+        ) as Map<String, dynamic>;
+      }
+      final sha =
+          (body?['sha'] as String?) ?? request.uri.queryParameters['sha'];
+      if (!files.containsKey(path)) {
+        _json(request.response, 404, {'message': 'not found'});
+        return;
+      }
+      if (sha != null && sha != shas[path]) {
+        _json(request.response, 409, {'message': 'sha mismatch'});
+        return;
+      }
+      files.remove(path);
+      shas.remove(path);
+      deletes.add(path);
+      _json(request.response, 200, {'content': null});
       return;
     }
     _json(request.response, 405, {'message': 'method not allowed'});
@@ -289,24 +313,24 @@ void main() {
       expect(await provider.isReady(), isTrue);
     });
 
-    test('刷题图片资产单独读写（GitHub/Gitee），不进同步包列表', () async {
-      final name = 'practice_asset.${'a' * 64}.b64';
+    test('GitHub/Gitee 按设备 ID 删除旧包（更新后删除不存在的包视为成功）', () async {
       final gh = githubProvider(directory: 'sync');
-      await gh.writeAsset(name, 'asset-body');
-      expect(github.files['sync/$name'], 'asset-body');
-      expect(await gh.readAsset(name), 'asset-body');
-      expect(await gh.readAll(), isEmpty);
-      expect(await gh.readAsset('practice_asset.${'b' * 64}.b64'), isNull);
-      await expectLater(
-        gh.writeAsset('bad.txt', 'x'),
-        throwsA(isA<SyncFormatException>()),
-      );
+      await gh.writeLocal('dev-1', _samplePackage(deviceId: 'dev-1'));
+      expect(github.files, contains('sync/paper_space.dev-1.sync.json'));
+      await gh.deletePackage('dev-1');
+      expect(github.files, isNot(contains('sync/paper_space.dev-1.sync.json')));
+      expect(github.deletes, ['sync/paper_space.dev-1.sync.json']);
+      await gh.deletePackage('dev-1');
 
       final ge = giteeProvider();
-      await ge.writeAsset(name, 'asset-body-gitee');
-      expect(gitee.files['sync/$name'], 'asset-body-gitee');
-      expect(await ge.readAsset(name), 'asset-body-gitee');
-      expect(await ge.readAll(), isEmpty);
+      await ge.writeLocal('dev-1', _samplePackage(deviceId: 'dev-1'));
+      await ge.deletePackage('dev-1');
+      expect(gitee.files, isNot(contains('sync/paper_space.dev-1.sync.json')));
+      expect(gitee.deletes, ['sync/paper_space.dev-1.sync.json']);
+      await expectLater(
+        gh.deletePackage('../escape'),
+        throwsA(isA<SyncFormatException>()),
+      );
     });
   });
 

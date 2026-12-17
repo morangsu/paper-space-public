@@ -78,12 +78,10 @@ PracticeBank _extraBank(String id, String title) => PracticeBank(
 
 class _SharedCloud {
   final Map<String, String> files = {};
-  final Map<String, String> assets = {};
   int writes = 0;
-  int assetWrites = 0;
 }
 
-class _FakeProvider implements SyncProvider, SyncAssetProvider {
+class _FakeProvider implements SyncProvider, SyncPackageDeleter {
   _FakeProvider(this.cloud, this.name);
 
   final _SharedCloud cloud;
@@ -120,15 +118,8 @@ class _FakeProvider implements SyncProvider, SyncAssetProvider {
   }
 
   @override
-  Future<bool> hasAsset(String name) async => cloud.assets.containsKey(name);
-
-  @override
-  Future<String?> readAsset(String name) async => cloud.assets[name];
-
-  @override
-  Future<void> writeAsset(String name, String content) async {
-    cloud.assets[name] = content;
-    cloud.assetWrites++;
+  Future<void> deletePackage(String deviceId) async {
+    cloud.files.remove(deviceId);
   }
 }
 
@@ -208,7 +199,7 @@ _Device _deviceFor(_SharedCloud cloud) {
 }
 
 void main() {
-  test('双设备双向同步：题库/题目/图片/统计合并，断点与 AI 设置不跨设备', () async {
+  test('双设备双向同步：题库/题目文本/统计合并，图片与断点/AI 设置不跨设备', () async {
     final cloud = _SharedCloud();
     final a = _deviceFor(cloud);
     final b = _deviceFor(cloud);
@@ -233,7 +224,8 @@ void main() {
     var loadedB = await b.store.load();
     expect(loadedB.banks.single.title, '同步题库');
     expect(loadedB.banks.single.questions.map((q) => q.id), ['q1', 'q2']);
-    expect(loadedB.banks.single.questions[0].images, [
+    expect(loadedB.banks.single.questions[0].images, isEmpty);
+    expect((await a.store.load()).banks.single.questions[0].images, [
       'data:image/png;base64,AAAA',
     ]);
     expect(loadedB.statsFor('b1', 'q1').attempts, 1);
@@ -413,7 +405,7 @@ void main() {
     expect(await secrets.readPassphrase(), isNull);
   });
 
-  test('增量只发变化统计；大图片走独立资产且不重传', () async {
+  test('增量只发变化统计；大图片不进入同步包', () async {
     final cloud = _SharedCloud();
     final a = _deviceFor(cloud);
     final b = _deviceFor(cloud);
@@ -424,15 +416,6 @@ void main() {
     final firstA = await a.service().syncNow(passphrase: 'shared-secret');
     expect(firstA.pushed, isTrue);
     expect(firstA.incremental, isFalse);
-    expect(firstA.assetsUploaded, 1);
-    expect(cloud.assets, hasLength(1));
-    expect(isPracticeAssetName(cloud.assets.keys.single), isTrue);
-    expect(cloud.assetWrites, 1);
-    // 资产是密文，不应直接出现原图 base64。
-    expect(
-      cloud.assets.values.single.contains(large.substring(0, 64)),
-      isFalse,
-    );
     final aid = (await a.repo.load()).deviceId;
     final packageA1 = await _openPackage(cloud.files[aid]!, 'shared-secret');
     expect(packageA1['seq'], 1);
@@ -444,21 +427,23 @@ void main() {
     final q1Payload = Map<String, dynamic>.from(
       jsonDecode(q1Row['payload'] as String) as Map,
     );
-    expect((q1Payload['images'] as List).single, startsWith('asset://'));
+    expect(q1Payload.containsKey('images'), isFalse);
+    expect(q1Payload['stem'], '1+1=?');
+    // 大图 base64 不应出现在密文包或明文包中，包大小应回到纯文本量级。
     expect(cloud.files[aid]!.contains(large.substring(0, 64)), isFalse);
+    expect(cloud.files[aid]!.length, lessThan(10000));
+    expect(cloud.files, hasLength(1));
+    expect((await a.store.load()).banks.single.questions.first.images, [image]);
 
     final firstB = await b.service().syncNow(passphrase: 'shared-secret');
-    expect(firstB.assetsDownloaded, 1);
-    expect(
-      (await b.store.load()).banks.single.questions.first.images.single,
-      image,
-    );
+    expect(firstB.questionsChanged, 2);
+    expect((await b.store.load()).banks.single.questions.first.images, isEmpty);
 
     // 让双方建立各自的 baseline/ack。
     await a.service().syncNow(passphrase: 'shared-secret');
     await b.service().syncNow(passphrase: 'shared-secret');
 
-    // 只改 B 的统计：增量包应只带 1 行统计，不能再上传图片资产。
+    // 只改 B 的统计：增量包应只带 1 行统计。
     final bData = await b.store.load();
     final stats = Map<String, PracticeQuestionStats>.of(bData.stats);
     stats[statsKey('b1', 'q1')] = stats[statsKey('b1', 'q1')]!.copyWith(
@@ -466,11 +451,8 @@ void main() {
       correct: 2,
     );
     await b.store.save(bData.copyWith(stats: stats));
-    final assetWritesBefore = cloud.assetWrites;
     final reportB = await b.service().syncNow(passphrase: 'shared-secret');
     expect(reportB.incremental, isTrue);
-    expect(reportB.assetsUploaded, 0);
-    expect(cloud.assetWrites, assetWritesBefore);
     expect(reportB.rowsSent, 1);
     final bid = (await b.repo.load()).deviceId;
     final packageB = await _openPackage(cloud.files[bid]!, 'shared-secret');
@@ -488,6 +470,134 @@ void main() {
     final mergeA = await a.service().syncNow(passphrase: 'shared-secret');
     expect(mergeA.peersMerged, 1);
     expect((await a.store.load()).statsFor('b1', 'q1').attempts, 2);
+  });
+
+  test('进度关闭时只同步纯文本题目，重新开启后重新合并对端统计', () async {
+    final cloud = _SharedCloud();
+    final a = _deviceFor(cloud);
+    final b = _deviceFor(cloud);
+    await a.store.save(_sample());
+    await a.service().syncNow(passphrase: 'shared-secret');
+
+    await b.repo.saveSyncProgress(false);
+    final firstB = await b.service().syncNow(passphrase: 'shared-secret');
+    expect(firstB.questionsChanged, 2);
+    expect(firstB.statsChanged, 0);
+    expect((await b.store.load()).stats, isEmpty);
+    final bid = (await b.repo.load()).deviceId;
+    final offPackage = await _openPackage(cloud.files[bid]!, 'shared-secret');
+    expect(offPackage['questions'], hasLength(2));
+    expect(offPackage['stats'], isEmpty);
+
+    await b.repo.saveSyncProgress(true);
+    await b.service().resetPeerMergeHistory();
+    final onB = await b.service().syncNow(passphrase: 'shared-secret');
+    expect(onB.peersMerged, 1);
+    expect(onB.statsChanged, 1);
+    expect((await b.store.load()).statsFor('b1', 'q1').attempts, 1);
+  });
+
+  test('纯文本合并保留本机图片，远端文字更新不会覆盖本地媒体', () async {
+    final cloud = _SharedCloud();
+    final a = _deviceFor(cloud);
+    final b = _deviceFor(cloud);
+    const localImage = 'data:image/png;base64,AAAA';
+    final bSource = _sample(images: const [localImage]);
+    await b.store.save(bSource);
+    await b.db
+        .into(b.db.practiceQuestionRows)
+        .insertOnConflictUpdate(
+          PracticeQuestionRowsCompanion(
+            bankId: const Value('b1'),
+            id: const Value('q1'),
+            ord: const Value(0),
+            payloadJson: Value(
+              jsonEncode(bSource.banks.single.questions.first.toJson()),
+            ),
+            updatedAt: const Value(1000),
+            deletedAt: const Value<int?>(null),
+          ),
+        );
+
+    final aSource = _sample(images: const []);
+    final bank = aSource.banks.single;
+    final changedBank = bank.copyWith(
+      questions: [
+        bank.questions[0].copyWith(stem: '新题干：2+2=?', images: const []),
+        bank.questions[1],
+      ],
+    );
+    await a.store.save(aSource.copyWith(banks: [changedBank]));
+    await a.db
+        .into(a.db.practiceQuestionRows)
+        .insertOnConflictUpdate(
+          PracticeQuestionRowsCompanion(
+            bankId: const Value('b1'),
+            id: const Value('q1'),
+            ord: const Value(0),
+            payloadJson: Value(
+              jsonEncode(changedBank.questions.first.toJson()),
+            ),
+            updatedAt: const Value(2000),
+            deletedAt: const Value<int?>(null),
+          ),
+        );
+
+    await a.service().syncNow(passphrase: 'shared-secret');
+    await b.service().syncNow(passphrase: 'shared-secret');
+    final loadedB = await b.store.load();
+    final q1 = loadedB.banks.single.questions.first;
+    expect(q1.stem, '新题干：2+2=?');
+    expect(q1.images, [localImage]);
+  });
+
+  test('口令轮换：合并旧包后清理远端，旧口令失效、新口令可继续同步', () async {
+    final cloud = _SharedCloud();
+    final a = _deviceFor(cloud);
+    final b = _deviceFor(cloud);
+    await a.store.save(_sample());
+    await a.service().syncNow(passphrase: 'old-secret');
+    await b.service().syncNow(passphrase: 'old-secret');
+
+    final bData = await b.store.load();
+    final stats = Map<String, PracticeQuestionStats>.of(bData.stats);
+    stats[statsKey('b1', 'q1')] = stats[statsKey('b1', 'q1')]!.copyWith(
+      attempts: 2,
+      correct: 2,
+    );
+    await b.store.save(bData.copyWith(stats: stats));
+    await b.service().syncNow(passphrase: 'old-secret');
+    final aid = (await a.repo.load()).deviceId;
+    final bid = (await b.repo.load()).deviceId;
+    expect(cloud.files.keys.toSet(), {aid, bid});
+
+    await a.repo.saveAutoSync(true, passphrase: 'old-secret');
+    final rotation = await a.service().rotatePassphrase(
+      oldPassphrase: 'old-secret',
+      newPassphrase: 'new-secret',
+    );
+    expect(rotation.packagesRead, 2);
+    expect(rotation.peersMerged, 1);
+    expect((await a.store.load()).statsFor('b1', 'q1').attempts, 2);
+    expect(cloud.files.keys.toSet(), {aid});
+    final newPackage = await _openPackage(cloud.files[aid]!, 'new-secret');
+    expect(newPackage['format_version'], practiceFormatVersion);
+    await expectLater(
+      _openPackage(cloud.files[aid]!, 'old-secret'),
+      throwsA(isA<SyncPassphraseException>()),
+    );
+    expect(await a.repo.readStoredPassphrase(), 'new-secret');
+
+    await expectLater(
+      b.service().syncNow(passphrase: 'old-secret'),
+      throwsA(isA<SyncPassphraseException>()),
+    );
+    final bNew = await b.service().syncNow(passphrase: 'new-secret');
+    expect(bNew.peersMerged, 1);
+    final aNew = await a.service().syncNow(passphrase: 'new-secret');
+    expect(aNew.peersMerged, 1);
+    expect((await b.store.load()).statsFor('b1', 'q1').attempts, 2);
+    expect(cloud.files.keys.toSet(), {aid, bid});
   });
 
   test('增量包缺少基线时跳过并回退全量，新设备仍能拿到数据', () async {

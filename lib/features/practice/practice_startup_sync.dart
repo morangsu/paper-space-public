@@ -29,9 +29,10 @@ Future<PracticeStartupSyncOutcome> runStartupPracticeSync({
   required PracticeSyncSettingsRepository settingsRepo,
   required PracticeSyncService service,
   required Future<void> Function() prepare,
+  String? storedPassphrase,
 }) async {
   try {
-    final settings = await settingsRepo.load();
+    final settings = await settingsRepo.loadForSync();
     if (!settings.autoSync) {
       return const PracticeStartupSyncOutcome(
         ran: false,
@@ -44,7 +45,8 @@ Future<PracticeStartupSyncOutcome> runStartupPracticeSync({
         skippedReason: 'medium-not-configured',
       );
     }
-    final passphrase = await settingsRepo.readStoredPassphrase();
+    final passphrase =
+        storedPassphrase ?? await settingsRepo.readStoredPassphrase();
     if (passphrase == null || passphrase.trim().length < 6) {
       return const PracticeStartupSyncOutcome(
         ran: false,

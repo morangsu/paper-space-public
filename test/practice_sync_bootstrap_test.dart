@@ -60,4 +60,26 @@ void main() {
     expect(service.passphrase, 'auto-key');
     expect(find.text('boot'), findsOneWidget);
   });
+
+  testWidgets('未存口令时只做一次安全存储探测，不打开刷题库、不触发同步', (tester) async {
+    final secrets = InMemoryPracticeSyncSecretStore();
+    var opened = false;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          practiceSyncSecretStoreProvider.overrideWithValue(secrets),
+          practiceDatabaseProvider.overrideWith((ref) {
+            opened = true;
+            throw StateError('不应打开刷题数据库');
+          }),
+        ],
+        child: const MaterialApp(
+          home: PracticeSyncBootstrap(child: Scaffold(body: Text('boot'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(opened, isFalse);
+    expect(find.text('boot'), findsOneWidget);
+  });
 }

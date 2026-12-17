@@ -42,6 +42,7 @@ void main() {
       find.byKey(const ValueKey('practice-sync-webdav-url')),
       findsOneWidget,
     );
+    expect(find.byKey(const ValueKey('practice-sync-rotate')), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const ValueKey('practice-sync-webdav-url')),
@@ -130,16 +131,28 @@ void main() {
     await tester.pumpAndSettle();
 
     final incremental = find.byKey(const ValueKey('practice-sync-incremental'));
+    final progress = find.byKey(const ValueKey('practice-sync-progress'));
     final auto = find.byKey(const ValueKey('practice-sync-auto'));
     expect(incremental, findsOneWidget);
+    expect(progress, findsOneWidget);
     expect(auto, findsOneWidget);
     expect(tester.widget<SwitchListTile>(incremental).value, isTrue);
+    expect(tester.widget<SwitchListTile>(progress).value, isTrue);
     await tester.tap(incremental);
     await tester.pumpAndSettle();
     expect((await repo.load()).incremental, isFalse);
     await tester.tap(incremental);
     await tester.pumpAndSettle();
     expect((await repo.load()).incremental, isTrue);
+
+    await tester.tap(progress);
+    await tester.pumpAndSettle();
+    expect((await repo.load()).syncProgress, isFalse);
+    expect(tester.widget<SwitchListTile>(progress).value, isFalse);
+    await tester.tap(progress);
+    await tester.pumpAndSettle();
+    expect((await repo.load()).syncProgress, isTrue);
+    expect(tester.widget<SwitchListTile>(progress).value, isTrue);
 
     await tester.enterText(
       find.byKey(const ValueKey('practice-sync-webdav-url')),

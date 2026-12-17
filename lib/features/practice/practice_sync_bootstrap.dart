@@ -28,10 +28,17 @@ class _PracticeSyncBootstrapState extends ConsumerState<PracticeSyncBootstrap> {
 
   Future<void> _run() async {
     try {
+      // 先用一次安全存储探测做闸门：没有存口令（未开启自动同步）时
+      // 不打开 practice.sqlite、不构造同步服务，避免给未使用刷题的启动加开销。
+      final stored = await ref
+          .read(practiceSyncSecretStoreProvider)
+          .readPassphrase();
+      if (stored == null || stored.trim().length < 6) return;
       final outcome = await runStartupPracticeSync(
         settingsRepo: ref.read(practiceSyncSettingsRepositoryProvider),
         service: ref.read(practiceSyncServiceProvider),
         prepare: () => ref.read(practiceRepositoryProvider).load(),
+        storedPassphrase: stored,
       );
       if (outcome.ran) {
         // 同步服务直接从 SQLite 合并；让仓储丢掉旧缓存。

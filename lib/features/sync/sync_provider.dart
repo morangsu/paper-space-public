@@ -1,28 +1,19 @@
 import 'sync_models.dart';
 
-/// 刷题图片资产文件名：`practice_asset.<sha256>.b64`。
+/// 设备 ID 是否可安全拼进同步文件名。
 ///
-/// 资产文件与同步包分开存，避免题目内嵌图片把主包撑大；
-/// 文件名只含内容哈希，所有受支持介质都把内容当 UTF-8 文本（内部是加密后的 base64）。
-final RegExp _practiceAssetName = RegExp(
-  r'^practice_asset\.[0-9a-f]{64}\.b64$',
-);
+/// 刷题口令轮换会按对端设备 ID 删除旧包；对端包里的 ID 属于外部输入，
+/// 必须在拼路径前限制字符集，避免路径穿越。
+bool isSafeSyncDeviceId(String deviceId) =>
+    RegExp(r'^[A-Za-z0-9._-]{1,128}$').hasMatch(deviceId);
 
-bool isPracticeAssetName(String name) => _practiceAssetName.hasMatch(name);
-
-/// 可选能力：按文件名读写刷题图片资产。
+/// 可选能力：删除某台设备在介质里的同步包。
 ///
-/// Folder / WebDAV / GitHub / Gitee 都实现；SAF 只用手动同步、不用于刷题同步。
-/// 资产名由 [isPracticeAssetName] 校验，调用方不得传路径分隔符。
-abstract interface class SyncAssetProvider {
-  /// 资产是否已在远端存在（图片内容寻址，存在即可跳过上传）。
-  Future<bool> hasAsset(String name);
-
-  /// 读取资产原始文本；不存在返回 null。
-  Future<String?> readAsset(String name);
-
-  /// 写入/覆盖一份资产文本。
-  Future<void> writeAsset(String name, String content);
+/// 刷题口令轮换会先合并旧包，再删除旧口令的包并写入新包；Folder / WebDAV /
+/// GitHub / Gitee 实现；SAF 不参与刷题同步。
+abstract interface class SyncPackageDeleter {
+  /// 删除该设备的同步包；不存在时视为成功。
+  Future<void> deletePackage(String deviceId);
 }
 
 /// 同步介质抽象：只管「把一段文本读出来 / 写下去」，不碰加密与合并。

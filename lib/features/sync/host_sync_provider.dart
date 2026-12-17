@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -11,16 +12,18 @@ import 'sync_provider.dart';
 ///
 /// 两个平台都用仓库 contents 接口：列目录、raw 读取、按旧 blob SHA 写入。
 /// 差异：GitHub 新建和更新都用 PUT；Gitee 新建用 POST、更新用 PUT。
-class HostSyncProvider implements SyncProvider, SyncAssetProvider {
+class HostSyncProvider implements SyncProvider, SyncPackageDeleter {
   HostSyncProvider({
     required this.config,
     http.Client? client,
     this.timeout = const Duration(seconds: 30),
-  }) : _client = client ?? http.Client();
+  }) : _client = client ?? http.Client(),
+       _ownsClient = client == null;
 
   final HostSyncConfig config;
   final Duration timeout;
-  final http.Client _client;
+  http.Client _client;
+  final bool _ownsClient;
 
   String get _label => config.label;
 
@@ -38,6 +41,68 @@ class HostSyncProvider implements SyncProvider, SyncAssetProvider {
     },
     'authorization': 'Bearer ${config.token}',
   };
+
+  /// 网络错误后换掉底层客户端：宁可多一次握手，也不让一次坏连接
+  /// 拖垮本次同步的全部后续请求。注入的测试客户端不替换。
+  void _resetClientIfOwned() {
+    if (!_ownsClient) return;
+    try {
+      _client.close();
+    } on Object {
+      // 关闭失败不影响新建客户端。
+    }
+    _client = http.Client();
+  }
+
+  /// GET 失败时重试短暂 TLS/连接错误；GitHub/Gitee 在部分网络下会偶发
+  /// 握手中断（`HandshakeException`），重试比直接让整次同步失败更稳。
+  /// 超时不重试，避免网络不可达时等太久。
+  Future<http.Response> _getWithRetry(
+    Uri uri, {
+    Map<String, String>? headers,
+    int attempts = 4,
+  }) async {
+    Object? last;
+    for (var attempt = 0; attempt < attempts; attempt++) {
+      try {
+        return await _client.get(uri, headers: headers).timeout(timeout);
+      } on TimeoutException {
+        rethrow;
+      } on http.ClientException catch (e) {
+        last = e;
+      } on IOException catch (e) {
+        last = e;
+      }
+      if (attempt < attempts - 1) {
+        _resetClientIfOwned();
+        await Future<void>.delayed(Duration(milliseconds: 250 * (attempt + 1)));
+      }
+    }
+    throw last ?? const SyncIoException('网络请求失败');
+  }
+
+  Future<http.Response> _sendWithRetry(
+    Future<http.Response> Function() send, {
+    int attempts = 3,
+  }) async {
+    Object? last;
+    for (var attempt = 0; attempt < attempts; attempt++) {
+      try {
+        return await send().timeout(timeout);
+      } on TimeoutException {
+        rethrow;
+      } on http.ClientException catch (e) {
+        last = e;
+      } on IOException catch (e) {
+        last = e;
+      }
+      if (attempt < attempts - 1) {
+        _resetClientIfOwned();
+        await Future<void>.delayed(Duration(milliseconds: 250 * (attempt + 1)));
+      }
+    }
+    throw last ?? const SyncIoException('网络请求失败');
+  }
 
   Uri _contentsUri(String path, {String? ref}) {
     final repo = config.normalizedRepo;
@@ -70,9 +135,7 @@ class HostSyncProvider implements SyncProvider, SyncAssetProvider {
               : null,
         );
     try {
-      final response = await _client
-          .get(uri, headers: _headers)
-          .timeout(timeout);
+      final response = await _getWithRetry(uri, headers: _headers);
       if (response.statusCode == 401 || response.statusCode == 403) {
         throw SyncAuthException('$_label 拒绝了 Token，或 Token 没有读该仓库的权限');
       }
@@ -91,20 +154,19 @@ class HostSyncProvider implements SyncProvider, SyncAssetProvider {
     if (!config.isComplete) return false;
     final branch = config.normalizedBranch;
     try {
-      final response = await _client
-          .get(
-            _contentsUri(config.directoryPath, ref: branch),
-            headers: _headers,
-          )
-          .timeout(timeout);
+      final response = await _getWithRetry(
+        _contentsUri(config.directoryPath, ref: branch),
+        headers: _headers,
+      );
       if (response.statusCode == 401 || response.statusCode == 403) {
         throw SyncAuthException('$_label 拒绝了 Token，或 Token 没有读该仓库的权限');
       }
       if (response.statusCode == 404) {
         // 目录可能还没建；但分支名写错也要明确判为不可用。
-        final repoResponse = await _client
-            .get(_repoUri(), headers: _headers)
-            .timeout(timeout);
+        final repoResponse = await _getWithRetry(
+          _repoUri(),
+          headers: _headers,
+        );
         if (repoResponse.statusCode == 401 || repoResponse.statusCode == 403) {
           throw SyncAuthException('$_label 拒绝了 Token，或 Token 没有读该仓库的权限');
         }
@@ -173,41 +235,30 @@ class HostSyncProvider implements SyncProvider, SyncAssetProvider {
     }
   }
 
-  String _assetPath(String name) {
-    if (!isPracticeAssetName(name)) {
-      throw const SyncFormatException('非法刷题图片资产名');
+  @override
+  Future<void> deletePackage(String deviceId) async {
+    if (!isSafeSyncDeviceId(deviceId)) {
+      throw const SyncFormatException('非法设备标识');
     }
-    final dir = config.directoryPath;
-    return dir.isEmpty ? name : '$dir/$name';
-  }
-
-  @override
-  Future<bool> hasAsset(String name) async {
-    final path = _assetPath(name);
-    return await _statFile(path, config.normalizedBranch) != null;
-  }
-
-  @override
-  Future<String?> readAsset(String name) =>
-      _readFile(_assetPath(name), config.normalizedBranch);
-
-  @override
-  Future<void> writeAsset(String name, String content) async {
-    final path = _assetPath(name);
     final branch = config.normalizedBranch;
-    final encoded = base64Encode(utf8.encode(content));
+    final path = config.pathForFile(deviceId);
     for (var attempt = 0; attempt < 2; attempt++) {
       final existing = await _statFile(path, branch);
-      final response = await _writeFile(
+      if (existing == null) return;
+      final sha = existing.sha;
+      if (sha == null || sha.isEmpty) {
+        throw SyncIoException('$_label 无法删除旧同步包（缺少文件 SHA）');
+      }
+      final response = await _deleteFile(
         path: path,
         branch: branch,
-        content: encoded,
-        sha: existing?.sha,
+        sha: sha,
         message:
-            'practice-asset(${config.host}): $name ${DateTime.now().toUtc().toIso8601String()}',
+            'sync-delete(${config.host}): $deviceId ${DateTime.now().toUtc().toIso8601String()}',
       );
+      if (response.statusCode == 404) return;
       if (response.statusCode == 401 || response.statusCode == 403) {
-        throw SyncAuthException('$_label 拒绝了 Token，或 Token 没有写该仓库的权限');
+        throw SyncAuthException('$_label 拒绝了 Token，或 Token 没有删除仓库文件的权限');
       }
       if ((response.statusCode == 409 || response.statusCode == 422) &&
           attempt == 0) {
@@ -229,9 +280,10 @@ class HostSyncProvider implements SyncProvider, SyncAssetProvider {
   ) async {
     late http.Response response;
     try {
-      response = await _client
-          .get(_contentsUri(directory, ref: branch), headers: _headers)
-          .timeout(timeout);
+      response = await _getWithRetry(
+        _contentsUri(directory, ref: branch),
+        headers: _headers,
+      );
     } on TimeoutException {
       throw SyncIoException('$_label 列目录超时');
     } on Exception {
@@ -276,9 +328,10 @@ class HostSyncProvider implements SyncProvider, SyncAssetProvider {
     if (config.host == syncHostGitee) {
       late http.Response response;
       try {
-        response = await _client
-            .get(_contentsUri(path, ref: branch), headers: _headers)
-            .timeout(timeout);
+        response = await _getWithRetry(
+          _contentsUri(path, ref: branch),
+          headers: _headers,
+        );
       } on TimeoutException {
         throw SyncIoException('$_label 读取超时');
       } on Exception {
@@ -333,9 +386,7 @@ class HostSyncProvider implements SyncProvider, SyncAssetProvider {
         if (raw && config.host == syncHostGithub)
           'accept': 'application/vnd.github.raw+json',
       };
-      response = await _client
-          .get(Uri.parse(url), headers: headers)
-          .timeout(timeout);
+      response = await _getWithRetry(Uri.parse(url), headers: headers);
     } on TimeoutException {
       throw SyncIoException('$_label 读取超时');
     } on Exception {
@@ -360,9 +411,10 @@ class HostSyncProvider implements SyncProvider, SyncAssetProvider {
   Future<HostSyncFile?> _statFile(String path, String branch) async {
     late http.Response response;
     try {
-      response = await _client
-          .get(_contentsUri(path, ref: branch), headers: _headers)
-          .timeout(timeout);
+      response = await _getWithRetry(
+        _contentsUri(path, ref: branch),
+        headers: _headers,
+      );
     } on TimeoutException {
       throw SyncIoException('$_label 读取文件信息超时');
     } on Exception {
@@ -409,21 +461,59 @@ class HostSyncProvider implements SyncProvider, SyncAssetProvider {
       'content-type': 'application/json; charset=utf-8',
     };
     try {
-      if (config.host == syncHostGitee) {
-        final method = sha == null ? 'POST' : 'PUT';
-        final request = http.Request(method, uri)
-          ..headers.addAll(headers)
-          ..body = body;
-        return await _client
-            .send(request)
-            .timeout(timeout)
-            .then(http.Response.fromStream);
-      }
-      return await _client
-          .put(uri, headers: headers, body: body)
-          .timeout(timeout);
+      return await _sendWithRetry(() async {
+        if (config.host == syncHostGitee) {
+          final method = sha == null ? 'POST' : 'PUT';
+          final request = http.Request(method, uri)
+            ..headers.addAll(headers)
+            ..body = body;
+          return await _client.send(request).then(http.Response.fromStream);
+        }
+        return await _client.put(uri, headers: headers, body: body);
+      });
     } on TimeoutException {
       throw SyncIoException('$_label 写入超时');
+    } on Exception {
+      throw SyncIoException('$_label 不可达，检查网络或代理');
+    }
+  }
+
+  Future<http.Response> _deleteFile({
+    required String path,
+    required String branch,
+    required String sha,
+    required String message,
+  }) async {
+    final uri = _contentsUri(path);
+    final headers = {
+      ..._headers,
+      'content-type': 'application/json; charset=utf-8',
+    };
+    try {
+      return await _sendWithRetry(() async {
+        if (config.host == syncHostGitee) {
+          final deleteUri = uri.replace(
+            queryParameters: {
+              ...uri.queryParameters,
+              'sha': sha,
+              'message': message,
+              'branch': branch,
+            },
+          );
+          return await _client.delete(deleteUri, headers: headers);
+        }
+        return await _client.delete(
+          uri,
+          headers: headers,
+          body: jsonEncode(<String, dynamic>{
+            'message': message,
+            'sha': sha,
+            'branch': branch,
+          }),
+        );
+      });
+    } on TimeoutException {
+      throw SyncIoException('$_label 删除旧同步包超时');
     } on Exception {
       throw SyncIoException('$_label 不可达，检查网络或代理');
     }

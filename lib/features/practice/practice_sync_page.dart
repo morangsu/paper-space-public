@@ -133,6 +133,34 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
     }
   }
 
+  Future<void> _setProgress(bool enabled) async {
+    if (_busy) return;
+    final repo = ref.read(practiceSyncSettingsRepositoryProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    final wasEnabled = _settings?.syncProgress ?? true;
+    try {
+      await repo.saveSyncProgress(enabled);
+      // 从关闭切回开启：此前跳过的对端统计已经记成「已合并序号」，
+      // 清空对端历史后下一次同步会重新读取现有包，才能补回进度。
+      if (enabled && !wasEnabled) {
+        await ref.read(practiceSyncServiceProvider).resetPeerMergeHistory();
+      }
+      final settings = await repo.load();
+      if (!mounted) return;
+      setState(() => _settings = settings);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            enabled ? '已开启作答进度同步；下次同步会重新合并对端现有进度' : '已关闭作答进度同步；之后只同步题库与题目纯文本',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text('保存进度同步开关失败：$e')));
+    }
+  }
+
   String? _validateMediumFields() {
     switch (_medium) {
       case practiceMediumWebDav:
@@ -342,6 +370,74 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
     }
   }
 
+  Future<void> _rotatePassphrase() async {
+    if (_busy) return;
+    final current = _passphrase.text.trim();
+    final problem = _validateMediumFields();
+    if (problem != null) {
+      setState(() {
+        _error = problem;
+        _result = null;
+      });
+      return;
+    }
+    if (current.length < 6) {
+      setState(() {
+        _error = '轮换前请先在口令框填入当前口令（至少 6 位）';
+        _result = null;
+      });
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    final next = await showDialog<String>(
+      context: context,
+      builder: (context) =>
+          _PracticeRotatePassphraseDialog(oldPassphrase: current),
+    );
+    if (next == null || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _result = null;
+    });
+    try {
+      await _saveConfig();
+      // 首次升级后可能还没打开过刷题页；先触发旧 JSON → SQLite 迁移，避免空包覆盖远端。
+      await ref.read(practiceRepositoryProvider).load();
+      final rotation = await ref
+          .read(practiceSyncServiceProvider)
+          .rotatePassphrase(oldPassphrase: current, newPassphrase: next);
+      _passphrase.text = next;
+      ref.invalidate(practiceRepositoryProvider);
+      ref.invalidate(practiceDataProvider);
+      final settings = await ref
+          .read(practiceSyncSettingsRepositoryProvider)
+          .load();
+      if (!mounted) return;
+      setState(() {
+        _settings = settings;
+        _busy = false;
+      });
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            '口令已轮换：已合并 ${rotation.packagesRead} 份旧刷题包并从远端清理，'
+            '新包已用新口令写入；其他设备需改用新口令后重新同步',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = describeSyncError(e);
+      });
+      messenger.showSnackBar(
+        SnackBar(content: Text('轮换口令失败：${describeSyncError(e)}')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
@@ -459,13 +555,26 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
                 subtitle: Text(
                   _settings?.incremental ?? true
                       ? '首次或无可用基线时全量；之后只上传变化的行'
-                      : '关闭：每次推送完整包（图片仍拆成资产文件）',
+                      : '关闭：每次推送完整包（仍不含图片等媒体）',
                   style: const TextStyle(fontSize: 12, height: 1.5),
                 ),
                 value: _settings?.incremental ?? true,
                 onChanged: (_busy || _settings == null)
                     ? null
                     : _setIncremental,
+              ),
+              SwitchListTile(
+                key: const ValueKey('practice-sync-progress'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('作答进度同步', style: TextStyle(fontSize: 14)),
+                subtitle: Text(
+                  _settings?.syncProgress ?? true
+                      ? '同步每题作答统计、错题本与主观题记录；题目里的图片等媒体始终不同步'
+                      : '已关闭：只同步题库与题目纯文本，不发送也不接收作答进度',
+                  style: const TextStyle(fontSize: 12, height: 1.5),
+                ),
+                value: _settings?.syncProgress ?? true,
+                onChanged: (_busy || _settings == null) ? null : _setProgress,
               ),
               SwitchListTile(
                 key: const ValueKey('practice-sync-auto'),
@@ -490,7 +599,8 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
               const SizedBox(height: 4),
               Text(
                 '两台设备要填同一个口令。开启自动同步时口令存系统安全存储（关闭时清除）；'
-                '未开启时只在本次同步中使用，不落盘。',
+                '未开启时只在本次同步中使用，不落盘。轮换口令会先合并现有旧包，'
+                '再删除远端旧包并用新口令重写本机包。',
                 style: TextStyle(
                   fontSize: 12,
                   height: 1.6,
@@ -520,17 +630,29 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
                 ),
               ),
               const SizedBox(height: 12),
-              FilledButton.icon(
-                key: const ValueKey('practice-sync-now'),
-                onPressed: _busy ? null : _sync,
-                icon: _busy
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.sync_rounded),
-                label: Text(_busy ? '同步中…' : '双向同步'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    key: const ValueKey('practice-sync-now'),
+                    onPressed: _busy ? null : _sync,
+                    icon: _busy
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.sync_rounded),
+                    label: Text(_busy ? '同步中…' : '双向同步'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('practice-sync-rotate'),
+                    onPressed: _busy ? null : _rotatePassphrase,
+                    icon: const Icon(Icons.key_rounded),
+                    label: const Text('轮换口令'),
+                  ),
+                ],
               ),
             ],
           ),
@@ -555,9 +677,10 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
         ],
         const SizedBox(height: 16),
         Text(
-          '只同步刷题库、题目和每题统计。不同步：未完成练习断点、AI 判分设置、'
-          'FSRS 卡库。大图拆成独立加密资产文件，主包只留引用（小图仍内嵌）；'
-          '旧版同步页与新版互不兼容，两台设备需一起升级。同步前仍可在刷题页导出备份。',
+          '只同步题库、题目纯文本与可选的作答进度（每题统计/错题本）。'
+          '不同步：图片等媒体、未完成练习断点、AI 判分设置、FSRS 卡库；'
+          '题目里的图片只保留在本机。口令轮换会合并并清理远端旧刷题包；'
+          '旧版刷题包与新版互不兼容，两台设备需一起升级。同步前仍可在刷题页导出备份。',
           style: TextStyle(fontSize: 12, height: 1.75, color: t.colors.hint),
         ),
       ],
@@ -769,9 +892,8 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
           Text(
             report.pushed
                 ? '${report.incremental ? '增量' : '全量'}推送 ${report.rowsSent}/${report.rowsTotal} 行 · '
-                      '图片资产 上传 ${report.assetsUploaded} / 下载 ${report.assetsDownloaded} · '
                       '上传 ${_formatBytes(report.bytesUploaded)}'
-                : '数据没有变化，未重复写包；图片资产 下载 ${report.assetsDownloaded}',
+                : '数据没有变化，未重复写包',
             style: TextStyle(fontSize: 12, height: 1.6, color: t.colors.text2),
           ),
           for (final warning in report.warnings) ...[
@@ -800,5 +922,97 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
     String two(int value) => value < 10 ? '0$value' : '$value';
     return '${at.year}-${two(at.month)}-${two(at.day)} '
         '${two(at.hour)}:${two(at.minute)}';
+  }
+}
+
+/// 刷题同步口令轮换：当前口令已在页面口令框确认，再输两遍新口令。
+class _PracticeRotatePassphraseDialog extends StatefulWidget {
+  const _PracticeRotatePassphraseDialog({required this.oldPassphrase});
+
+  final String oldPassphrase;
+
+  @override
+  State<_PracticeRotatePassphraseDialog> createState() =>
+      _PracticeRotatePassphraseDialogState();
+}
+
+class _PracticeRotatePassphraseDialogState
+    extends State<_PracticeRotatePassphraseDialog> {
+  final _next = TextEditingController();
+  final _confirm = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _next.dispose();
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final a = _next.text.trim();
+    final b = _confirm.text.trim();
+    if (a.length < 6) {
+      setState(() => _error = '新口令至少 6 位');
+      return;
+    }
+    if (a == widget.oldPassphrase.trim()) {
+      setState(() => _error = '新口令不能和当前口令一样');
+      return;
+    }
+    if (a != b) {
+      setState(() => _error = '两次输入的新口令不一致');
+      return;
+    }
+    Navigator.pop(context, a);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('轮换刷题同步口令'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '会先用当前口令解开并合并现有刷题包，随后删除远端旧口令的刷题包，'
+            '再用新口令写入本机全量包。其他设备必须改用新口令后才能同步；'
+            '如果轮换中途失败，本机数据不会丢，可重试或先手动同步。',
+            style: TextStyle(fontSize: 12, height: 1.5),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _next,
+            obscureText: true,
+            autofocus: true,
+            decoration: const InputDecoration(hintText: '新口令（至少 6 位）'),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _confirm,
+            obscureText: true,
+            decoration: const InputDecoration(hintText: '再输一遍新口令'),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _error!,
+              style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('确认轮换')),
+      ],
+    );
   }
 }

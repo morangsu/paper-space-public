@@ -119,4 +119,67 @@ void main() {
     expect(prepareCalls, 1);
     expect(service.calls, 1);
   });
+
+  test('loadForSync 只读取当前介质的凭据，且不读取同步口令', () async {
+    final counting = _CountingSecretStore();
+    final db = PracticeDatabase.inMemory();
+    addTearDown(db.close);
+    final repository = PracticeSyncSettingsRepository(db, secrets: counting);
+    await repository.saveMedium('webdav');
+    await repository.saveWebDav(
+      url: 'https://dav.example.com/dav/',
+      user: 'me',
+      password: 'webdav-pass',
+      directory: 'practice',
+    );
+    await repository.saveGithub(
+      repo: 'me/practice',
+      branch: 'main',
+      directory: 'practice',
+      token: 'github-token',
+    );
+    await repository.saveAutoSync(true, passphrase: 'stored-secret');
+    counting.reset();
+
+    final settings = await repository.loadForSync();
+    expect(settings.webdavPassword, 'webdav-pass');
+    expect(settings.githubToken, isEmpty);
+    expect(counting.webdavReads, 1);
+    expect(counting.githubReads, 0);
+    expect(counting.giteeReads, 0);
+    expect(counting.passphraseReads, 0);
+  });
+}
+
+class _CountingSecretStore extends InMemoryPracticeSyncSecretStore {
+  int webdavReads = 0;
+  int githubReads = 0;
+  int giteeReads = 0;
+  int passphraseReads = 0;
+
+  void reset() {
+    webdavReads = 0;
+    githubReads = 0;
+    giteeReads = 0;
+    passphraseReads = 0;
+  }
+
+  @override
+  Future<String?> readWebDavPassword() {
+    webdavReads++;
+    return super.readWebDavPassword();
+  }
+
+  @override
+  Future<String?> readHostToken(String host) {
+    if (host == 'github') githubReads++;
+    if (host == 'gitee') giteeReads++;
+    return super.readHostToken(host);
+  }
+
+  @override
+  Future<String?> readPassphrase() {
+    passphraseReads++;
+    return super.readPassphrase();
+  }
 }

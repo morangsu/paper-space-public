@@ -7,7 +7,7 @@ import '../sync/sync_crypto.dart';
 import '../sync/sync_models.dart';
 import '../sync/sync_provider.dart';
 import 'practice_database.dart';
-import 'practice_sync_assets.dart';
+import 'practice_models.dart';
 import 'practice_sync_medium.dart';
 import 'practice_sync_settings.dart';
 import 'practice_sync_state.dart';
@@ -27,8 +27,6 @@ class PracticeSyncReport {
     this.incremental = false,
     this.rowsSent = 0,
     this.rowsTotal = 0,
-    this.assetsUploaded = 0,
-    this.assetsDownloaded = 0,
   });
 
   final DateTime at;
@@ -45,10 +43,29 @@ class PracticeSyncReport {
   final bool incremental;
   final int rowsSent;
   final int rowsTotal;
-  final int assetsUploaded;
-  final int assetsDownloaded;
 
   int get changedRows => banksChanged + questionsChanged + statsChanged;
+}
+
+/// 一次刷题同步口令轮换的结果（供页面提示与测试用）。
+class PracticePassphraseRotationResult {
+  const PracticePassphraseRotationResult({
+    required this.at,
+    required this.packagesRead,
+    required this.peersMerged,
+    required this.banksChanged,
+    required this.questionsChanged,
+    required this.statsChanged,
+    required this.bytesUploaded,
+  });
+
+  final DateTime at;
+  final int packagesRead;
+  final int peersMerged;
+  final int banksChanged;
+  final int questionsChanged;
+  final int statsChanged;
+  final int bytesUploaded;
 }
 
 typedef PracticeSyncProviderFactory = Future<SyncProvider> Function(
@@ -57,13 +74,14 @@ typedef PracticeSyncProviderFactory = Future<SyncProvider> Function(
 
 /// 独立刷题同步：自己的包、自己的口令、自己的云端配置。
 ///
-/// v2 协议：
+/// v3 协议：
 /// - 每台设备用单调 `seq` 标识自己发出的包；`seen` 在信封里回传各对端已合并的 seq；
 /// - `baseline` 是所有已知对端都确认过的包快照指纹，下一包只发相对 baseline 变化的行；
 /// - 已经合并过的包序号存 `peerHistory`，用来校验增量包 `base_seq`；
 /// - 行按 `updated_at` LWW，删除用墓碑；同时间用内容确定性裁决；
-/// - 大图片拆成独立的加密资产文件（`PracticeAssetCipher` + `SyncAssetProvider`），
-///   主包只留 `asset://<sha>` 引用；小图仍内嵌。
+/// - 题目只同步纯文本：题目 payload 里的 `images` 在发送前移除，合并时保留
+///   本机已有图片，不接收对端图片；可选同步每题作答进度（`stats`）；
+/// - 口令轮换先合并并删除所有旧口令刷题包，再用新口令写入本机全量包。
 class PracticeSyncService {
   PracticeSyncService(
     this._db,
@@ -75,7 +93,7 @@ class PracticeSyncService {
   final PracticeSyncSettingsRepository _settings;
   final PracticeSyncProviderFactory _providerFactory;
 
-  static const int _packageSchemaVersion = 2;
+  static const int _packageSchemaVersion = 3;
 
   Future<void> _tail = Future<void>.value();
 
@@ -102,7 +120,7 @@ class PracticeSyncService {
       throw ArgumentError('刷题同步口令至少 6 位');
     }
     await _settings.ensureDeviceId();
-    final settings = await _settings.load();
+    final settings = await _settings.loadForSync();
     final provider = await _providerFactory(settings);
     if (!await provider.isReady()) {
       throw const SyncIoException('刷题同步配置不可用：请检查介质、账号/Token、仓库或目录');
@@ -137,15 +155,10 @@ class PracticeSyncService {
     var banksChanged = 0;
     var questionsChanged = 0;
     var statsChanged = 0;
-    var assetsDownloaded = 0;
     SyncPassphraseException? passphraseError;
     SyncFormatException? formatError;
     SyncIoException? ioError;
     Object? otherError;
-
-    final cipher = PracticeAssetCipher(secret);
-    final oldPayloads = await _questionPayloadMap();
-    final resolvedImages = <String, String>{};
 
     for (final pkg in peers) {
       final name = pkg.info.deviceName.trim().isEmpty
@@ -195,15 +208,10 @@ class PracticeSyncService {
           }
         }
 
-        final resolved = await _resolveIncomingQuestionAssets(
+        final counts = await _mergePackage(
           package,
-          provider: provider,
-          cipher: cipher,
-          oldPayloads: oldPayloads,
-          cache: resolvedImages,
+          includeProgress: settings.syncProgress,
         );
-        assetsDownloaded += resolved.downloaded;
-        final counts = await _mergePackage(resolved.package);
         state = state
             .withMergedPeerPackage(peerId, peerSeq)
             .withPeerAck(peerId, ackSeq);
@@ -278,7 +286,6 @@ class PracticeSyncService {
         warnings: List.unmodifiable(warnings),
         pushed: false,
         rowsTotal: _totalRowCount(rawPackage),
-        assetsDownloaded: assetsDownloaded,
       );
     }
 
@@ -303,12 +310,6 @@ class PracticeSyncService {
       outgoing.remove('base_seq');
     }
 
-    final prepared = await _prepareOutgoingQuestionAssets(
-      outgoing,
-      provider: provider,
-      cipher: cipher,
-    );
-    outgoing = prepared.package;
     final rowsSent = _totalRowCount(outgoing);
     final rowCounts = _packageHeaderRowCounts(
       outgoing,
@@ -350,8 +351,172 @@ class PracticeSyncService {
       incremental: useIncremental,
       rowsSent: rowsSent,
       rowsTotal: _totalRowCount(rawPackage),
-      assetsUploaded: prepared.uploaded,
-      assetsDownloaded: assetsDownloaded,
+    );
+  }
+
+  /// 口径变化（例如重新打开进度同步）后清空对端包历史，下一次同步按新口径
+  /// 重新合并对端现有包，并重新发一份全量包；本机包序号继续单调递增。
+  Future<void> resetPeerMergeHistory() => _serialize(() async {
+    final state = await _readState();
+    await _saveState(PracticeSyncState(localSeq: state.localSeq));
+  });
+
+  /// 轮换刷题同步口令。
+  ///
+  /// 用旧口令解开全部现有刷题包并合并到本机后，删除这些旧包（含本机旧包），
+  /// 再用新口令写入一份本机全量包。这样远端不会留下旧口令可解的刷题包；
+  /// 其他设备必须改用新口令后才能读出本机新包。
+  Future<PracticePassphraseRotationResult> rotatePassphrase({
+    required String oldPassphrase,
+    required String newPassphrase,
+  }) => _serialize(
+    () => _rotatePassphrase(
+      oldPassphrase: oldPassphrase,
+      newPassphrase: newPassphrase,
+    ),
+  );
+
+  Future<PracticePassphraseRotationResult> _rotatePassphrase({
+    required String oldPassphrase,
+    required String newPassphrase,
+  }) async {
+    final oldSecret = oldPassphrase.trim();
+    final newSecret = newPassphrase.trim();
+    if (oldSecret.length < 6) {
+      throw ArgumentError('刷题同步口令至少 6 位');
+    }
+    if (newSecret.length < 6) {
+      throw ArgumentError('新刷题同步口令至少 6 位');
+    }
+    if (oldSecret == newSecret) {
+      throw ArgumentError('新口令不能和旧口令一样');
+    }
+    await _settings.ensureDeviceId();
+    final settings = await _settings.loadForSync();
+    final provider = await _providerFactory(settings);
+    if (!await provider.isReady()) {
+      throw const SyncIoException('刷题同步配置不可用：请检查介质、账号/Token、仓库或目录');
+    }
+    final SyncPackageDeleter? deleter = provider is SyncPackageDeleter
+        ? provider as SyncPackageDeleter
+        : null;
+    if (deleter == null) {
+      throw const SyncIoException('当前同步介质不支持刷题口令轮换');
+    }
+
+    final ownId = settings.deviceId;
+    final incoming = await provider.readAll();
+    final practice =
+        <({SyncEnvelope envelope, Map<String, dynamic> package})>[];
+    for (final stored in incoming) {
+      if (stored.info.scope != syncScopePractice) continue;
+      final envelope = decodeSyncEnvelope(stored.text);
+      if (envelope.scope != syncScopePractice) continue;
+      final Uint8List clear;
+      try {
+        clear = await openSyncPayload(
+          passphrase: oldSecret,
+          envelope: envelope,
+        );
+      } on SyncPassphraseException {
+        throw const SyncPassphraseException('旧口令验证失败（解不开现有刷题同步包）');
+      }
+      final Object? decoded;
+      try {
+        decoded = jsonDecode(utf8.decode(clear));
+      } on FormatException {
+        throw const SyncFormatException('刷题同步包内容不是合法 JSON，无法轮换');
+      }
+      if (decoded is! Map) {
+        throw const SyncFormatException('刷题同步包内容不是 JSON 对象，无法轮换');
+      }
+      final package = Map<String, dynamic>.from(decoded);
+      try {
+        _validatePracticeFormat(package);
+        _requirePositiveInt(package, 'seq');
+      } on SyncFormatException catch (e) {
+        throw SyncFormatException('现有刷题包无法用于口令轮换：${e.message}');
+      }
+      practice.add((envelope: envelope, package: package));
+    }
+
+    // 没有远端包时没有可验证的旧密文；若自动同步存了口令，至少核对一次。
+    if (practice.isEmpty && settings.autoSync) {
+      final stored = await _settings.readStoredPassphrase();
+      if (stored != null &&
+          stored.trim().isNotEmpty &&
+          stored.trim() != oldSecret) {
+        throw const SyncPassphraseException('旧口令验证失败（与已保存的同步口令不一致）');
+      }
+    }
+
+    // 先合并且确认全部旧包可读，再进行任何远端写入；失败时远端保持原样。
+    var state = await _readState();
+    var maxLocalSeq = state.localSeq;
+    var peersMerged = 0;
+    var banksChanged = 0;
+    var questionsChanged = 0;
+    var statsChanged = 0;
+    for (final item in practice) {
+      final seq = _requirePositiveInt(item.package, 'seq');
+      if (item.envelope.deviceId == ownId && seq > maxLocalSeq) {
+        maxLocalSeq = seq;
+      }
+      final counts = await _mergePackage(
+        item.package,
+        includeProgress: settings.syncProgress,
+      );
+      banksChanged += counts.banks;
+      questionsChanged += counts.questions;
+      statsChanged += counts.stats;
+      if (item.envelope.deviceId != ownId) peersMerged++;
+    }
+
+    // 删除全部旧口令的刷题包（包括本机旧包），随后写入新口令的本机全量包。
+    final ids = <String>{for (final item in practice) item.envelope.deviceId};
+    for (final id in ids) {
+      await deleter.deletePackage(id);
+    }
+
+    final now = DateTime.now().toUtc();
+    final rawPackage = await _buildRawPackage(settings, now: now);
+    final fingerprints = practiceFingerprintsOfPackage(rawPackage);
+    final nextSeq = maxLocalSeq + 1;
+    final outgoing = Map<String, dynamic>.from(rawPackage);
+    outgoing['seq'] = nextSeq;
+    outgoing['incremental'] = false;
+    outgoing.remove('base_seq');
+    final rowCounts = _packageHeaderRowCounts(outgoing, incremental: false);
+    final envelope = await sealSyncPayload(
+      passphrase: newSecret,
+      payload: utf8.encode(jsonEncode(outgoing)),
+      deviceId: ownId,
+      deviceName: settings.deviceName,
+      exportedAt: now,
+      rowCounts: rowCounts,
+      schemaVersion: _packageSchemaVersion,
+      scope: syncScopePractice,
+      seen: const {},
+    );
+    final text = encodeSyncEnvelope(envelope);
+
+    // 先持久化序号分配，再写远端：写成功后进程死亡也不会在下次复用同一个 seq。
+    final allocated = PracticeSyncState(localSeq: nextSeq);
+    await _saveState(allocated);
+    await provider.writeLocal(ownId, text);
+    await _saveState(allocated.withOwnPush(nextSeq, fingerprints, const {}));
+    await _settings.markSynced(now);
+    if (settings.autoSync) {
+      await _settings.saveAutoSync(true, passphrase: newSecret);
+    }
+    return PracticePassphraseRotationResult(
+      at: now,
+      packagesRead: practice.length,
+      peersMerged: peersMerged,
+      banksChanged: banksChanged,
+      questionsChanged: questionsChanged,
+      statsChanged: statsChanged,
+      bytesUploaded: utf8.encode(text).length,
     );
   }
 
@@ -375,13 +540,6 @@ class PracticeSyncService {
             value: state.encode(),
           ),
         );
-  }
-
-  Future<Map<String, String>> _questionPayloadMap() async {
-    final rows = await _db.select(_db.practiceQuestionRows).get();
-    return {
-      for (final row in rows) _rowKey(row.bankId, row.id): row.payloadJson,
-    };
   }
 
   Future<Map<String, dynamic>> _buildRawPackage(
@@ -416,199 +574,80 @@ class PracticeSyncService {
             'bank_id': row.bankId,
             'id': row.id,
             'ord': row.ord,
-            'payload': row.payloadJson,
+            'payload': _stripQuestionMedia(
+              row.payloadJson,
+              what: '本机题目 payload',
+            ),
             'updated_at': row.updatedAt,
             'deleted_at': row.deletedAt,
           },
       ],
       'stats': [
-        for (final row in stats)
-          <String, dynamic>{
-            'bank_id': row.bankId,
-            'question_id': row.questionId,
-            'payload': row.payloadJson,
-            'updated_at': row.updatedAt,
-            'deleted_at': row.deletedAt,
-          },
+        if (settings.syncProgress)
+          for (final row in stats)
+            <String, dynamic>{
+              'bank_id': row.bankId,
+              'question_id': row.questionId,
+              'payload': row.payloadJson,
+              'updated_at': row.updatedAt,
+              'deleted_at': row.deletedAt,
+            },
       ],
     };
   }
 
-  /// 大图转成独立资产：主包只留引用；返回上传数量和转换后的包。
-  Future<({Map<String, dynamic> package, int uploaded})>
-  _prepareOutgoingQuestionAssets(
-    Map<String, dynamic> package, {
-    required SyncProvider provider,
-    required PracticeAssetCipher cipher,
-  }) async {
-    final rows = _rows(package['questions']);
-    final SyncAssetProvider? assetProvider = provider is SyncAssetProvider
-        ? provider as SyncAssetProvider
-        : null;
-    if (rows.isEmpty || assetProvider == null) {
-      return (package: package, uploaded: 0);
-    }
-    final assets = <String, Uint8List>{};
-    final outRows = <Map<String, dynamic>>[];
-    for (final row in rows) {
-      final outRow = Map<String, dynamic>.from(row);
-      final payloadRaw = outRow['payload'];
-      if (payloadRaw is String) {
-        Map<String, dynamic>? payload;
-        try {
-          payload = _decodeJsonObject(payloadRaw, '题目 payload');
-        } on SyncFormatException {
-          payload = null;
-        }
-        final imagesRaw = payload?['images'];
-        if (payload != null && imagesRaw is List) {
-          var changed = false;
-          final imagesOut = <String>[];
-          for (final imageRaw in imagesRaw) {
-            if (imageRaw is! String) {
-              imagesOut.add('$imageRaw');
-              continue;
-            }
-            if (imageRaw.startsWith(practiceAssetRefPrefix)) {
-              imagesOut.add(imageRaw);
-              continue;
-            }
-            final image = parsePracticeImage(imageRaw);
-            if (image == null ||
-                image.bytes.length < practiceAssetOffloadThreshold) {
-              imagesOut.add(imageRaw);
-              continue;
-            }
-            final blob = encodePracticeAssetBlob(image);
-            final sha = practiceAssetSha(blob);
-            final name = practiceAssetNameFromSha(sha);
-            assets.putIfAbsent(name, () => blob);
-            imagesOut.add(practiceAssetRefFromSha(sha));
-            changed = true;
-          }
-          if (changed) {
-            payload['images'] = imagesOut;
-            outRow['payload'] = jsonEncode(payload);
-          }
-        }
+  /// 题目同步只发送纯文本：发送前从 payload 中移除图片/媒体键。
+  String _stripQuestionMedia(String payloadJson, {required String what}) {
+    final payload = _decodeJsonObject(payloadJson, what);
+    var changed = false;
+    for (final key in const ['images', 'image']) {
+      if (payload.containsKey(key)) {
+        payload.remove(key);
+        changed = true;
       }
-      outRows.add(outRow);
     }
-    var uploaded = 0;
-    for (final entry in assets.entries) {
-      // 内容寻址资产可能已由本机/对端上传过：探测存在就跳过，避免大图重复上传。
-      if (await assetProvider.hasAsset(entry.key)) continue;
-      await assetProvider.writeAsset(
-        entry.key,
-        await cipher.encrypt(entry.value),
-      );
-      uploaded++;
-    }
-    final result = Map<String, dynamic>.from(package);
-    result['questions'] = outRows;
-    return (package: result, uploaded: uploaded);
+    return changed ? jsonEncode(payload) : payloadJson;
   }
 
-  /// 接收端：把题目里的 `asset://<sha>` 还原回 data URL；
-  /// 同一题旧版本已含的相同图片不重新下载。
-  Future<({Map<String, dynamic> package, int downloaded})>
-  _resolveIncomingQuestionAssets(
-    Map<String, dynamic> package, {
-    required SyncProvider provider,
-    required PracticeAssetCipher cipher,
-    required Map<String, String> oldPayloads,
-    required Map<String, String> cache,
-  }) async {
-    final rows = _rows(package['questions']);
-    final SyncAssetProvider? assetProvider = provider is SyncAssetProvider
-        ? provider as SyncAssetProvider
-        : null;
-    var downloaded = 0;
-    final outRows = <Map<String, dynamic>>[];
-    for (final row in rows) {
-      final outRow = Map<String, dynamic>.from(row);
-      final payloadRaw = outRow['payload'];
-      if (payloadRaw is String && payloadRaw.contains(practiceAssetRefPrefix)) {
-        final payload = _decodeJsonObject(payloadRaw, '题目 payload');
-        final imagesRaw = payload['images'];
-        if (imagesRaw is List &&
-            imagesRaw.any(
-              (img) => img is String && img.startsWith(practiceAssetRefPrefix),
-            )) {
-          if (assetProvider == null) {
-            throw const SyncFormatException('当前同步介质不支持刷题图片资产读取');
-          }
-          final bankId = _optString(row, 'bank_id');
-          final questionId = _optString(row, 'id');
-          final localMatches = <String, String>{};
-          final oldPayload = oldPayloads[_rowKey(bankId, questionId)];
-          if (oldPayload != null) {
-            try {
-              final old = _decodeJsonObject(oldPayload, '本机题目 payload');
-              final oldImages = old['images'];
-              if (oldImages is List) {
-                for (final oldImage in oldImages) {
-                  if (oldImage is! String) continue;
-                  final parsed = parsePracticeImage(oldImage);
-                  if (parsed == null) continue;
-                  final sha = practiceAssetSha(encodePracticeAssetBlob(parsed));
-                  localMatches[sha] = oldImage;
-                }
-              }
-            } on SyncFormatException {
-              // 旧数据损坏不影响从远端取资产。
-            }
-          }
-
-          final imagesOut = <String>[];
-          for (final imageRaw in imagesRaw) {
-            if (imageRaw is! String) {
-              imagesOut.add('$imageRaw');
-              continue;
-            }
-            final sha = practiceAssetShaFromRef(imageRaw);
-            if (sha == null) {
-              if (imageRaw.startsWith(practiceAssetRefPrefix)) {
-                throw const SyncFormatException('题目图片资产引用不合法');
-              }
-              imagesOut.add(imageRaw);
-              continue;
-            }
-            var dataUrl = cache[sha] ?? localMatches[sha];
-            if (dataUrl == null) {
-              final stored = await assetProvider.readAsset(
-                practiceAssetNameFromSha(sha),
-              );
-              if (stored == null) {
-                throw SyncFormatException('同步包缺少图片资产 $sha');
-              }
-              final Uint8List blob;
-              try {
-                blob = await cipher.decrypt(stored);
-              } on SyncFormatException {
-                rethrow;
-              } on Object {
-                throw const SyncFormatException('图片资产解密失败');
-              }
-              if (practiceAssetSha(blob) != sha) {
-                throw const SyncFormatException('图片资产完整性校验失败');
-              }
-              final image = decodePracticeAssetBlob(blob);
-              dataUrl = practiceDataUrl(image);
-              downloaded++;
-            }
-            cache[sha] = dataUrl;
-            imagesOut.add(dataUrl);
-          }
-          payload['images'] = imagesOut;
-          outRow['payload'] = jsonEncode(payload);
-        }
-      }
-      outRows.add(outRow);
+  String? _tryStripQuestionMedia(String payloadJson) {
+    try {
+      return _stripQuestionMedia(payloadJson, what: '本机题目 payload');
+    } on SyncFormatException {
+      return null;
     }
-    final result = Map<String, dynamic>.from(package);
-    result['questions'] = outRows;
-    return (package: result, downloaded: downloaded);
+  }
+
+  /// 合并远端纯文本题目时保留本机已有图片；新题目不带任何图片。
+  ///
+  /// 统一按 [PracticeQuestion.toJson] 的字段顺序落库（`images` 恒在末尾），
+  /// 这样本地只改统计时 [DriftPracticeStore] 不会因为 JSON 文本差异误把题目
+  /// 重写/抬高 updated_at，避免增量包被无关题目撑大。
+  String _preserveLocalQuestionImages(
+    String remoteText,
+    String? localPayloadJson,
+  ) {
+    var images = const <String>[];
+    if (localPayloadJson != null) {
+      try {
+        final local = _decodeJsonObject(localPayloadJson, '本机题目 payload');
+        final raw = local['images'];
+        if (raw is List) images = [for (final item in raw) '$item'];
+      } on SyncFormatException {
+        // 本机旧数据损坏时仍按纯文本导入，不因图片字段阻止同步。
+      }
+    }
+    final Map<String, dynamic> remote;
+    try {
+      remote = _decodeJsonObject(remoteText, '题目 payload');
+    } on SyncFormatException {
+      rethrow;
+    }
+    try {
+      final question = PracticeQuestion.fromJson(remote);
+      return jsonEncode(question.copyWith(images: images).toJson());
+    } on FormatException catch (e) {
+      throw SyncFormatException('题目 payload 不合法：${e.message}');
+    }
   }
 
   Map<String, dynamic> _decodeJsonObject(String raw, String what) {
@@ -647,11 +686,14 @@ class PracticeSyncService {
   }
 
   Future<({int banks, int questions, int stats})> _mergePackage(
-    Map<String, dynamic> package,
-  ) async {
+    Map<String, dynamic> package, {
+    required bool includeProgress,
+  }) async {
     final banks = _rowList(package['banks'], 'banks');
     final questions = _rowList(package['questions'], 'questions');
-    final stats = _rowList(package['stats'], 'stats');
+    final stats = includeProgress
+        ? _rowList(package['stats'], 'stats')
+        : const <Map<String, dynamic>>[];
     var banksChanged = 0;
     var questionsChanged = 0;
     var statsChanged = 0;
@@ -720,28 +762,34 @@ class PracticeSyncService {
         final bankId = _reqString(row, 'bank_id');
         final id = _reqString(row, 'id');
         final ord = _optInt(row, 'ord') ?? 0;
-        final payload = _reqJsonObjectString(row, 'payload');
+        final payload = _stripQuestionMedia(
+          _reqJsonObjectString(row, 'payload'),
+          what: '题目 payload',
+        );
         final updatedAt = _reqInt(row, 'updated_at');
         final deletedAt = _optInt(row, 'deleted_at');
         final old = questionByKey[_rowKey(bankId, id)];
+        final oldPayload = old == null
+            ? null
+            : (_tryStripQuestionMedia(old.payloadJson) ?? old.payloadJson);
         if (old != null) {
           final same =
               updatedAt == old.updatedAt &&
               old.ord == ord &&
-              old.payloadJson == payload &&
+              oldPayload == payload &&
               old.deletedAt == deletedAt;
           if (same) continue;
           if (updatedAt < old.updatedAt) continue;
           if (updatedAt == old.updatedAt) {
-            final localKey = jsonEncode([
-              old.ord,
-              old.payloadJson,
-              old.deletedAt,
-            ]);
+            final localKey = jsonEncode([old.ord, oldPayload, old.deletedAt]);
             final remoteKey = jsonEncode([ord, payload, deletedAt]);
             if (remoteKey.compareTo(localKey) < 0) continue;
           }
         }
+        final writePayload = _preserveLocalQuestionImages(
+          payload,
+          old?.payloadJson,
+        );
         await _db
             .into(_db.practiceQuestionRows)
             .insertOnConflictUpdate(
@@ -749,7 +797,7 @@ class PracticeSyncService {
                 bankId: Value(bankId),
                 id: Value(id),
                 ord: Value(ord),
-                payloadJson: Value(payload),
+                payloadJson: Value(writePayload),
                 updatedAt: Value(updatedAt),
                 deletedAt: Value<int?>(deletedAt),
               ),
