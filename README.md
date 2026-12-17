@@ -1,7 +1,9 @@
 # 纸间 · PaperSpace
 
-本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.18.0+27**（`pending`）。Android 单 module、单包名
+本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.19.0+28**（`main` / `pending`）。Android 单 module、单包名
 `io.github.morangsu.paperspace`、显示名「纸间」、minSdk 24。
+
+正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（v3.19.0 / 3.19.0+28，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
 
 ## 功能概览（按版本分块）
 
@@ -103,15 +105,19 @@ Gradle 仓库配置为「阿里云/腾讯镜像 → storage.googleapis.com/downl
 
 ## 发版（release）
 
+- 当前正式 APK：<https://github.com/morangsu/paper-space-public/releases/latest>（`v3.19.0` / `3.19.0+28`，arm64-v8a，release 签名证书 SHA-256 `25b3dbfc…`；校验和文件随 Release 附件发布）。
+- 本地重新构建：
+
 ```bash
-bash tool/init_release_keystore.sh     # 只跑一次：生成仓库外的 keystore + android/key.properties
+bash tool/init_release_keystore.sh     # 仅首次：生成仓库外的 keystore + android/key.properties
 export PUB_HOSTED_URL=https://pub.flutter-io.cn
-flutter build apk --release            # 产物 build/app/outputs/flutter-apk/app-release.apk
+flutter build apk --release --no-pub   # 产物 build/app/outputs/flutter-apk/app-release.apk
 ```
 
 签名材料都在仓库外（`../.secrets/paper_space/`）；`android/key.properties`、`*.jks` 已 gitignore，
 缺少它们时自动回退 debug 签名，保证 clone 下来即可 `flutter run`。
-发布清单与「已验证 / 未验证」见 `docs/V1-发布说明.md`；v3 之后见 `docs/交接-v3.18.md` 与 `docs/优化清单-v3.18之后.md`。
+CI 的 `build-release-apk` 使用 debug 签名回退，仅作编译校验；对外发布的 APK 必须使用正式 release keystore 签名并在发布前验证签名。
+发布清单与「已验证 / 未验证」见 `docs/交接-v3.19.md`；更早的版本级发布说明见 `docs/V1-发布说明.md` 与 `CHANGELOG.md`。
 
 ## 分支与 CI
 
@@ -156,19 +162,14 @@ git switch main && git pull --ff-only
 随应用分发的第三方模型、二进制与 Flutter/Dart 依赖的许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；
 不包含在仓库中的模型与第三方组件的免责声明以其上游许可证为准。
 
-## 已知未验证项（如实标注）
+## 当前已知未验证项 / 适用边界（2026-12-17）
 
-1. **AVD 已实跑（2026-12-11）**：复习闭环、卡库、编辑器、会话页、科目/参数、设置、数据页、回收站、
-   恢复（SAF 选文件 → 预览 → 执行 → 报告）、浅色/深色均通过；记录见 `docs/M1b-验收记录.md`。
-   **真机已跑（2026-12-12，vivo V2445EA / Android 16）**：主流程 5 页 + 故障页/关于的浅色截图、
-   深色 + 1.3 倍字号截图，见 `docs/M1c-验收记录-真机.md` 与 `.shots/device/`。
-   平板断点已验（wm size 覆盖：800dp 命中 rail、1067dp 命中侧栏，各 14 张、0 overflow），
-   见 `docs/M1c-验收记录-真机.md` §6；内容宽度上限已补（840dp 居中，设计文档附录 L），
-   壳外路由已包上同款导航壳（设计文档附录 M）：≥600dp 有 rail/侧栏，手机仍是整屏推入。
-   仍未验证：TalkBack、predictive back、手势条安全区。
-2. **已执行 `flutter build apk --debug`（android-x64）并安装运行**；release 包与签名未验证。
-3. **真机性能基线已产出（2026-12-12，profile）**：评分事务 P95 **14.79 ms**（n=400）、取卡
-   P95 13.53 ms、日配额 P95 2.05 ms、引擎单次 <0.01 ms；复现见 `integration_test/perf_test.dart`。
-4. **API 24–25 启动图标**：自适应图标（XML vector）已就位，低版本回退沿用模板默认 PNG，未栅格化。
-5. **M1c 未验证**：真实 Anki 导出的 cloze apkg 端到端导入（只有合成 collection 测试）；统计在万级
-   `review_logs` 下的耗时；跨时区/DST 的连续天数与到期分组；兄弟卡 bury（V1.1）。
+1. **设备覆盖有限**：真机只验证过 vivo V2148A（Android 13）与华为 DBY-W09（Android 12），另有 AVD Pixel8_API36；未覆盖其他厂商 ROM 与 Android 14–16 的设备矩阵，未验证 predictive back、手势条安全区；API 24–25 的低版本启动图标回退未单独真机验证。
+2. **同步**：启动自动同步只在 AVD 验证，手机/平板真机未实际开启；4 个 live 同步测试默认跳过（需要 `SYNC_*` 凭据）。真实同步口令轮换已由用户手动在手机/平板验证。
+3. **OCR**：低置信度 partial 黄底分支只在单测覆盖，未用低置信度样本真机触发；OCR 冷/热耗时未单独量化；真实纸面拍照的识别质量未系统评测。
+4. **语义检索 / 大规模数据**：真实 bge 5000 卡真机 golden top1/top5 = 22/25，仍有固定漏召回；首次 5000 卡向量补齐约 66–116 秒；`probeClusters` 调参对语料敏感，回归下限为 18/25。统计在万级 `review_logs` 下的耗时尚未单独验证。
+5. **导入**：真实 Anki 导出的 cloze apkg 端到端导入目前只有合成 collection 测试，未做真实 apkg 回归。
+6. **依赖迁移**：`sqlite3_flutter_libs`（EOL）、`flutter_local_notifications`（22.x 停更）、`flutter_onnxruntime`、`rusto_flutter` 已由 `test/dependency_migration_warning_test.dart` 登记，迁移计划待定。
+7. **发布与签名**：GitHub Release 的 APK 使用正式 release keystore（证书 SHA-256 `25b3dbfc…`）；CI 的 `build-release-apk` 仅以 debug 签名回退做编译校验，不产出对外发布包。新版本 APK 尚未在当前两台真机上安装验证（本轮设备未连接）。
+8. **用户明确排除**：跨时区/夏令时（中国统一 UTC+8）、小米 ROM（无设备）、TalkBack 全流程。
+9. **真机性能基线**：评分事务 P95 14.79 ms、取卡 P95 13.53 ms、日配额 P95 2.05 ms、引擎单次 <0.01 ms（2026-12-12 profile，`integration_test/perf_test.dart`）。

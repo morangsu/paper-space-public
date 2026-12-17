@@ -1,6 +1,14 @@
 # 更新记录
 
-## 未发布（pending，2026-12-15）
+## 3.19.0 — 2026-12-17
+
+**发布摘要（3.19.0+28）**
+
+- 同步：仅进度包、多对端逐份合并、启动自动同步、增量同步、口令轮换、设备名编辑，支持文件夹/SAF/WebDAV/GitHub/Gitee。
+- OCR：拍照扫描与结果页修复（权限闪退、编辑留白、图片随滚动、键盘收起、全屏放大），手机/平板 release 真机回归通过。
+- AI / 语义检索：ANN 索引与 5000 卡预建/补齐/失效链路；真实 bge 5000 卡真机 golden top1/top5 = 22/25，自召回 100/100。
+- 工程与发布：CI 降用量（文档推送不触发、PR 才构建 release APK、不再上传 artifact）；MIT 许可证、第三方许可说明、历史敏感值清理；公开仓库 `morangsu/paper-space-public`；正式 release keystore 签名 APK（SHA-256 校验文件随 GitHub Release 发布）。
+- 验证：`flutter analyze --no-pub` 无问题；`flutter test --no-pub` 632 通过 / 4 跳过；公开仓库 CI（PR 的 analyze+test+build-release-apk、main 的 analyze+test、guard-main）均通过。
 
 **优化清单 P2-1：开启 R8 压缩（82.0MB）+ 补插件注册类 keep 规则**
 
