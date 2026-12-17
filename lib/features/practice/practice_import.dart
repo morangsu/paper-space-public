@@ -27,6 +27,18 @@ class PracticeImportResult {
   int get questionCount => questions.length;
   int get chapterCount =>
       questions.map((q) => q.chapter).toSet().length;
+
+  PracticeImportResult copyWith({
+    String? title,
+    String? source,
+    List<PracticeQuestion>? questions,
+    List<String>? warnings,
+  }) => PracticeImportResult(
+    title: title ?? this.title,
+    source: source ?? this.source,
+    questions: questions ?? this.questions,
+    warnings: warnings ?? this.warnings,
+  );
 }
 
 /// 解析外部题库 JSON。格式见 docs/刷题模块-题库格式.md。
@@ -437,4 +449,3 @@ bool _looksLikeBase64(String input) {
     return false;
   }
 }
-

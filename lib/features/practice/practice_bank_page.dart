@@ -12,6 +12,7 @@ import '../../core/providers.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import 'practice_export.dart';
+import 'practice_browse.dart';
 import 'practice_models.dart';
 import 'practice_stats.dart';
 
@@ -32,6 +33,20 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
   bool _exporting = false;
   bool _shuffle = false;
   bool _unansweredOnly = false;
+
+  final TextEditingController _searchController = TextEditingController();
+  final TextEditingController _locateController = TextEditingController();
+  String _query = '';
+  int? _locateNumber;
+  String? _browseChapter;
+  PracticeQuestionType? _browseType;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _locateController.dispose();
+    super.dispose();
+  }
 
   Future<void> _startSession(
     PracticeBank bank, {
@@ -80,6 +95,46 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('导出题库失败：$e')),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _exportPrintHtml(
+    PracticeBank bank, {
+    required bool includeAnswers,
+  }) async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      final file = File(p.join(dir.path, 'practice_paper_$stamp.html'));
+      await file.writeAsString(
+        buildPracticePrintHtml(bank, includeAnswers: includeAnswers),
+        encoding: utf8,
+      );
+      if (!mounted) return;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'text/html')],
+          subject: includeAnswers
+              ? '纸间 · 打印版（含答案解析）'
+              : '纸间 · 打印版练习卷',
+          text: bank.title,
+        ),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('已生成 HTML 打印版：用浏览器打开后可打印或另存为 PDF'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('导出打印版失败：$e')),
       );
     } finally {
       if (mounted) setState(() => _exporting = false);
@@ -195,7 +250,7 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
         _chapter != null && chapters.contains(_chapter) ? _chapter : null;
     return ContentWidth(
       child: DefaultTabController(
-        length: 3,
+        length: 4,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -211,6 +266,35 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
                   onPressed: _exporting ? null : () => _exportBankJson(bank),
                   icon: const Icon(Icons.ios_share_outlined),
                 ),
+                PopupMenuButton<String>(
+                  tooltip: '打印 / PDF 导出',
+                  enabled: !_exporting,
+                  icon: const Icon(Icons.print_outlined),
+                  onSelected: (value) => _exportPrintHtml(
+                    bank,
+                    includeAnswers: value == 'answers',
+                  ),
+                  itemBuilder: (context) => const [
+                    PopupMenuItem(
+                      value: 'paper',
+                      child: ListTile(
+                        leading: Icon(Icons.description_outlined),
+                        title: Text('打印版（不含答案）'),
+                        subtitle: Text('浏览器打开后打印 / 存为 PDF'),
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'answers',
+                      child: ListTile(
+                        leading: Icon(Icons.fact_check_outlined),
+                        title: Text('打印版（含答案解析）'),
+                        subtitle: Text('含答案、评分要点与解析'),
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                  ],
+                ),
                 IconButton(
                   tooltip: '重置统计',
                   onPressed: () => _resetStats(bank),
@@ -219,7 +303,12 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
               ],
             ),
             const TabBar(
-              tabs: [Tab(text: '练习'), Tab(text: '错题'), Tab(text: '统计')],
+              tabs: [
+                Tab(text: '练习'),
+                Tab(text: '错题'),
+                Tab(text: '统计'),
+                Tab(text: '题库'),
+              ],
             ),
             Expanded(
               child: TabBarView(
@@ -227,6 +316,7 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
                   _buildPracticeTab(context, t, bank, data, effectiveChapter),
                   _buildWrongTab(context, t, bank, data, effectiveChapter, _wrongType),
                   _buildStatsTab(context, t, bank, data, overall),
+                  _buildBrowseTab(context, t, bank, data),
                 ],
               ),
             ),
@@ -633,6 +723,340 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
           style: TextStyle(fontSize: 12, color: t.colors.hint),
         ),
       ],
+    );
+  }
+
+  void _applyLocate(PracticeBank bank) {
+    final number = parsePracticeQuestionNumber(
+      _locateController.text,
+      total: bank.questions.length,
+    );
+    if (number == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('题号需在 1–${bank.questions.length} 之间，例如 12 或 #12'),
+        ),
+      );
+      return;
+    }
+    setState(() => _locateNumber = number);
+  }
+
+  Widget _buildBrowseTab(
+    BuildContext context,
+    PaperTheme t,
+    PracticeBank bank,
+    PracticeData data,
+  ) {
+    final chapters = bank.chapterList;
+    final effectiveChapter = _browseChapter != null &&
+            chapters.contains(_browseChapter)
+        ? _browseChapter
+        : null;
+    final effectiveLocate = _locateNumber != null &&
+            _locateNumber! >= 1 &&
+            _locateNumber! <= bank.questions.length
+        ? _locateNumber
+        : null;
+    final hits = searchPracticeBank(
+      bank,
+      query: _query,
+      chapter: effectiveChapter,
+      type: _browseType,
+      locateNumber: effectiveLocate,
+    );
+    final header = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PaperCard(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _searchController,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  hintText: '搜索题干、选项、解析、答案…',
+                  prefixIcon: const Icon(Icons.search),
+                  isDense: true,
+                  suffixIcon: _query.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: '清除搜索',
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _query = '');
+                          },
+                          icon: const Icon(Icons.clear),
+                        ),
+                ),
+                onChanged: (value) => setState(() => _query = value),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _locateController,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.go,
+                decoration: InputDecoration(
+                  hintText: '按题号定位，如 12 / #12',
+                  prefixIcon: const Icon(Icons.tag),
+                  isDense: true,
+                  suffixIcon: IconButton(
+                    tooltip: '定位题号',
+                    onPressed: () => _applyLocate(bank),
+                    icon: const Icon(Icons.my_location),
+                  ),
+                ),
+                onSubmitted: (_) => _applyLocate(bank),
+              ),
+              if (effectiveLocate != null) ...[
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: InputChip(
+                    label: Text('第 $effectiveLocate 题'),
+                    onDeleted: () {
+                      _locateController.clear();
+                      setState(() => _locateNumber = null);
+                    },
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: effectiveChapter ?? _allChapters,
+                        isExpanded: true,
+                        items: [
+                          const DropdownMenuItem(
+                            value: _allChapters,
+                            child: Text('全部章节'),
+                          ),
+                          for (final chapter in chapters)
+                            DropdownMenuItem(
+                              value: chapter,
+                              child: Text(
+                                chapter,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          setState(() {
+                            _browseChapter =
+                                value == _allChapters ? null : value;
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: _browseType?.wire ?? _allTypes,
+                        isExpanded: true,
+                        items: [
+                          const DropdownMenuItem(
+                            value: _allTypes,
+                            child: Text('全部题型'),
+                          ),
+                          for (final type in PracticeQuestionType.values)
+                            DropdownMenuItem(
+                              value: type.wire,
+                              child: Text(type.label),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          setState(() {
+                            _browseType = value == _allTypes
+                                ? null
+                                : parsePracticeQuestionType(value);
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '找到 ${hits.length} / ${bank.questions.length} 题',
+                style: TextStyle(fontSize: 12, color: t.colors.text3),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
+    );
+    if (hits.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+        children: [
+          header,
+          PaperCard(
+            child: Text(
+              '没有匹配的题目，换个关键词或清除筛选。',
+              style: TextStyle(fontSize: 13, color: t.colors.text2),
+            ),
+          ),
+        ],
+      );
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+      itemCount: hits.length + 1,
+      itemBuilder: (context, index) {
+        if (index == 0) return header;
+        final hit = hits[index - 1];
+        final q = hit.question;
+        final stats = data.statsFor(bank.id, q.id);
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: PaperCard(
+            padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+            onTap: () => _showBrowseDetail(context, t, bank, data, hit),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: t.colors.accentSoft,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    '#${hit.number}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: t.colors.accentStrong,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        q.stem,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14, height: 1.45),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${q.typeLabel} · ${q.chapter}'
+                        '${stats.attempts > 0 ? ' · 已答 ${stats.attempts}' : ''}'
+                        '${q.isObjective && stats.wrong > 0 && !stats.wrongCleared ? ' · 错 ${stats.wrong}' : ''}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: t.colors.hint),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: '练这题',
+                  onPressed: () => _startSession(bank, questionId: q.id),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _showBrowseDetail(
+    BuildContext context,
+    PaperTheme t,
+    PracticeBank bank,
+    PracticeData data,
+    PracticeSearchHit hit,
+  ) {
+    final q = hit.question;
+    final stats = data.statsFor(bank.id, q.id);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(sheetContext).size.height * 0.82,
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            children: [
+              Text(
+                '第 ${hit.number} 题 · ${q.typeLabel} · ${q.chapter}',
+                style: TextStyle(fontSize: 12, color: t.colors.hint),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                q.stem,
+                style: const TextStyle(fontSize: 15, height: 1.6),
+              ),
+              if (q.options.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                for (var i = 0; i < q.options.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      '${String.fromCharCode(65 + i)}. ${q.options[i]}',
+                      style: const TextStyle(fontSize: 14, height: 1.5),
+                    ),
+                  ),
+              ],
+              const SizedBox(height: 12),
+              Text(
+                '正确答案：${q.correctAnswerDisplay}',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: t.colors.success,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (q.explanation.trim().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  '解析：${q.explanation}',
+                  style: TextStyle(fontSize: 13, height: 1.6, color: t.colors.text2),
+                ),
+              ],
+              if (stats.attempts > 0 || stats.subjectiveAttempts > 0) ...[
+                const SizedBox(height: 8),
+                Text(
+                  q.isObjective
+                      ? '已答 ${stats.attempts} 次 · 对 ${stats.correct} · 错 ${stats.wrong}'
+                      : '已作答 ${stats.subjectiveAttempts} 次 · 平均得分率 ${(stats.subjectiveScoreRate * 100).toStringAsFixed(1)}%',
+                  style: TextStyle(fontSize: 12, color: t.colors.text3),
+                ),
+              ],
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () {
+                  Navigator.of(sheetContext).pop();
+                  _startSession(bank, questionId: q.id);
+                },
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: const Text('练这题'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

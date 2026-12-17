@@ -47,6 +47,9 @@ PracticeQuestionType? parsePracticeQuestionType(Object? raw) {
 
 enum PracticeImportMode { addNew, merge, replace }
 
+/// copyWith 里用于区分「参数没传」与「显式传 null」的哨兵。
+const _unset = Object();
+
 class PracticeQuestion {
   const PracticeQuestion({
     required this.id,
@@ -94,20 +97,36 @@ class PracticeQuestion {
   bool get isObjective => type.isObjective;
   String get typeLabel => type.label;
 
-  PracticeQuestion copyWith({String? id}) => PracticeQuestion(
+  PracticeQuestion copyWith({
+    String? id,
+    String? chapter,
+    PracticeQuestionType? type,
+    String? stem,
+    List<String>? options,
+    List<int>? correctOptions,
+    Object? judgeAnswer = _unset,
+    List<List<String>>? blanks,
+    String? referenceAnswer,
+    List<String>? scoringPoints,
+    double? maxScore,
+    String? explanation,
+    List<String>? images,
+  }) => PracticeQuestion(
     id: id ?? this.id,
-    chapter: chapter,
-    type: type,
-    stem: stem,
-    options: options,
-    correctOptions: correctOptions,
-    judgeAnswer: judgeAnswer,
-    blanks: blanks,
-    referenceAnswer: referenceAnswer,
-    scoringPoints: scoringPoints,
-    maxScore: maxScore,
-    explanation: explanation,
-    images: images,
+    chapter: chapter ?? this.chapter,
+    type: type ?? this.type,
+    stem: stem ?? this.stem,
+    options: options ?? this.options,
+    correctOptions: correctOptions ?? this.correctOptions,
+    judgeAnswer: identical(judgeAnswer, _unset)
+        ? this.judgeAnswer
+        : judgeAnswer as bool?,
+    blanks: blanks ?? this.blanks,
+    referenceAnswer: referenceAnswer ?? this.referenceAnswer,
+    scoringPoints: scoringPoints ?? this.scoringPoints,
+    maxScore: maxScore ?? this.maxScore,
+    explanation: explanation ?? this.explanation,
+    images: images ?? this.images,
   );
 
   String get correctAnswerDisplay {

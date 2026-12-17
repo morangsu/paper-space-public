@@ -15,6 +15,7 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import 'practice_export.dart';
 import 'practice_import.dart';
+import 'practice_import_editor.dart';
 import 'practice_models.dart';
 import 'practice_stats.dart';
 
@@ -75,8 +76,14 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     String text, {
     required String fallbackTitle,
   }) async {
-    final result = parsePracticeBankJson(text, fallbackTitle: fallbackTitle);
+    final parsed = parsePracticeBankJson(text, fallbackTitle: fallbackTitle);
     if (!mounted) return;
+    final edited = await showDialog<PracticeImportResult>(
+      context: context,
+      builder: (context) => PracticeImportPreviewDialog(result: parsed),
+    );
+    if (!mounted || edited == null) return;
+    final result = edited;
     final data = ref.read(practiceDataProvider).valueOrNull ?? PracticeData.empty;
     PracticeBank? existing;
     for (final bank in data.banks) {
@@ -119,11 +126,6 @@ class _PracticePageState extends ConsumerState<PracticePage> {
       mode = choice;
       targetBankId = existing.id;
     }
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => _ImportPreviewDialog(result: result),
-    );
-    if (!mounted || confirmed != true) return;
     final bank = await ref
         .read(practiceRepositoryProvider)
         .importBank(result, mode: mode, targetBankId: targetBankId);
@@ -593,78 +595,5 @@ class _Meta extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
     return Text(text, style: TextStyle(fontSize: 12, color: t.colors.text3));
-  }
-}
-
-class _ImportPreviewDialog extends StatelessWidget {
-  const _ImportPreviewDialog({required this.result});
-  final PracticeImportResult result;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = PaperTheme.of(context);
-    final typeCounts = <String, int>{};
-    for (final q in result.questions) {
-      typeCounts[q.typeLabel] = (typeCounts[q.typeLabel] ?? 0) + 1;
-    }
-    return AlertDialog(
-      title: const Text('导入题库'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520, maxHeight: 420),
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(result.title, style: const TextStyle(fontWeight: FontWeight.w700)),
-              const SizedBox(height: 6),
-              Text(
-                '${result.questionCount} 题 · ${result.chapterCount} 章节',
-                style: TextStyle(fontSize: 13, color: t.colors.text2),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  for (final entry in typeCounts.entries)
-                    Text(
-                      '${entry.key} ${entry.value}',
-                      style: TextStyle(fontSize: 12, color: t.colors.text3),
-                    ),
-                ],
-              ),
-              if (result.warnings.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text('提示', style: TextStyle(fontSize: 12, color: t.colors.warning)),
-                const SizedBox(height: 4),
-                for (final warning in result.warnings.take(12))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 2),
-                    child: Text(
-                      '· $warning',
-                      style: TextStyle(fontSize: 12, color: t.colors.text2),
-                    ),
-                  ),
-                if (result.warnings.length > 12)
-                  Text(
-                    '……另有 ${result.warnings.length - 12} 条提示',
-                    style: TextStyle(fontSize: 12, color: t.colors.hint),
-                  ),
-              ],
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('确认导入'),
-        ),
-      ],
-    );
   }
 }

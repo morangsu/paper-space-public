@@ -15,6 +15,9 @@
   支持断点续刷、答题卡、随机顺序、只练未做、退出确认；单选/多选/判断/填空自动判分，
   主观题调用现有云端 AI 配置评分并显示得分率（不计入错题，可设 reasoning_effort）；
   错题记录、筛选、重做本题/整批重做、移出错题本；按章节统计错误分布、CSV 导出章节统计/错题清单；
+  题库页签支持全文搜索（题干/选项/解析/答案）、按章节与题型浏览、题号定位与单题练习；
+  导入预览支持逐题编辑（五种题型）、移除、统一章节、去多余空白与题干去重；
+  可导出浏览器打印版 HTML（练习卷/含答案解析，浏览器打印或另存为 PDF）；
   支持导出题库 JSON、导出/恢复刷题备份（主数据文件带 `.bak` 回退）。数据存应用支持目录
   `practice_v1.json`，不写入 `notes`/`cards`/`review_logs`，也不参与现有同步。题库格式见 `docs/刷题模块-题库格式.md`。
 - 复习闭环：取卡（事务内预留 + 会话租约）→ 显示答案（题目不位移）→ 四档评分 → 计数器/日志/卡片同事务写入
@@ -101,7 +104,7 @@ lib/
 flutter pub get
 dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
 flutter analyze      # 目标：No issues found（本机 2026-12-15 实跑通过，建议带 --no-pub 避免改 pubspec.lock）
-flutter test --no-pub # 656 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee live 用例，需对应 SYNC_* 环境变量）
+flutter test --no-pub # 663 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee live 用例，需对应 SYNC_* 环境变量）
 flutter run                          # 需要已连接的设备/模拟器
 ```
 
@@ -130,7 +133,7 @@ CI 的 `build-release-apk` 使用 debug 签名回退，仅作编译校验；对�
 - `main`：稳定支。**只接受来自 `pending` 的 PR 合并**，不直推。
 - `pending`：日常开发支。改动先提交到这里，CI 绿了再开 PR 合回 `main`。
 - `ci.yml`：
-  - push 到 `main`/`pending`（仅文档/说明改动不触发）：`analyze-and-test`（`flutter analyze` + 656 用例，约 5 分钟）；
+   - push 到 `main`/`pending`（仅文档/说明改动不触发）：`analyze-and-test`（`flutter analyze` + 663 用例，约 5 分钟）；
   - 向 `main` 发 PR 或手动 `workflow_dispatch`：额外运行 `build-release-apk`（release 构建校验，CI 内回退 debug 签名；不上传 artifact，避免占用 Actions 存储额度）。
 - `guard-main.yml`：推 `main` 时校验该提交必须关联一个源分支为 `pending` 的 PR，否则标红。
 
