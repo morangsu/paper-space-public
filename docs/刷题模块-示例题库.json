@@ -1,0 +1,69 @@
+{
+  "title": "刷题模块示例题库",
+  "source": "示例：用于验证五种题型（可删除）",
+  "questions": [
+    {
+      "id": "demo-1",
+      "chapter": "第一章 示例",
+      "type": "single",
+      "stem": "下列哪一项是 2 的平方？",
+      "options": [
+        "2",
+        "4",
+        "6",
+        "8"
+      ],
+      "answer": "B",
+      "explanation": "2 的平方是 4。"
+    },
+    {
+      "id": "demo-2",
+      "chapter": "第一章 示例",
+      "type": "multiple",
+      "stem": "下列哪些是偶数？",
+      "options": [
+        "2",
+        "3",
+        "4",
+        "5"
+      ],
+      "answer": [
+        "A",
+        "C"
+      ],
+      "explanation": "2 和 4 是偶数。"
+    },
+    {
+      "id": "demo-3",
+      "chapter": "第二章 示例",
+      "type": "judge",
+      "stem": "水的沸点在标准大气压下是 100°C。",
+      "answer": "对",
+      "explanation": "标准大气压下水的沸点为 100°C。"
+    },
+    {
+      "id": "demo-4",
+      "chapter": "第二章 示例",
+      "type": "fill",
+      "stem": "计算机中常用的二进制数由 0 和 ____ 组成。",
+      "answer": [
+        "1",
+        "一"
+      ],
+      "explanation": "二进制只使用 0 和 1。"
+    },
+    {
+      "id": "demo-5",
+      "chapter": "第三章 示例",
+      "type": "subjective",
+      "stem": "简述什么是间隔重复。",
+      "referenceAnswer": "间隔重复是根据记忆难度和遗忘规律，把复习安排在不断拉长的时间间隔上。",
+      "scoringPoints": [
+        "提到间隔逐渐拉长",
+        "提到根据遗忘/记忆情况调整"
+      ],
+      "maxScore": 10,
+      "explanation": "要点齐全即可。"
+    }
+  ]
+}

@@ -23,6 +23,9 @@ import '../features/ocr/scan_page.dart';
 import '../features/ocr/scan_result_page.dart';
 import '../features/onboarding/onboarding_page.dart';
 import '../features/overview/overview_page.dart';
+import '../features/practice/practice_bank_page.dart';
+import '../features/practice/practice_page.dart';
+import '../features/practice/practice_session_page.dart';
 import '../features/review/mix_result_page.dart';
 import '../features/review/mix_session_page.dart';
 import '../features/review/review_page.dart';
@@ -203,6 +206,30 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/import',
       builder: (context, state) => const ShelledPage(child: ImportPage()),
+    ),
+    GoRoute(
+      path: '/practice',
+      builder: (context, state) => const ShelledPage(child: PracticePage()),
+    ),
+    GoRoute(
+      path: '/practice/bank/:id',
+      builder: (context, state) => ShelledPage(
+        child: PracticeBankPage(bankId: state.pathParameters['id']!),
+      ),
+    ),
+    GoRoute(
+      path: '/practice/session/:id',
+      builder: (context, state) => ShelledPage(
+        child: PracticeSessionPage(
+          bankId: state.pathParameters['id']!,
+          chapter: state.uri.queryParameters['chapter'],
+          wrongOnly: state.uri.queryParameters['wrong'] == '1',
+          questionId: state.uri.queryParameters['questionId'],
+          resume: state.uri.queryParameters['resume'] == '1',
+          shuffleOrder: state.uri.queryParameters['shuffle'] == '1',
+          unansweredOnly: state.uri.queryParameters['unanswered'] == '1',
+        ),
+      ),
     ),
     GoRoute(
       path: '/trash',
