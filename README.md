@@ -1,9 +1,9 @@
 # 纸间 · PaperSpace
 
-本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.20.0+29**（`pending`；`main` 最新发布为 v3.19.0+28）。Android 单 module、单包名
+本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.20.0+29**（正式发布 v3.20.0；后续开发在 `pending`）。Android 单 module、单包名
 `io.github.morangsu.paperspace`、显示名「纸间」、minSdk 24。
 
-正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（当前发布 v3.19.0 / 3.19.0+28，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
+正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（当前发布 v3.20.0 / 3.20.0+29，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
 
 ## 功能概览（按版本分块）
 
@@ -11,7 +11,7 @@
   + `/onboarding` + `/error` + `/sync` + `/practice` 刷题模块 3 条）：复习、卡库、新建卡片、设置、科目管理、牌组详情、牌组参数、
   卡片详情、学习参数、外观、辅助功能、数据与隐私、关于、会话完成、导入、回收站、统计、复习历史、标签、
   首启引导、故障页、同步、刷题。
-- **刷题模块（pending，独立于 FSRS）**：导入 AI 预处理好的题库 JSON（文件/剪贴板，同名可合并/替换），
+- **刷题模块（v3.20.0 新增，独立于 FSRS）**：导入 AI 预处理好的题库 JSON（文件/剪贴板，同名可合并/替换），
   支持断点续刷、答题卡、随机顺序、只练未做、退出确认；单选/多选/判断/填空自动判分，
   主观题调用现有云端 AI 配置评分并显示得分率（不计入错题，可设 reasoning_effort）；
   错题记录、筛选、重做本题/整批重做、移出错题本；按章节统计错误分布、CSV 导出章节统计/错题清单；
@@ -126,7 +126,7 @@ flutter build apk --release --no-pub   # 产物 build/app/outputs/flutter-apk/ap
 签名材料都在仓库外（`../.secrets/paper_space/`）；`android/key.properties`、`*.jks` 已 gitignore，
 缺少它们时自动回退 debug 签名，保证 clone 下来即可 `flutter run`。
 CI 的 `build-release-apk` 使用 debug 签名回退，仅作编译校验；对外发布的 APK 必须使用正式 release keystore 签名并在发布前验证签名。
-发布清单与「已验证 / 未验证」见 `docs/交接-v3.19.md`；更早的版本级发布说明见 `docs/V1-发布说明.md` 与 `CHANGELOG.md`。
+发布清单与「已验证 / 未验证」见 `docs/交接-v3.20.md`；更早的版本级发布说明见 `docs/V1-发布说明.md` 与 `CHANGELOG.md`。
 
 ## 分支与 CI
 
@@ -179,6 +179,7 @@ git switch main && git pull --ff-only
 4. **语义检索 / 大规模数据**：真实 bge 5000 卡真机 golden top1/top5 = 22/25，仍有固定漏召回；首次 5000 卡向量补齐约 66–116 秒；`probeClusters` 调参对语料敏感，回归下限为 18/25。统计在万级 `review_logs` 下的耗时尚未单独验证。
 5. **导入**：真实 Anki 导出的 cloze apkg 端到端导入目前只有合成 collection 测试，未做真实 apkg 回归。
 6. **依赖迁移**：`sqlite3_flutter_libs`（EOL）、`flutter_local_notifications`（22.x 停更）、`flutter_onnxruntime`、`rusto_flutter` 已由 `test/dependency_migration_warning_test.dart` 登记，迁移计划待定。
-7. **发布与签名**：GitHub Release 的 APK 使用正式 release keystore（证书 SHA-256 `25b3dbfc…`）；CI 的 `build-release-apk` 仅以 debug 签名回退做编译校验，不产出对外发布包。新版本 APK 尚未在当前两台真机上安装验证（本轮设备未连接）。
+7. **发布与签名**：GitHub Release 的 APK 使用正式 release keystore（证书 SHA-256 `25b3dbfc…`）；CI 的 `build-release-apk` 仅以 debug 签名回退做编译校验，不产出对外发布包。v3.20.0 APK 已覆盖安装到手机与平板；手机完成刷题 UI 冒烟，平板未做 UI 走查。
 8. **用户明确排除**：跨时区/夏令时（中国统一 UTC+8）、小米 ROM（无设备）、TalkBack 全流程。
 9. **真机性能基线**：评分事务 P95 14.79 ms、取卡 P95 13.53 ms、日配额 P95 2.05 ms、引擎单次 <0.01 ms（2026-12-12 profile，`integration_test/perf_test.dart`）。
+10. **刷题模块（v3.20.0）**：AI 主观题真机调用与剪贴板导入真机路径未验证；题库/统计仍为 JSON 文件（`.bak` 回退），未迁移 SQLite；打印/PDF 通过浏览器打印版 HTML 实现，未做原生 PDF；平板未做刷题 UI 走查。
