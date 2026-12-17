@@ -1,9 +1,31 @@
 import 'sync_models.dart';
 
-/// 同步介质抽象：只管「把一段文本读出来 / 写下去」，不碰加密与合并。
+/// 刷题图片资产文件名：`practice_asset.<sha256>.b64`。
 ///
-/// V1 只有文件夹实现（FolderSyncProvider）。WebDAV 以后实现同一接口即可，
-/// 上层 SyncService 不需要改一行——这是「先抽象后两者」的分界。
+/// 资产文件与同步包分开存，避免题目内嵌图片把主包撑大；
+/// 文件名只含内容哈希，所有受支持介质都把内容当 UTF-8 文本（内部是加密后的 base64）。
+final RegExp _practiceAssetName = RegExp(
+  r'^practice_asset\.[0-9a-f]{64}\.b64$',
+);
+
+bool isPracticeAssetName(String name) => _practiceAssetName.hasMatch(name);
+
+/// 可选能力：按文件名读写刷题图片资产。
+///
+/// Folder / WebDAV / GitHub / Gitee 都实现；SAF 只用手动同步、不用于刷题同步。
+/// 资产名由 [isPracticeAssetName] 校验，调用方不得传路径分隔符。
+abstract interface class SyncAssetProvider {
+  /// 资产是否已在远端存在（图片内容寻址，存在即可跳过上传）。
+  Future<bool> hasAsset(String name);
+
+  /// 读取资产原始文本；不存在返回 null。
+  Future<String?> readAsset(String name);
+
+  /// 写入/覆盖一份资产文本。
+  Future<void> writeAsset(String name, String content);
+}
+
+/// 同步介质抽象：只管「把一段文本读出来 / 写下去」，不碰加密与合并。
 ///
 /// 目录里每个设备各写一份包（paper_space.设备ID.sync.json），互不覆盖：
 /// 这样两台设备轮流同步不会把对方那份冲掉。
@@ -55,6 +77,7 @@ class SyncRemoteInfo {
     final cards = rowCounts['cards'] ?? 0;
     if (scope == syncScopeProgress) return '仅进度 · $cards 张卡片';
     if (scope == syncScopePractice) {
+      if ((rowCounts['incremental'] ?? 0) > 0) return '刷题增量同步';
       final banks = rowCounts['banks'] ?? 0;
       return '刷题同步 · $banks 个题库';
     }

@@ -23,7 +23,9 @@ const int progressFormatVersion = 1;
 /// 独立刷题同步包：只含刷题库、题目与每题统计，不含 FSRS 或 AI 会话。
 /// 与完整备份/进度包分开，旧版 App 会因 scope 不认识而拒绝合并。
 const String practiceFormat = 'paper_space.practice';
-const int practiceFormatVersion = 1;
+
+/// v2：增量基线（seq/base_seq）+ 图片资产引用（asset://）。
+const int practiceFormatVersion = 2;
 
 /// 同步包的明文头（不含任何卡片/笔记正文）。
 class SyncEnvelope {

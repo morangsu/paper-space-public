@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
+import 'sync_models.dart';
 import 'sync_provider.dart';
 
 /// WebDAV 配置：地址 + 账号 + 应用密码（坚果云/Nextcloud 都走这套）。
@@ -20,25 +21,32 @@ class WebDavConfig {
   final String password;
   final String directory;
 
-  String get normalizedBase => baseUrl.trim().endsWith('/') ? baseUrl.trim() : '${baseUrl.trim()}/';
+  String get normalizedBase =>
+      baseUrl.trim().endsWith('/') ? baseUrl.trim() : '${baseUrl.trim()}/';
 
   bool get isComplete =>
-      baseUrl.trim().isNotEmpty && username.trim().isNotEmpty && password.isNotEmpty;
+      baseUrl.trim().isNotEmpty &&
+      username.trim().isNotEmpty &&
+      password.isNotEmpty;
 
-  WebDavConfig copyWith({String? baseUrl, String? username, String? password, String? directory}) =>
-      WebDavConfig(
-        baseUrl: baseUrl ?? this.baseUrl,
-        username: username ?? this.username,
-        password: password ?? this.password,
-        directory: directory ?? this.directory,
-      );
+  WebDavConfig copyWith({
+    String? baseUrl,
+    String? username,
+    String? password,
+    String? directory,
+  }) => WebDavConfig(
+    baseUrl: baseUrl ?? this.baseUrl,
+    username: username ?? this.username,
+    password: password ?? this.password,
+    directory: directory ?? this.directory,
+  );
 }
 
 /// 真实的 WebDAV 介质：PUT 写、GET 读、PROPFIND 列目录、MKCOL 建目录。
 ///
 /// 目录按 paper_space/ 固定，每台设备各一份包，互不覆盖；HTTP 层只做这一件事，
 /// 加密与合并仍在 SyncService/SyncMergeService 里，与服务端无关。
-class WebDavSyncProvider implements SyncProvider {
+class WebDavSyncProvider implements SyncProvider, SyncAssetProvider {
   WebDavSyncProvider({
     required this.config,
     http.Client? client,
@@ -58,13 +66,17 @@ class WebDavSyncProvider implements SyncProvider {
   String get label => 'WebDAV';
 
   Map<String, String> get _authHeaders {
-    final token = base64Encode(utf8.encode('${config.username}:${config.password}'));
+    final token = base64Encode(
+      utf8.encode('${config.username}:${config.password}'),
+    );
     return {'authorization': 'Basic $token'};
   }
 
-  Uri get directoryUri => Uri.parse('${config.normalizedBase}${config.directory}/');
+  Uri get directoryUri =>
+      Uri.parse('${config.normalizedBase}${config.directory}/');
 
-  Uri fileUri(String deviceId) => Uri.parse('${directoryUri}paper_space.$deviceId$suffix');
+  Uri fileUri(String deviceId) =>
+      Uri.parse('${directoryUri}paper_space.$deviceId$suffix');
 
   @override
   Future<bool> isReady() async {
@@ -118,6 +130,62 @@ class WebDavSyncProvider implements SyncProvider {
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw SyncIoException('WebDAV 写入被拒（HTTP ${response.statusCode}）');
+    }
+  }
+
+  @override
+  Future<bool> hasAsset(String name) async {
+    if (!isPracticeAssetName(name)) {
+      throw const SyncFormatException('非法刷题图片资产名');
+    }
+    await _ensureDirectory();
+    final status = await _propfind(Uri.parse('$directoryUri$name'));
+    if (status == 207 || status == 200) return true;
+    if (status == 404) return false;
+    if (status == 401 || status == 403) {
+      throw const SyncAuthException('WebDAV 账号或应用密码不对');
+    }
+    throw SyncIoException('WebDAV 探测刷题图片失败（HTTP $status）');
+  }
+
+  @override
+  Future<String?> readAsset(String name) async {
+    if (!isPracticeAssetName(name)) {
+      throw const SyncFormatException('非法刷题图片资产名');
+    }
+    await _ensureDirectory();
+    return _get(Uri.parse('$directoryUri$name'));
+  }
+
+  @override
+  Future<void> writeAsset(String name, String content) async {
+    if (!isPracticeAssetName(name)) {
+      throw const SyncFormatException('非法刷题图片资产名');
+    }
+    await _ensureDirectory();
+    final uri = Uri.parse('$directoryUri$name');
+    late http.Response response;
+    try {
+      response = await _client
+          .put(
+            uri,
+            headers: {
+              ..._authHeaders,
+              'content-type': 'text/plain; charset=utf-8',
+            },
+            body: utf8.encode(content),
+          )
+          .timeout(timeout);
+    } on TimeoutException {
+      throw const SyncIoException('WebDAV 写入刷题图片超时');
+    } on Exception {
+      throw const SyncIoException('WebDAV 写入刷题图片失败');
+    }
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw const SyncAuthException('WebDAV 账号或应用密码不对');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw SyncIoException('WebDAV 写入刷题图片被拒（HTTP ${response.statusCode}）');
     }
   }
 
@@ -227,9 +295,7 @@ class WebDavSyncProvider implements SyncProvider {
   Future<int> _mkcol(Uri uri) async {
     try {
       final response = await _client
-          .send(
-            http.Request('MKCOL', uri)..headers.addAll(_authHeaders),
-          )
+          .send(http.Request('MKCOL', uri)..headers.addAll(_authHeaders))
           .timeout(timeout)
           .then(http.Response.fromStream);
       return response.statusCode;

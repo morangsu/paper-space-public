@@ -9,6 +9,7 @@ import '../core/theme/tokens.dart';
 import '../features/settings/reminder_bootstrap.dart';
 import '../features/ai/embedding_bootstrap.dart';
 import '../features/sync/sync_bootstrap.dart';
+import '../features/practice/practice_sync_bootstrap.dart';
 import '../features/settings/settings_repository.dart';
 
 typedef NavDest = ({String id, String label, IconData icon, IconData active});
@@ -298,8 +299,8 @@ class ShelledPage extends StatelessWidget {
     final narrow = MediaQuery.sizeOf(context).width < kNavRailBreakpoint;
     if (narrow && !mobileBottomNav) return child;
     final path = _currentPath(context);
-    final inPractice = path == '/practice' ||
-        (path != null && path.startsWith('/practice/'));
+    final inPractice =
+        path == '/practice' || (path != null && path.startsWith('/practice/'));
     void openPractice() {
       if (path == '/practice') return;
       if (inPractice) {
@@ -308,6 +309,7 @@ class ShelledPage extends StatelessWidget {
         context.push('/practice');
       }
     }
+
     if (narrow) {
       return AppNavChrome(
         currentIndex: mobileBottomNavIndex,
@@ -352,18 +354,20 @@ class AppShell extends ConsumerWidget {
     final settings =
         ref.watch(settingsProvider).valueOrNull ?? const AppSettings();
     // v3.12：每次进主壳都按当前设置校准一次提醒（没卡就取消、有卡就排上）。
-    return SyncBootstrap(
-      child: EmbeddingBootstrap(
-        child: ReminderBootstrap(
-          child: AppNavChrome(
-            currentIndex: navigationShell.currentIndex,
-            onSelect: (index) => navigationShell.goBranch(
-              index,
-              initialLocation: index == navigationShell.currentIndex,
+    return PracticeSyncBootstrap(
+      child: SyncBootstrap(
+        child: EmbeddingBootstrap(
+          child: ReminderBootstrap(
+            child: AppNavChrome(
+              currentIndex: navigationShell.currentIndex,
+              onSelect: (index) => navigationShell.goBranch(
+                index,
+                initialLocation: index == navigationShell.currentIndex,
+              ),
+              onPractice: () => context.push('/practice'),
+              mobileOrder: settings.navOrder,
+              child: navigationShell,
             ),
-            onPractice: () => context.push('/practice'),
-            mobileOrder: settings.navOrder,
-            child: navigationShell,
           ),
         ),
       ),

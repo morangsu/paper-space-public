@@ -4,13 +4,14 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'host_sync_models.dart';
+import 'sync_models.dart';
 import 'sync_provider.dart';
 
 /// GitHub / Gitee 仓库同步（用于「仅复习进度」包；仓库历史会累积每次加密包）。
 ///
 /// 两个平台都用仓库 contents 接口：列目录、raw 读取、按旧 blob SHA 写入。
 /// 差异：GitHub 新建和更新都用 PUT；Gitee 新建用 POST、更新用 PUT。
-class HostSyncProvider implements SyncProvider {
+class HostSyncProvider implements SyncProvider, SyncAssetProvider {
   HostSyncProvider({
     required this.config,
     http.Client? client,
@@ -30,33 +31,29 @@ class HostSyncProvider implements SyncProvider {
   String get label => _label;
 
   Map<String, String> get _headers => {
-        if (config.host == syncHostGithub) ...{
-          'accept': 'application/vnd.github+json',
-          'x-github-api-version': '2022-11-28',
-          'user-agent': 'paper-space-app',
-        },
-        'authorization': 'Bearer ${config.token}',
-      };
+    if (config.host == syncHostGithub) ...{
+      'accept': 'application/vnd.github+json',
+      'x-github-api-version': '2022-11-28',
+      'user-agent': 'paper-space-app',
+    },
+    'authorization': 'Bearer ${config.token}',
+  };
 
   Uri _contentsUri(String path, {String? ref}) {
     final repo = config.normalizedRepo;
     final cleanPath = path.split('/').where((s) => s.isNotEmpty).toList();
-    final segments = [
-      ...repo.split('/'),
-      'contents',
-      ...cleanPath,
-    ];
+    final segments = [...repo.split('/'), 'contents', ...cleanPath];
     final encoded = segments.map(Uri.encodeComponent).join('/');
     final query = <String, String>{
       if (ref != null && ref.isNotEmpty) 'ref': ref,
       if (config.host == syncHostGitee) 'access_token': config.token,
     };
-    return Uri.parse('${config.apiBase}/repos/$encoded').replace(
-      queryParameters: query.isEmpty ? null : query,
-    );
+    return Uri.parse('${config.apiBase}/repos/$encoded')
+        .replace(queryParameters: query.isEmpty ? null : query);
   }
 
-  Uri _repoUri() => Uri.parse('${config.apiBase}/repos/${config.normalizedRepo}').replace(
+  Uri _repoUri() =>
+      Uri.parse('${config.apiBase}/repos/${config.normalizedRepo}').replace(
         queryParameters: config.host == syncHostGitee
             ? {'access_token': config.token}
             : null,
@@ -64,15 +61,18 @@ class HostSyncProvider implements SyncProvider {
 
   Future<bool> _branchExists(String branch) async {
     final repo = config.normalizedRepo;
-    final uri = Uri.parse(
-      '${config.apiBase}/repos/$repo/branches/${Uri.encodeComponent(branch)}',
-    ).replace(
-      queryParameters: config.host == syncHostGitee
-          ? {'access_token': config.token}
-          : null,
-    );
+    final uri =
+        Uri.parse(
+          '${config.apiBase}/repos/$repo/branches/${Uri.encodeComponent(branch)}',
+        ).replace(
+          queryParameters: config.host == syncHostGitee
+              ? {'access_token': config.token}
+              : null,
+        );
     try {
-      final response = await _client.get(uri, headers: _headers).timeout(timeout);
+      final response = await _client
+          .get(uri, headers: _headers)
+          .timeout(timeout);
       if (response.statusCode == 401 || response.statusCode == 403) {
         throw SyncAuthException('$_label 拒绝了 Token，或 Token 没有读该仓库的权限');
       }
@@ -92,7 +92,10 @@ class HostSyncProvider implements SyncProvider {
     final branch = config.normalizedBranch;
     try {
       final response = await _client
-          .get(_contentsUri(config.directoryPath, ref: branch), headers: _headers)
+          .get(
+            _contentsUri(config.directoryPath, ref: branch),
+            headers: _headers,
+          )
           .timeout(timeout);
       if (response.statusCode == 401 || response.statusCode == 403) {
         throw SyncAuthException('$_label 拒绝了 Token，或 Token 没有读该仓库的权限');
@@ -158,6 +161,56 @@ class HostSyncProvider implements SyncProvider {
       if ((response.statusCode == 409 || response.statusCode == 422) &&
           attempt == 0) {
         // 另一台设备刚更新了同一个文件：重新读 SHA 再试一次。
+        continue;
+      }
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final body = utf8.decode(response.bodyBytes, allowMalformed: true);
+        throw SyncIoException(
+          describeHostHttpError(response.statusCode, body, _label),
+        );
+      }
+      return;
+    }
+  }
+
+  String _assetPath(String name) {
+    if (!isPracticeAssetName(name)) {
+      throw const SyncFormatException('非法刷题图片资产名');
+    }
+    final dir = config.directoryPath;
+    return dir.isEmpty ? name : '$dir/$name';
+  }
+
+  @override
+  Future<bool> hasAsset(String name) async {
+    final path = _assetPath(name);
+    return await _statFile(path, config.normalizedBranch) != null;
+  }
+
+  @override
+  Future<String?> readAsset(String name) =>
+      _readFile(_assetPath(name), config.normalizedBranch);
+
+  @override
+  Future<void> writeAsset(String name, String content) async {
+    final path = _assetPath(name);
+    final branch = config.normalizedBranch;
+    final encoded = base64Encode(utf8.encode(content));
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final existing = await _statFile(path, branch);
+      final response = await _writeFile(
+        path: path,
+        branch: branch,
+        content: encoded,
+        sha: existing?.sha,
+        message:
+            'practice-asset(${config.host}): $name ${DateTime.now().toUtc().toIso8601String()}',
+      );
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        throw SyncAuthException('$_label 拒绝了 Token，或 Token 没有写该仓库的权限');
+      }
+      if ((response.statusCode == 409 || response.statusCode == 422) &&
+          attempt == 0) {
         continue;
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -261,10 +314,18 @@ class HostSyncProvider implements SyncProvider {
       }
       return null;
     }
-    return _download(_contentsUri(path, ref: branch).toString(), branch, raw: true);
+    return _download(
+      _contentsUri(path, ref: branch).toString(),
+      branch,
+      raw: true,
+    );
   }
 
-  Future<String?> _download(String url, String branch, {bool raw = false}) async {
+  Future<String?> _download(
+    String url,
+    String branch, {
+    bool raw = false,
+  }) async {
     late http.Response response;
     try {
       final headers = {
@@ -272,7 +333,9 @@ class HostSyncProvider implements SyncProvider {
         if (raw && config.host == syncHostGithub)
           'accept': 'application/vnd.github.raw+json',
       };
-      response = await _client.get(Uri.parse(url), headers: headers).timeout(timeout);
+      response = await _client
+          .get(Uri.parse(url), headers: headers)
+          .timeout(timeout);
     } on TimeoutException {
       throw SyncIoException('$_label 读取超时');
     } on Exception {
@@ -356,7 +419,9 @@ class HostSyncProvider implements SyncProvider {
             .timeout(timeout)
             .then(http.Response.fromStream);
       }
-      return await _client.put(uri, headers: headers, body: body).timeout(timeout);
+      return await _client
+          .put(uri, headers: headers, body: body)
+          .timeout(timeout);
     } on TimeoutException {
       throw SyncIoException('$_label 写入超时');
     } on Exception {

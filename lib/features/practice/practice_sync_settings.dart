@@ -26,6 +26,9 @@ class PracticeSyncSettings {
     this.deviceName = '',
     this.lastSyncAt,
     this.lastPeerName,
+    this.incremental = true,
+    this.autoSync = false,
+    this.hasStoredPassphrase = false,
   });
 
   final String medium;
@@ -45,6 +48,13 @@ class PracticeSyncSettings {
   final String deviceName;
   final DateTime? lastSyncAt;
   final String? lastPeerName;
+
+  /// 增量推送（首次/没有可用基线时自动回退全量）。默认开。
+  final bool incremental;
+
+  /// 启动后自动同步一次；口令是否已存安全存储（设置页提示用）。
+  final bool autoSync;
+  final bool hasStoredPassphrase;
 
   bool get hasWebDav =>
       webdavUrl.trim().isNotEmpty &&
@@ -77,6 +87,8 @@ class PracticeSyncSettingsRepository {
   static const _deviceNameKey = '${_prefix}device_name';
   static const _lastSyncKey = '${_prefix}last_sync_at';
   static const _lastPeerKey = '${_prefix}last_peer';
+  static const _incrementalKey = '${_prefix}incremental';
+  static const _autoSyncKey = '${_prefix}auto_sync';
 
   Future<Map<String, String>> _readMeta() async {
     final rows = await _db.select(_db.practiceMetaRows).get();
@@ -105,6 +117,8 @@ class PracticeSyncSettingsRepository {
     final password = await _readPasswordSafe();
     final githubToken = await _readHostTokenSafe('github');
     final giteeToken = await _readHostTokenSafe('gitee');
+    final auto = values[_autoSyncKey] == 'true';
+    final passphrase = auto ? await _readPassphraseSafe() : null;
     final lastRaw = values[_lastSyncKey];
     final medium = values[_mediumKey];
     return PracticeSyncSettings(
@@ -133,6 +147,9 @@ class PracticeSyncSettingsRepository {
           ? null
           : DateTime.tryParse(lastRaw)?.toLocal(),
       lastPeerName: values[_lastPeerKey],
+      incremental: values[_incrementalKey] != 'false',
+      autoSync: auto,
+      hasStoredPassphrase: passphrase != null && passphrase.trim().length >= 6,
     );
   }
 
@@ -152,6 +169,14 @@ class PracticeSyncSettingsRepository {
   Future<String?> _readHostTokenSafe(String host) async {
     try {
       return await _secrets.readHostToken(host);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String?> _readPassphraseSafe() async {
+    try {
+      return await _secrets.readPassphrase();
     } catch (_) {
       return null;
     }
@@ -181,6 +206,30 @@ class PracticeSyncSettingsRepository {
   Future<void> saveMedium(String medium) async {
     final allowed = {'webdav', 'github', 'gitee', 'folder'};
     await _put(_mediumKey, allowed.contains(medium) ? medium : 'webdav');
+  }
+
+  Future<void> saveIncremental(bool enabled) =>
+      _put(_incrementalKey, enabled ? 'true' : 'false');
+
+  /// 开启自动同步时保存口令；关闭时一并清除口令。
+  Future<void> saveAutoSync(bool enabled, {String? passphrase}) async {
+    if (!enabled) {
+      await _put(_autoSyncKey, 'false');
+      await _secrets.clearPassphrase();
+      return;
+    }
+    final trimmed = passphrase?.trim() ?? '';
+    if (trimmed.length < 6) {
+      throw ArgumentError('开启自动同步需要至少 6 位的刷题同步口令');
+    }
+    await _secrets.savePassphrase(trimmed);
+    await _put(_autoSyncKey, 'true');
+  }
+
+  Future<String?> readStoredPassphrase() => _readPassphraseSafe();
+
+  Future<void> clearStoredPassphrase() async {
+    await _secrets.clearPassphrase();
   }
 
   Future<void> saveWebDav({

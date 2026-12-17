@@ -1,0 +1,63 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:paper_space/core/providers.dart';
+import 'package:paper_space/features/practice/practice_database.dart';
+import 'package:paper_space/features/practice/practice_store.dart';
+import 'package:paper_space/features/practice/practice_sync_bootstrap.dart';
+import 'package:paper_space/features/practice/practice_sync_secret_store.dart';
+import 'package:paper_space/features/practice/practice_sync_service.dart';
+import 'package:paper_space/features/practice/practice_sync_settings.dart';
+
+class _CountingSyncService extends PracticeSyncService {
+  _CountingSyncService(super.db, super.settings);
+
+  int calls = 0;
+  String? passphrase;
+
+  @override
+  Future<PracticeSyncReport> syncNow({required String passphrase}) async {
+    calls++;
+    this.passphrase = passphrase;
+    return PracticeSyncReport(
+      at: DateTime.utc(2026, 12, 17),
+      peersMerged: 0,
+      peersSkipped: 0,
+      banksChanged: 0,
+      questionsChanged: 0,
+      statsChanged: 0,
+      bytesUploaded: 0,
+      pushed: false,
+    );
+  }
+}
+
+void main() {
+  testWidgets('主壳挂载的 PracticeSyncBootstrap 会按设置执行一次自动同步', (tester) async {
+    final db = PracticeDatabase.inMemory();
+    addTearDown(db.close);
+    final secrets = InMemoryPracticeSyncSecretStore();
+    final repo = PracticeSyncSettingsRepository(db, secrets: secrets);
+    await repo.saveMedium('folder');
+    await repo.saveAutoSync(true, passphrase: 'auto-key');
+    final service = _CountingSyncService(db, repo);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          practiceDatabaseProvider.overrideWithValue(db),
+          practiceSyncSecretStoreProvider.overrideWithValue(secrets),
+          practiceStoreProvider.overrideWithValue(MemoryPracticeStore()),
+          practiceSyncServiceProvider.overrideWithValue(service),
+        ],
+        child: const MaterialApp(
+          home: PracticeSyncBootstrap(child: Scaffold(body: Text('boot'))),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(service.calls, 1);
+    expect(service.passphrase, 'auto-key');
+    expect(find.text('boot'), findsOneWidget);
+  });
+}

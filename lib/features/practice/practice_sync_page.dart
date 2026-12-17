@@ -76,8 +76,16 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
     try {
       await repo.ensureDeviceId();
       final settings = await repo.load();
+      final storedPassphrase = settings.autoSync
+          ? await repo.readStoredPassphrase()
+          : null;
       if (!mounted) return;
       _applySettings(settings);
+      if (_passphrase.text.trim().isEmpty &&
+          storedPassphrase != null &&
+          storedPassphrase.trim().length >= 6) {
+        _passphrase.text = storedPassphrase.trim();
+      }
       setState(() {
         _settings = settings;
         _medium = settings.medium;
@@ -105,6 +113,91 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
     _giteeBranch.text = settings.giteeBranch;
     _giteeDirectory.text = settings.giteeDirectory;
     _giteeToken.text = settings.giteeToken;
+  }
+
+  Future<void> _setIncremental(bool enabled) async {
+    if (_busy) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref
+          .read(practiceSyncSettingsRepositoryProvider)
+          .saveIncremental(enabled);
+      final settings = await ref
+          .read(practiceSyncSettingsRepositoryProvider)
+          .load();
+      if (!mounted) return;
+      setState(() => _settings = settings);
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text('保存增量同步开关失败：$e')));
+    }
+  }
+
+  String? _validateMediumFields() {
+    switch (_medium) {
+      case practiceMediumWebDav:
+        if (_webdavUrl.text.trim().isEmpty ||
+            _webdavUser.text.trim().isEmpty ||
+            _webdavPassword.text.trim().isEmpty) {
+          return 'WebDAV 需要填写地址、账号和应用密码';
+        }
+      case practiceMediumGithub:
+        if (!_githubRepo.text.trim().contains('/') ||
+            _githubToken.text.trim().isEmpty) {
+          return 'GitHub 需要填写 owner/repo 和 Token';
+        }
+      case practiceMediumGitee:
+        if (!_giteeRepo.text.trim().contains('/') ||
+            _giteeToken.text.trim().isEmpty) {
+          return 'Gitee 需要填写 owner/repo 和私人令牌';
+        }
+    }
+    return null;
+  }
+
+  Future<void> _setAutoSync(bool enabled) async {
+    if (_busy) return;
+    final repo = ref.read(practiceSyncSettingsRepositoryProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      if (!enabled) {
+        await repo.saveAutoSync(false);
+        final settings = await repo.load();
+        if (!mounted) return;
+        setState(() => _settings = settings);
+        messenger.showSnackBar(
+          const SnackBar(content: Text('已关闭启动自动同步，已存口令也已清除')),
+        );
+        return;
+      }
+      final problem = _validateMediumFields();
+      if (problem != null) {
+        messenger.showSnackBar(SnackBar(content: Text(problem)));
+        return;
+      }
+      var passphrase = _passphrase.text.trim();
+      if (passphrase.length < 6 && (_settings?.hasStoredPassphrase ?? false)) {
+        passphrase = (await repo.readStoredPassphrase()) ?? '';
+      }
+      if (passphrase.length < 6) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('开启自动同步需要先填写至少 6 位刷题同步口令')),
+        );
+        return;
+      }
+      await _saveConfig();
+      await repo.saveAutoSync(true, passphrase: passphrase);
+      _passphrase.text = passphrase;
+      final settings = await repo.load();
+      if (!mounted) return;
+      setState(() => _settings = settings);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('已开启：启动后会先合并对端，再按需写回本机包')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text('保存自动同步设置失败：$e')));
+    }
   }
 
   Future<void> _setMedium(String medium) async {
@@ -152,27 +245,21 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
         // 文件夹介质不需要账号或 Token。
         break;
     }
+    final current = await repo.load();
+    if (current.autoSync) {
+      final passphrase = _passphrase.text.trim();
+      if (passphrase.length >= 6) {
+        await repo.saveAutoSync(true, passphrase: passphrase);
+      } else {
+        // 自动同步已开启、但用户把口令清空后保存：关闭自动同步，避免留住旧口令。
+        await repo.saveAutoSync(false);
+      }
+    }
   }
 
   String? _validateForSync() {
-    switch (_medium) {
-      case practiceMediumWebDav:
-        if (_webdavUrl.text.trim().isEmpty ||
-            _webdavUser.text.trim().isEmpty ||
-            _webdavPassword.text.trim().isEmpty) {
-          return 'WebDAV 需要填写地址、账号和应用密码';
-        }
-      case practiceMediumGithub:
-        if (!_githubRepo.text.trim().contains('/') ||
-            _githubToken.text.trim().isEmpty) {
-          return 'GitHub 需要填写 owner/repo 和 Token';
-        }
-      case practiceMediumGitee:
-        if (!_giteeRepo.text.trim().contains('/') ||
-            _giteeToken.text.trim().isEmpty) {
-          return 'Gitee 需要填写 owner/repo 和私人令牌';
-        }
-    }
+    final problem = _validateMediumFields();
+    if (problem != null) return problem;
     if (_passphrase.text.trim().length < 6) {
       return '刷题同步口令至少 6 位';
     }
@@ -363,10 +450,47 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Text('同步策略', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 2),
+              SwitchListTile(
+                key: const ValueKey('practice-sync-incremental'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('增量同步', style: TextStyle(fontSize: 14)),
+                subtitle: Text(
+                  _settings?.incremental ?? true
+                      ? '首次或无可用基线时全量；之后只上传变化的行'
+                      : '关闭：每次推送完整包（图片仍拆成资产文件）',
+                  style: const TextStyle(fontSize: 12, height: 1.5),
+                ),
+                value: _settings?.incremental ?? true,
+                onChanged: (_busy || _settings == null)
+                    ? null
+                    : _setIncremental,
+              ),
+              SwitchListTile(
+                key: const ValueKey('practice-sync-auto'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('启动后自动同步一次', style: TextStyle(fontSize: 14)),
+                subtitle: Text(
+                  _autoSubtitle(_settings),
+                  style: const TextStyle(fontSize: 12, height: 1.5),
+                ),
+                value: _settings?.autoSync ?? false,
+                onChanged: (_busy || _settings == null) ? null : _setAutoSync,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        PaperCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
               Text('同步口令', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 4),
               Text(
-                '口令只用于本次同步的端到端加密，不保存、不上传；两台设备要填同一个口令。',
+                '两台设备要填同一个口令。开启自动同步时口令存系统安全存储（关闭时清除）；'
+                '未开启时只在本次同步中使用，不落盘。',
                 style: TextStyle(
                   fontSize: 12,
                   height: 1.6,
@@ -432,12 +556,23 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
         const SizedBox(height: 16),
         Text(
           '只同步刷题库、题目和每题统计。不同步：未完成练习断点、AI 判分设置、'
-          'FSRS 卡库。题目中的内嵌图片会随题目一起进入同步包。操作不可撤销，'
-          '同步前仍可在刷题页导出备份。',
+          'FSRS 卡库。大图拆成独立加密资产文件，主包只留引用（小图仍内嵌）；'
+          '旧版同步页与新版互不兼容，两台设备需一起升级。同步前仍可在刷题页导出备份。',
           style: TextStyle(fontSize: 12, height: 1.75, color: t.colors.hint),
         ),
       ],
     );
+  }
+
+  String _autoSubtitle(PracticeSyncSettings? settings) {
+    if (settings == null) return '';
+    if (settings.autoSync && !settings.hasStoredPassphrase) {
+      return '已开启，但安全存储里没有口令；请重新填写口令并保存，或关闭后重开';
+    }
+    if (settings.autoSync) {
+      return '启动后会先合并对端，再按需写回本机包；口令已存系统安全存储';
+    }
+    return '开启时把口令存系统安全存储，关闭时清除；只对已保存的介质配置生效';
   }
 
   Widget _mediumChip(String label, String value) => ChoiceChip(
@@ -615,7 +750,10 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('刷题同步完成', style: Theme.of(context).textTheme.titleMedium),
+          Text(
+            report.pushed ? '刷题同步完成' : '刷题同步检查完成',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
           const SizedBox(height: 6),
           Text(
             '合并对端 ${report.peersMerged} 台 · 跳过 ${report.peersSkipped} 个包',
@@ -624,7 +762,16 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
           const SizedBox(height: 4),
           Text(
             '变化：题库 ${report.banksChanged} · 题目 ${report.questionsChanged} · '
-            '统计 ${report.statsChanged}；上传 ${_formatBytes(report.bytesUploaded)}',
+            '统计 ${report.statsChanged}',
+            style: TextStyle(fontSize: 12, height: 1.6, color: t.colors.text2),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            report.pushed
+                ? '${report.incremental ? '增量' : '全量'}推送 ${report.rowsSent}/${report.rowsTotal} 行 · '
+                      '图片资产 上传 ${report.assetsUploaded} / 下载 ${report.assetsDownloaded} · '
+                      '上传 ${_formatBytes(report.bytesUploaded)}'
+                : '数据没有变化，未重复写包；图片资产 下载 ${report.assetsDownloaded}',
             style: TextStyle(fontSize: 12, height: 1.6, color: t.colors.text2),
           ),
           for (final warning in report.warnings) ...[

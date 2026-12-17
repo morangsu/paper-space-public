@@ -116,4 +116,63 @@ void main() {
     expect(find.text('刷题同步口令至少 6 位'), findsOneWidget);
     expect(find.text('刷题同步完成'), findsNothing);
   });
+
+  testWidgets('同步策略开关持久化：增量默认开，自动同步存/清口令', (tester) async {
+    tester.view.physicalSize = const Size(420, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final db = PracticeDatabase.inMemory();
+    addTearDown(db.close);
+    final secrets = InMemoryPracticeSyncSecretStore();
+    final repo = PracticeSyncSettingsRepository(db, secrets: secrets);
+    await tester.pumpWidget(_wrap(const PracticeSyncPage(), db, secrets));
+    await tester.pumpAndSettle();
+
+    final incremental = find.byKey(const ValueKey('practice-sync-incremental'));
+    final auto = find.byKey(const ValueKey('practice-sync-auto'));
+    expect(incremental, findsOneWidget);
+    expect(auto, findsOneWidget);
+    expect(tester.widget<SwitchListTile>(incremental).value, isTrue);
+    await tester.tap(incremental);
+    await tester.pumpAndSettle();
+    expect((await repo.load()).incremental, isFalse);
+    await tester.tap(incremental);
+    await tester.pumpAndSettle();
+    expect((await repo.load()).incremental, isTrue);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('practice-sync-webdav-url')),
+      'https://dav.example.com/dav/',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('practice-sync-webdav-user')),
+      'webdav-user',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('practice-sync-webdav-password')),
+      'webdav-app-pass',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('practice-sync-passphrase')),
+      'auto-secret-key',
+    );
+
+    await tester.tap(auto);
+    await tester.pumpAndSettle();
+    var loaded = await repo.load();
+    expect(loaded.autoSync, isTrue);
+    expect(loaded.hasStoredPassphrase, isTrue);
+    expect(await secrets.readPassphrase(), 'auto-secret-key');
+    expect(await secrets.readWebDavPassword(), 'webdav-app-pass');
+    expect(tester.widget<SwitchListTile>(auto).value, isTrue);
+
+    await tester.tap(auto);
+    await tester.pumpAndSettle();
+    loaded = await repo.load();
+    expect(loaded.autoSync, isFalse);
+    expect(loaded.hasStoredPassphrase, isFalse);
+    expect(await secrets.readPassphrase(), isNull);
+    expect(tester.widget<SwitchListTile>(auto).value, isFalse);
+  });
 }
