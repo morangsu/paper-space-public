@@ -595,6 +595,11 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                     onPressed: () => context.go('/library'),
                     child: const Text('去卡库看看'),
                   ),
+                  OutlinedButton.icon(
+                    onPressed: () => context.push('/practice'),
+                    icon: const Icon(Icons.quiz_outlined, size: 16),
+                    label: const Text('去刷题'),
+                  ),
                   // v3.0.1 契约 §2.2：复习页空态里加「混合所有科目」入口；
                   // ≥2 个科目有到期卡时才渲染（组件内部判条件）。
                   const MixEntryInline(),
@@ -861,6 +866,5 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     await _start();
   }
 }
-
 
 

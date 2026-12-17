@@ -11,6 +11,26 @@ class PracticeImportException implements Exception {
   String toString() => message;
 }
 
+/// 外部入口（系统分享/文件关联）带进来的题库内容：文件路径或纯文本。
+class PracticeImportSource {
+  const PracticeImportSource.file(
+    this.path, {
+    this.displayName,
+    this.temporary = false,
+  }) : text = null;
+
+  const PracticeImportSource.text(this.text, {this.displayName})
+      : path = null,
+        temporary = false;
+
+  final String? path;
+  final String? text;
+  final String? displayName;
+
+  /// 原生写入缓存的临时分享文件；读取后删除。
+  final bool temporary;
+}
+
 class PracticeImportResult {
   const PracticeImportResult({
     required this.title,

@@ -247,20 +247,34 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
               style: TextStyle(fontSize: 13, color: t.colors.hint),
             ),
             const SizedBox(height: 14),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                Expanded(
-                  child: FilledButton(
-                    onPressed: () => context.push('/editor'),
-                    child: const Text(AppStrings.newCard),
+                FilledButton(
+                  onPressed: () => context.push('/editor'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    minimumSize: const Size(0, 40),
                   ),
+                  child: const Text(AppStrings.newCard),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => context.push('/import'),
-                    child: const Text(AppStrings.importAction),
+                OutlinedButton(
+                  onPressed: () => context.push('/import'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    minimumSize: const Size(0, 40),
                   ),
+                  child: const Text(AppStrings.importAction),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _openFromOverview(context, '/practice'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    minimumSize: const Size(0, 40),
+                  ),
+                  icon: const Icon(Icons.quiz_outlined, size: 16),
+                  label: const Text('去刷题'),
                 ),
               ],
             ),

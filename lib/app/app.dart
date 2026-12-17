@@ -5,6 +5,8 @@ import '../core/providers.dart';
 import '../core/strings.dart';
 import '../core/theme/tokens.dart';
 import '../features/settings/settings_repository.dart';
+import 'app_intent_bridge.dart';
+import '../core/app_intents.dart';
 import 'app_router.dart';
 
 /// 屏幕字号 = 系统字号倍率 × App 内缩放，钳制在 0.85–2.0，避免极端组合把布局撑破。
@@ -58,6 +60,7 @@ class PaperSpaceApp extends ConsumerWidget {
       title: AppStrings.appName,
       debugShowCheckedModeBanner: false,
       routerConfig: appRouter,
+      scaffoldMessengerKey: rootScaffoldMessengerKey,
       theme: buildPaperTheme(c: colors, brightness: brightness),
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
@@ -72,7 +75,7 @@ class PaperSpaceApp extends ConsumerWidget {
               combineTextScale(systemFactor, settings.fontScale),
             ),
           ),
-          child: child ?? const SizedBox.shrink(),
+          child: AppIntentBridge(child: child ?? const SizedBox.shrink()),
         );
       },
     );

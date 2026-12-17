@@ -24,6 +24,7 @@ import '../features/ocr/scan_result_page.dart';
 import '../features/onboarding/onboarding_page.dart';
 import '../features/overview/overview_page.dart';
 import '../features/practice/practice_bank_page.dart';
+import '../features/practice/practice_import.dart';
 import '../features/practice/practice_page.dart';
 import '../features/practice/practice_session_page.dart';
 import '../features/review/mix_result_page.dart';
@@ -209,7 +210,14 @@ final appRouter = GoRouter(
     ),
     GoRoute(
       path: '/practice',
-      builder: (context, state) => const ShelledPage(child: PracticePage()),
+      builder: (context, state) {
+        final extra = state.extra;
+        return ShelledPage(
+          child: PracticePage(
+            initialImport: extra is PracticeImportSource ? extra : null,
+          ),
+        );
+      },
     ),
     GoRoute(
       path: '/practice/bank/:id',

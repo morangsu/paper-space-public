@@ -1,9 +1,9 @@
 # 纸间 · PaperSpace
 
-本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.20.0+29**（正式发布 v3.20.0；后续开发在 `pending`）。Android 单 module、单包名
+本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.21.0+30**（正式发布 v3.21.0；后续开发在 `pending`）。Android 单 module、单包名
 `io.github.morangsu.paperspace`、显示名「纸间」、minSdk 24。
 
-正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（当前发布 v3.20.0 / 3.20.0+29，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
+正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（当前发布 v3.21.0 / 3.21.0+30，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
 
 ## 功能概览（按版本分块）
 
@@ -20,6 +20,9 @@
   可导出浏览器打印版 HTML（练习卷/含答案解析，浏览器打印或另存为 PDF）；
   支持导出题库 JSON、导出/恢复刷题备份（主数据文件带 `.bak` 回退）。数据存应用支持目录
   `practice_v1.json`，不写入 `notes`/`cards`/`review_logs`，也不参与现有同步。题库格式见 `docs/刷题模块-题库格式.md`。
+- **刷题入口扩展（v3.21.0）**：总览无到期卡片、复习页空状态、单科/混合复习结算页新增「去刷题」；
+  平板侧栏 / 宽屏 rail 新增「刷题」；支持从其他应用分享/打开 JSON 题库直接进导入预览；
+  Android 桌面长按图标提供「打开刷题题库」「继续上次刷题练习」快捷方式。
 - 复习闭环：取卡（事务内预留 + 会话租约）→ 显示答案（题目不位移）→ 四档评分 → 计数器/日志/卡片同事务写入
   → 队列清空或主动结束 → 会话页。
 - FSRS-6 封装层 `FsrsV6Engine`：固定 `enableFuzzing: false`，并补「同日 Hard 不降低 stability」以对齐
@@ -104,7 +107,7 @@ lib/
 flutter pub get
 dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
 flutter analyze      # 目标：No issues found（本机 2026-12-15 实跑通过，建议带 --no-pub 避免改 pubspec.lock）
-flutter test --no-pub # 666 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee live 用例，需对应 SYNC_* 环境变量）
+flutter test --no-pub # 674 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee live 用例，需对应 SYNC_* 环境变量）
 flutter run                          # 需要已连接的设备/模拟器
 ```
 
@@ -126,14 +129,14 @@ flutter build apk --release --no-pub   # 产物 build/app/outputs/flutter-apk/ap
 签名材料都在仓库外（`../.secrets/paper_space/`）；`android/key.properties`、`*.jks` 已 gitignore，
 缺少它们时自动回退 debug 签名，保证 clone 下来即可 `flutter run`。
 CI 的 `build-release-apk` 使用 debug 签名回退，仅作编译校验；对外发布的 APK 必须使用正式 release keystore 签名并在发布前验证签名。
-发布清单与「已验证 / 未验证」见 `docs/交接-v3.20.md`；更早的版本级发布说明见 `docs/V1-发布说明.md` 与 `CHANGELOG.md`。
+发布清单与「已验证 / 未验证」见 `docs/交接-v3.21.md`；更早的版本级发布说明见 `docs/V1-发布说明.md` 与 `CHANGELOG.md`。
 
 ## 分支与 CI
 
 - `main`：稳定支。**只接受来自 `pending` 的 PR 合并**，不直推。
 - `pending`：日常开发支。改动先提交到这里，CI 绿了再开 PR 合回 `main`。
 - `ci.yml`：
-   - push 到 `main`/`pending`（仅文档/说明改动不触发）：`analyze-and-test`（`flutter analyze` + 666 用例，约 5 分钟）；
+   - push 到 `main`/`pending`（仅文档/说明改动不触发）：`analyze-and-test`（`flutter analyze` + 674 用例，约 5 分钟）；
   - 向 `main` 发 PR 或手动 `workflow_dispatch`：额外运行 `build-release-apk`（release 构建校验，CI 内回退 debug 签名；不上传 artifact，避免占用 Actions 存储额度）。
 - `guard-main.yml`：推 `main` 时校验该提交必须关联一个源分支为 `pending` 的 PR，否则标红。
 

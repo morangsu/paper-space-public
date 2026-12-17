@@ -6,8 +6,11 @@ import 'package:paper_space/app/app_router.dart';
 import 'package:paper_space/core/db/database.dart';
 import 'package:paper_space/core/providers.dart';
 
-Future<void> _bootOverview(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(360, 800) * 2;
+Future<void> _bootOverview(
+  WidgetTester tester, {
+  Size size = const Size(360, 800),
+}) async {
+  tester.view.physicalSize = size * 2;
   tester.view.devicePixelRatio = 2.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -79,4 +82,41 @@ void main() {
     expect(find.text('两台设备，一个同步文件，口令加密'), findsNothing);
     expect(find.text('总览'), findsOneWidget);
   });
-}
+
+  testWidgets('总览空状态「去刷题」进入刷题后按系统返回回到总览', (tester) async {
+    await _bootOverview(tester);
+    expect(find.text('去刷题'), findsOneWidget);
+    await tester.tap(find.text('去刷题'));
+    await _pumpFrames(tester);
+    expect(find.text('独立于 FSRS · 临时高强度刷题'), findsOneWidget);
+    await _systemBack(tester);
+    expect(find.text('今日进度'), findsOneWidget);
+    expect(find.text('去刷题'), findsOneWidget);
+  });
+
+  testWidgets('复习页空状态提供「去刷题」入口', (tester) async {
+    await _bootOverview(tester);
+    appRouter.go('/review');
+    await _pumpFrames(tester);
+    expect(find.text('去刷题'), findsOneWidget);
+    await tester.tap(find.text('去刷题'));
+    await _pumpFrames(tester);
+    expect(find.text('独立于 FSRS · 临时高强度刷题'), findsOneWidget);
+    await _systemBack(tester);
+    expect(find.text('去刷题'), findsOneWidget);
+  });
+
+  testWidgets('宽屏 rail 显示「刷题」入口并可进入/返回', (tester) async {
+    await _bootOverview(tester, size: const Size(800, 900));
+    final railPractice = find.descendant(
+      of: find.byType(NavigationRail),
+      matching: find.text('刷题'),
+    );
+    expect(railPractice, findsOneWidget);
+    await tester.tap(railPractice);
+    await _pumpFrames(tester);
+    expect(find.text('独立于 FSRS · 临时高强度刷题'), findsOneWidget);
+    await _systemBack(tester);
+    expect(find.text('今日进度'), findsOneWidget);
+  });
+} 

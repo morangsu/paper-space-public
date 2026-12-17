@@ -97,6 +97,16 @@ const List<NavDest> kNavDestinations = [
   ),
 ];
 
+/// 宽屏左侧导航的独立「刷题」入口。
+///
+/// 刷题不占底部导航（手机仍保持 5 个一级入口），只在 rail / 侧栏出现。
+const NavDest kPracticeNavDestination = (
+  id: 'practice',
+  label: '刷题',
+  icon: Icons.quiz_outlined,
+  active: Icons.quiz,
+);
+
 /// 与 [kNavDestinations] 一一对应的一级路由。
 const List<String> kNavBranchPaths = [
   '/overview',
@@ -156,6 +166,8 @@ class AppNavChrome extends StatelessWidget {
     required this.child,
     required this.currentIndex,
     required this.onSelect,
+    this.onPractice,
+    this.practiceSelected = false,
     this.showBottomBar = true,
     this.mobileOrder = kDefaultMobileNavOrder,
     this.extendBodyBehindNav = true,
@@ -164,6 +176,10 @@ class AppNavChrome extends StatelessWidget {
   final Widget child;
   final int? currentIndex;
   final ValueChanged<int> onSelect;
+
+  /// 宽屏 rail / 侧栏的「刷题」入口；null 时不显示（例如手机底栏）。
+  final VoidCallback? onPractice;
+  final bool practiceSelected;
   final bool showBottomBar;
 
   /// 手机底栏是否让内容延伸到它后面（玻璃底栏的浮起感）。
@@ -184,6 +200,8 @@ class AppNavChrome extends StatelessWidget {
       return _SideBarLayout(
         currentIndex: currentIndex,
         onSelect: onSelect,
+        onPractice: onPractice,
+        practiceSelected: practiceSelected,
         child: child,
       );
     }
@@ -191,6 +209,8 @@ class AppNavChrome extends StatelessWidget {
       return _RailLayout(
         currentIndex: currentIndex,
         onSelect: onSelect,
+        onPractice: onPractice,
+        practiceSelected: practiceSelected,
         child: child,
       );
     }
@@ -277,10 +297,23 @@ class ShelledPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final narrow = MediaQuery.sizeOf(context).width < kNavRailBreakpoint;
     if (narrow && !mobileBottomNav) return child;
+    final path = _currentPath(context);
+    final inPractice = path == '/practice' ||
+        (path != null && path.startsWith('/practice/'));
+    void openPractice() {
+      if (path == '/practice') return;
+      if (inPractice) {
+        context.go('/practice');
+      } else {
+        context.push('/practice');
+      }
+    }
     if (narrow) {
       return AppNavChrome(
         currentIndex: mobileBottomNavIndex,
         onSelect: (index) => context.go(kNavBranchPaths[index]),
+        onPractice: openPractice,
+        practiceSelected: inPractice,
         showBottomBar: true,
         mobileOrder: mobileOrder,
         extendBodyBehindNav: extendBodyBehindNav,
@@ -290,10 +323,21 @@ class ShelledPage extends StatelessWidget {
     return AppNavChrome(
       currentIndex: mobileBottomNavIndex,
       onSelect: (index) => context.go(kNavBranchPaths[index]),
+      onPractice: openPractice,
+      practiceSelected: inPractice,
       showBottomBar: false,
       mobileOrder: mobileOrder,
       child: child,
     );
+  }
+}
+
+String? _currentPath(BuildContext context) {
+  try {
+    return GoRouterState.of(context).uri.path;
+  } catch (_) {
+    // 单元测试有时在无 GoRouter 的 MaterialApp 里直接 pump ShelledPage。
+    return null;
   }
 }
 
@@ -317,6 +361,7 @@ class AppShell extends ConsumerWidget {
               index,
               initialLocation: index == navigationShell.currentIndex,
             ),
+            onPractice: () => context.push('/practice'),
             mobileOrder: settings.navOrder,
             child: navigationShell,
           ),
@@ -331,11 +376,15 @@ class _RailLayout extends StatelessWidget {
     required this.child,
     required this.currentIndex,
     required this.onSelect,
+    this.onPractice,
+    this.practiceSelected = false,
   });
 
   final Widget child;
   final int? currentIndex;
   final ValueChanged<int> onSelect;
+  final VoidCallback? onPractice;
+  final bool practiceSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -352,6 +401,9 @@ class _RailLayout extends StatelessWidget {
                 selectedIndex: currentIndex,
                 onDestinationSelected: onSelect,
                 labelType: NavigationRailLabelType.all,
+                // 横屏手机/矮窗口（如 800×400）下 5 个一级入口 + 刷题入口会超过屏高；
+                // NavigationRail 自带滚动，避免溢出。
+                scrollable: true,
                 destinations: [
                   for (final d in kNavDestinations)
                     NavigationRailDestination(
@@ -363,6 +415,51 @@ class _RailLayout extends StatelessWidget {
                       ),
                     ),
                 ],
+                trailing: onPractice == null
+                    ? null
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Tooltip(
+                          message: kPracticeNavDestination.label,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: onPractice,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 8,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    practiceSelected
+                                        ? kPracticeNavDestination.active
+                                        : kPracticeNavDestination.icon,
+                                    size: 22,
+                                    color: practiceSelected
+                                        ? t.colors.accentStrong
+                                        : t.colors.text3,
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    kPracticeNavDestination.label,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: practiceSelected
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: practiceSelected
+                                          ? t.colors.accentStrong
+                                          : t.colors.text2,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
               ),
             ),
             VerticalDivider(width: 1, color: t.colors.border),
@@ -379,11 +476,15 @@ class _SideBarLayout extends StatelessWidget {
     required this.child,
     required this.currentIndex,
     required this.onSelect,
+    this.onPractice,
+    this.practiceSelected = false,
   });
 
   final Widget child;
   final int? currentIndex;
   final ValueChanged<int> onSelect;
+  final VoidCallback? onPractice;
+  final bool practiceSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -431,6 +532,14 @@ class _SideBarLayout extends StatelessWidget {
                       selected: currentIndex == i,
                       onTap: () => onSelect(i),
                     ),
+                  if (onPractice != null) ...[
+                    const SizedBox(height: 4),
+                    _SideBarItem(
+                      dest: kPracticeNavDestination,
+                      selected: practiceSelected,
+                      onTap: onPractice!,
+                    ),
+                  ],
                 ],
               ),
             ),

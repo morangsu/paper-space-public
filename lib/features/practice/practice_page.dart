@@ -20,7 +20,10 @@ import 'practice_models.dart';
 import 'practice_stats.dart';
 
 class PracticePage extends ConsumerStatefulWidget {
-  const PracticePage({super.key});
+  const PracticePage({super.key, this.initialImport});
+
+  /// 系统分享/文件关联带进来的题库内容；打开页面后自动弹导入预览。
+  final PracticeImportSource? initialImport;
 
   @override
   ConsumerState<PracticePage> createState() => _PracticePageState();
@@ -28,6 +31,49 @@ class PracticePage extends ConsumerStatefulWidget {
 
 class _PracticePageState extends ConsumerState<PracticePage> {
   bool _busy = false;
+  bool _initialImportHandled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final source = widget.initialImport;
+    if (_initialImportHandled || source == null) return;
+    _initialImportHandled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _importSource(source));
+  }
+
+  Future<void> _importSource(PracticeImportSource source) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final path = source.path;
+    try {
+      final String text;
+      if (path != null) {
+        text = utf8.decode(
+          await File(path).readAsBytes(),
+          allowMalformed: false,
+        );
+      } else {
+        text = source.text ?? '';
+      }
+      if (!mounted) return;
+      final fallbackTitle =
+          (source.displayName ?? '分享题库').replaceFirst(RegExp(r'\.[^.]+$'), '');
+      await _importText(text, fallbackTitle: fallbackTitle);
+    } catch (e) {
+      if (!mounted) return;
+      _toast('导入失败：$e', error: true);
+    } finally {
+      if (path != null && source.temporary) {
+        try {
+          await File(path).delete();
+        } catch (_) {
+          // 缓存文件删除失败不影响导入结果。
+        }
+      }
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   Future<void> _pickAndImport() async {
     if (_busy) return;
@@ -84,7 +130,8 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     );
     if (!mounted || edited == null) return;
     final result = edited;
-    final data = ref.read(practiceDataProvider).valueOrNull ?? PracticeData.empty;
+    final data = await ref.read(practiceRepositoryProvider).load();
+    if (!mounted) return;
     PracticeBank? existing;
     for (final bank in data.banks) {
       if (bank.title == result.title) {
