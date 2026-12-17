@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,11 +21,19 @@ class PracticeSessionPage extends ConsumerStatefulWidget {
     required this.bankId,
     this.chapter,
     this.wrongOnly = false,
+    this.questionId,
+    this.resume = false,
+    this.shuffleOrder = false,
+    this.unansweredOnly = false,
   });
 
   final String bankId;
   final String? chapter;
   final bool wrongOnly;
+  final String? questionId;
+  final bool resume;
+  final bool shuffleOrder;
+  final bool unansweredOnly;
 
   @override
   ConsumerState<PracticeSessionPage> createState() =>
@@ -54,6 +63,11 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
   int _subjectiveAttempts = 0;
   double _subjectiveScoreSum = 0;
   double _subjectiveMaxSum = 0;
+  String? _gradeModel;
+  int? _gradeElapsedMs;
+  Set<String> _answeredIds = <String>{};
+  String _aiReasoningEffort = '';
+  bool _allowExit = false;
 
   @override
   void initState() {
@@ -77,25 +91,97 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
       if (bank == null) {
         throw StateError('题库不存在，可能已被删除');
       }
-      var questions = widget.chapter == null
-          ? bank.questions
-          : bank.questions
+      PracticeActiveSession? active;
+      if (widget.resume) {
+        final saved = data.activeSession;
+        if (saved != null && saved.bankId == bank.id) active = saved;
+      }
+      List<PracticeQuestion> questions = const [];
+      if (active != null) {
+        final byId = {for (final q in bank.questions) q.id: q};
+        questions = [
+          for (final id in active.questionIds)
+            if (byId[id] != null) byId[id]!,
+        ];
+        if (questions.isEmpty) active = null;
+      }
+      if (active == null) {
+        questions = bank.questions.toList(growable: false);
+        if (widget.questionId != null) {
+          questions = questions
+              .where((q) => q.id == widget.questionId)
+              .toList(growable: false);
+        } else {
+          if (widget.chapter != null) {
+            questions = questions
                 .where((q) => q.chapter == widget.chapter)
                 .toList(growable: false);
-      if (widget.wrongOnly) {
-        questions = questions
-            .where((q) => q.isObjective && data.statsFor(bank.id, q.id).wrong > 0)
-            .toList(growable: false);
+          }
+          if (widget.wrongOnly) {
+            questions = questions.where((q) {
+              final stats = data.statsFor(bank.id, q.id);
+              return q.isObjective && stats.wrong > 0 && !stats.wrongCleared;
+            }).toList(growable: false);
+          }
+          if (widget.unansweredOnly) {
+            questions = questions.where((q) {
+              final stats = data.statsFor(bank.id, q.id);
+              return q.isObjective
+                  ? stats.attempts == 0
+                  : stats.subjectiveAttempts == 0;
+            }).toList(growable: false);
+          }
+          if (widget.shuffleOrder && questions.length > 1) {
+            final shuffled = List<PracticeQuestion>.of(questions)
+              ..shuffle(Random());
+            questions = List.unmodifiable(shuffled);
+          }
+        }
       }
       if (questions.isEmpty) {
         throw StateError('当前筛选下没有可练习的题目');
       }
       _bank = bank;
       _questions = questions;
-      _index = 0;
-      _prepareQuestion();
+      _aiReasoningEffort = data.aiReasoningEffort;
+      if (active != null) {
+        _answeredIds = active.answeredIds.toSet();
+        _objectiveCorrect = active.objectiveCorrect;
+        _objectiveWrong = active.objectiveWrong;
+        _subjectiveAttempts = active.subjectiveAttempts;
+        _subjectiveScoreSum = active.subjectiveScoreSum;
+        _subjectiveMaxSum = active.subjectiveMaxSum;
+        var idx = active.index;
+        if (idx < 0) idx = 0;
+        while (idx < questions.length &&
+            _answeredIds.contains(questions[idx].id)) {
+          idx++;
+        }
+        if (idx >= questions.length) {
+          _finished = true;
+          _index = questions.length - 1;
+        } else {
+          _index = idx;
+          _prepareQuestion();
+        }
+      } else {
+        _index = 0;
+        _answeredIds = <String>{};
+        _objectiveCorrect = 0;
+        _objectiveWrong = 0;
+        _subjectiveAttempts = 0;
+        _subjectiveScoreSum = 0;
+        _subjectiveMaxSum = 0;
+        _finished = false;
+        _prepareQuestion();
+      }
       if (!mounted) return;
       setState(() => _loading = false);
+      if (_finished) {
+        await ref.read(practiceRepositoryProvider).clearActiveSession();
+      } else {
+        await _persistSession();
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -117,6 +203,8 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
     _userAnswer = null;
     _grade = null;
     _aiError = null;
+    _gradeModel = null;
+    _gradeElapsedMs = null;
     _busy = false;
     if (_questions.isEmpty) return;
     final q = _questions[_index];
@@ -125,6 +213,157 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
         for (var i = 0; i < q.blanks.length; i++) TextEditingController(),
       ];
     }
+  }
+
+  Future<void> _persistSession() async {
+    if (_questions.isEmpty || _finished) return;
+    final session = PracticeActiveSession(
+      bankId: widget.bankId,
+      questionIds: [for (final q in _questions) q.id],
+      index: _index,
+      chapter: widget.chapter,
+      wrongOnly: widget.wrongOnly,
+      questionId: widget.questionId,
+      answeredIds: _answeredIds.toList(),
+      objectiveCorrect: _objectiveCorrect,
+      objectiveWrong: _objectiveWrong,
+      subjectiveAttempts: _subjectiveAttempts,
+      subjectiveScoreSum: _subjectiveScoreSum,
+      subjectiveMaxSum: _subjectiveMaxSum,
+    );
+    try {
+      await ref.read(practiceRepositoryProvider).saveActiveSession(session);
+    } catch (_) {
+      // 断点保存失败不应打断当前作答；本轮统计仍会在提交时写入。
+    }
+  }
+
+  Future<void> _showAnswerCard() async {
+    if (_questions.isEmpty) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Text(
+                    '答题卡',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '已答 ${_answeredIds.length} / ${_questions.length}',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (var i = 0; i < _questions.length; i++)
+                        _answerCardChip(sheetContext, i),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _answerCardChip(BuildContext sheetContext, int index) {
+    final t = PaperTheme.of(context);
+    final q = _questions[index];
+    final answered = _answeredIds.contains(q.id);
+    final current = index == _index;
+    final background = current
+        ? t.colors.accent
+        : answered
+        ? t.colors.success.withValues(alpha: 0.18)
+        : t.colors.surface2;
+    final foreground = current
+        ? t.colors.onAccent
+        : answered
+        ? t.colors.success
+        : t.colors.text2;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () {
+        if (current) return;
+        if (answered) {
+          _toast('本轮已作答');
+          return;
+        }
+        Navigator.of(sheetContext).pop();
+        setState(() {
+          _index = index;
+          _prepareQuestion();
+        });
+        _persistSession();
+      },
+      child: Container(
+        width: 40,
+        height: 40,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: current ? t.colors.accent : t.colors.border,
+          ),
+        ),
+        child: Text(
+          '${index + 1}',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: foreground,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _withPopGuard(Widget child) {
+    return PopScope(
+      canPop: _finished || _allowExit,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('退出本轮练习？'),
+            content: const Text('当前进度已自动保存，可以在题库页继续上次练习。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('继续练习'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('退出并保存'),
+              ),
+            ],
+          ),
+        );
+        if (ok == true && mounted) {
+          setState(() => _allowExit = true);
+          Navigator.of(context).pop();
+        }
+      },
+      child: child,
+    );
   }
 
   List<String> _fillInputsText() =>
@@ -174,6 +413,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
         _submitted = true;
         _correct = correct;
         _userAnswer = answer;
+        _answeredIds.add(q.id);
         if (correct) {
           _objectiveCorrect++;
         } else {
@@ -181,7 +421,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
         }
         _busy = false;
       });
-      ref.invalidate(practiceDataProvider);
+      await _persistSession();
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
@@ -213,14 +453,20 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
       if (apiKey == null || apiKey.trim().isEmpty) {
         throw const PracticeGradeException('未找到云端 AI 的 API Key');
       }
-      final client = OpenAiCompatibleClient(baseUrl: config.effectiveBaseUrl);
+      final client = OpenAiCompatibleClient(
+        baseUrl: config.effectiveBaseUrl,
+        timeout: const Duration(seconds: 120),
+      );
+      final stopwatch = Stopwatch()..start();
       final grade = await const PracticeAiGrader().grade(
         question: q,
         answer: answer,
         client: client,
         apiKey: apiKey,
         model: config.effectiveModel,
+        reasoningEffort: _aiReasoningEffort,
       );
+      stopwatch.stop();
       await ref
           .read(practiceRepositoryProvider)
           .recordSubjectiveAttempt(
@@ -228,18 +474,22 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
             questionId: q.id,
             score: grade.score,
             maxScore: grade.maxScore,
+            feedback: grade.feedback,
           );
       if (!mounted) return;
       setState(() {
         _submitted = true;
         _grade = grade;
         _userAnswer = answer;
+        _answeredIds.add(q.id);
         _subjectiveAttempts++;
         _subjectiveScoreSum += grade.score;
         _subjectiveMaxSum += grade.maxScore;
+        _gradeModel = config.effectiveModel;
+        _gradeElapsedMs = stopwatch.elapsedMilliseconds;
         _busy = false;
       });
-      ref.invalidate(practiceDataProvider);
+      await _persistSession();
     } catch (e) {
       if (!mounted) return;
       final message = switch (e) {
@@ -274,6 +524,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
             questionId: q.id,
             score: score,
             maxScore: maxScore,
+            feedback: '手动评分',
           );
       if (!mounted) return;
       setState(() {
@@ -284,12 +535,13 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
           feedback: '手动评分',
         );
         _userAnswer = answer;
+        _answeredIds.add(q.id);
         _subjectiveAttempts++;
         _subjectiveScoreSum += score;
         _subjectiveMaxSum += maxScore;
         _busy = false;
       });
-      ref.invalidate(practiceDataProvider);
+      await _persistSession();
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
@@ -297,15 +549,17 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
     }
   }
 
-  void _next() {
+  Future<void> _next() async {
     if (_index >= _questions.length - 1) {
       setState(() => _finished = true);
+      await ref.read(practiceRepositoryProvider).clearActiveSession();
       return;
     }
     setState(() {
       _index++;
       _prepareQuestion();
     });
+    await _persistSession();
   }
 
   void _toast(String message) {
@@ -365,7 +619,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
     if (_finished) return _buildFinished(context, t);
     final q = _questions[_index];
     final bankTitle = _bank?.title ?? '';
-    return Scaffold(
+    return _withPopGuard(Scaffold(
       backgroundColor: t.colors.bg,
       body: Stack(
         children: [
@@ -380,6 +634,13 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
                     subtitle:
                         '$bankTitle · 第 ${_index + 1} / ${_questions.length} 题',
                     showBack: true,
+                    actions: [
+                      IconButton(
+                        tooltip: '答题卡',
+                        onPressed: _showAnswerCard,
+                        icon: const Icon(Icons.grid_view_rounded),
+                      ),
+                    ],
                   ),
                   Expanded(
                     child: ListView(
@@ -452,7 +713,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
           ),
         ],
       ),
-    );
+    ));
   }
 
   Widget _questionCard(
@@ -665,6 +926,13 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
             Text(
               grade.feedback,
               style: TextStyle(fontSize: 13, height: 1.6, color: t.colors.text2),
+            ),
+          ],
+          if (_gradeModel != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              '模型：$_gradeModel${_gradeElapsedMs != null ? ' · 用时 $_gradeElapsedMs ms' : ''}',
+              style: TextStyle(fontSize: 12, color: t.colors.hint),
             ),
           ],
           const SizedBox(height: 8),

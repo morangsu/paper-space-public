@@ -45,6 +45,8 @@ PracticeQuestionType? parsePracticeQuestionType(Object? raw) {
   };
 }
 
+enum PracticeImportMode { addNew, merge, replace }
+
 class PracticeQuestion {
   const PracticeQuestion({
     required this.id,
@@ -225,6 +227,18 @@ class PracticeBank {
     return null;
   }
 
+  PracticeBank copyWith({
+    String? title,
+    String? source,
+    List<PracticeQuestion>? questions,
+  }) => PracticeBank(
+    id: id,
+    title: title ?? this.title,
+    source: source ?? this.source,
+    createdAt: createdAt,
+    questions: questions ?? this.questions,
+  );
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'title': title,
@@ -256,6 +270,11 @@ class PracticeQuestionStats {
     this.subjectiveAttempts = 0,
     this.subjectiveScoreSum = 0,
     this.subjectiveMaxSum = 0,
+    this.wrongCleared = false,
+    this.lastSubjectiveFeedback = '',
+    this.lastSubjectiveScore,
+    this.lastSubjectiveMax,
+    this.lastSubjectiveAt,
   });
 
   final int attempts;
@@ -267,6 +286,13 @@ class PracticeQuestionStats {
   final int subjectiveAttempts;
   final double subjectiveScoreSum;
   final double subjectiveMaxSum;
+
+  /// 用户手动把这道错题标记为已掌握/移出错题本；再次答错会自动恢复。
+  final bool wrongCleared;
+  final String lastSubjectiveFeedback;
+  final double? lastSubjectiveScore;
+  final double? lastSubjectiveMax;
+  final int? lastSubjectiveAt;
 
   double get subjectiveScoreRate =>
       subjectiveMaxSum > 0 ? subjectiveScoreSum / subjectiveMaxSum : 0;
@@ -281,6 +307,11 @@ class PracticeQuestionStats {
     int? subjectiveAttempts,
     double? subjectiveScoreSum,
     double? subjectiveMaxSum,
+    bool? wrongCleared,
+    String? lastSubjectiveFeedback,
+    double? lastSubjectiveScore,
+    double? lastSubjectiveMax,
+    int? lastSubjectiveAt,
   }) => PracticeQuestionStats(
     attempts: attempts ?? this.attempts,
     correct: correct ?? this.correct,
@@ -291,6 +322,12 @@ class PracticeQuestionStats {
     subjectiveAttempts: subjectiveAttempts ?? this.subjectiveAttempts,
     subjectiveScoreSum: subjectiveScoreSum ?? this.subjectiveScoreSum,
     subjectiveMaxSum: subjectiveMaxSum ?? this.subjectiveMaxSum,
+    wrongCleared: wrongCleared ?? this.wrongCleared,
+    lastSubjectiveFeedback:
+        lastSubjectiveFeedback ?? this.lastSubjectiveFeedback,
+    lastSubjectiveScore: lastSubjectiveScore ?? this.lastSubjectiveScore,
+    lastSubjectiveMax: lastSubjectiveMax ?? this.lastSubjectiveMax,
+    lastSubjectiveAt: lastSubjectiveAt ?? this.lastSubjectiveAt,
   );
 
   Map<String, dynamic> toJson() => {
@@ -303,6 +340,11 @@ class PracticeQuestionStats {
     'subjectiveAttempts': subjectiveAttempts,
     'subjectiveScoreSum': subjectiveScoreSum,
     'subjectiveMaxSum': subjectiveMaxSum,
+    'wrongCleared': wrongCleared,
+    'lastSubjectiveFeedback': lastSubjectiveFeedback,
+    'lastSubjectiveScore': lastSubjectiveScore,
+    'lastSubjectiveMax': lastSubjectiveMax,
+    'lastSubjectiveAt': lastSubjectiveAt,
   };
 
   static PracticeQuestionStats fromJson(Map<String, dynamic> json) =>
@@ -320,7 +362,91 @@ class PracticeQuestionStats {
             (json['subjectiveScoreSum'] as num?)?.toDouble() ?? 0,
         subjectiveMaxSum:
             (json['subjectiveMaxSum'] as num?)?.toDouble() ?? 0,
+        wrongCleared: json['wrongCleared'] == true,
+        lastSubjectiveFeedback:
+            '${json['lastSubjectiveFeedback'] ?? ''}',
+        lastSubjectiveScore: (json['lastSubjectiveScore'] as num?)?.toDouble(),
+        lastSubjectiveMax: (json['lastSubjectiveMax'] as num?)?.toDouble(),
+        lastSubjectiveAt: (json['lastSubjectiveAt'] as num?)?.toInt(),
       );
+}
+
+/// 一轮未完成练习的快照，用于 App 被杀/误返回后的断点续刷。
+///
+/// `questionIds` 保存本轮题目顺序（包括随机顺序）；`answeredIds` 保存已提交过的题；
+/// 计数只用于断点后的本次结果汇总，章节统计始终以全局 `stats` 为准。
+class PracticeActiveSession {
+  const PracticeActiveSession({
+    required this.bankId,
+    required this.questionIds,
+    required this.index,
+    this.chapter,
+    this.wrongOnly = false,
+    this.questionId,
+    this.answeredIds = const [],
+    this.objectiveCorrect = 0,
+    this.objectiveWrong = 0,
+    this.subjectiveAttempts = 0,
+    this.subjectiveScoreSum = 0,
+    this.subjectiveMaxSum = 0,
+  });
+
+  final String bankId;
+  final List<String> questionIds;
+  final int index;
+  final String? chapter;
+  final bool wrongOnly;
+  final String? questionId;
+  final List<String> answeredIds;
+  final int objectiveCorrect;
+  final int objectiveWrong;
+  final int subjectiveAttempts;
+  final double subjectiveScoreSum;
+  final double subjectiveMaxSum;
+
+  int get answeredCount => answeredIds.length;
+  double get subjectiveScoreRate =>
+      subjectiveMaxSum > 0 ? subjectiveScoreSum / subjectiveMaxSum : 0;
+
+  Map<String, dynamic> toJson() => {
+    'bankId': bankId,
+    'questionIds': questionIds,
+    'index': index,
+    'chapter': chapter,
+    'wrongOnly': wrongOnly,
+    'questionId': questionId,
+    'answeredIds': answeredIds,
+    'objectiveCorrect': objectiveCorrect,
+    'objectiveWrong': objectiveWrong,
+    'subjectiveAttempts': subjectiveAttempts,
+    'subjectiveScoreSum': subjectiveScoreSum,
+    'subjectiveMaxSum': subjectiveMaxSum,
+  };
+
+  static PracticeActiveSession fromJson(Map<String, dynamic> json) =>
+      PracticeActiveSession(
+        bankId: '${json['bankId'] ?? ''}',
+        questionIds: _stringList(json['questionIds']),
+        index: (json['index'] as num?)?.toInt() ?? 0,
+        chapter: json['chapter'] is String ? json['chapter'] as String : null,
+        wrongOnly: json['wrongOnly'] == true,
+        questionId: json['questionId'] is String
+            ? json['questionId'] as String
+            : null,
+        answeredIds: _stringList(json['answeredIds']),
+        objectiveCorrect: (json['objectiveCorrect'] as num?)?.toInt() ?? 0,
+        objectiveWrong: (json['objectiveWrong'] as num?)?.toInt() ?? 0,
+        subjectiveAttempts:
+            (json['subjectiveAttempts'] as num?)?.toInt() ?? 0,
+        subjectiveScoreSum:
+            (json['subjectiveScoreSum'] as num?)?.toDouble() ?? 0,
+        subjectiveMaxSum:
+            (json['subjectiveMaxSum'] as num?)?.toDouble() ?? 0,
+      );
+
+  static List<String> _stringList(Object? raw) => raw is List
+      ? raw.map((e) => '$e').toList(growable: false)
+      : const [];
 }
 
 class PracticeData {
@@ -328,6 +454,8 @@ class PracticeData {
     this.formatVersion = 1,
     this.banks = const [],
     this.stats = const {},
+    this.aiReasoningEffort = '',
+    this.activeSession,
   });
 
   static const empty = PracticeData();
@@ -335,6 +463,12 @@ class PracticeData {
   final int formatVersion;
   final List<PracticeBank> banks;
   final Map<String, PracticeQuestionStats> stats;
+
+  /// 主观题 AI 判分的 reasoning_effort（'' = 不传，交给服务端默认）。
+  final String aiReasoningEffort;
+
+  /// 当前未完成的刷题会话；完成/主动结束后清空。
+  final PracticeActiveSession? activeSession;
 
   PracticeBank? bankById(String id) {
     for (final bank in banks) {
@@ -349,10 +483,17 @@ class PracticeData {
   PracticeData copyWith({
     List<PracticeBank>? banks,
     Map<String, PracticeQuestionStats>? stats,
+    String? aiReasoningEffort,
+    PracticeActiveSession? activeSession,
+    bool clearActiveSession = false,
   }) => PracticeData(
     formatVersion: formatVersion,
     banks: banks ?? this.banks,
     stats: stats ?? this.stats,
+    aiReasoningEffort: aiReasoningEffort ?? this.aiReasoningEffort,
+    activeSession: clearActiveSession
+        ? null
+        : (activeSession ?? this.activeSession),
   );
 
   Map<String, dynamic> toJson() => {
@@ -361,6 +502,8 @@ class PracticeData {
     'stats': {
       for (final entry in stats.entries) entry.key: entry.value.toJson(),
     },
+    'aiReasoningEffort': aiReasoningEffort,
+    'activeSession': activeSession?.toJson(),
   };
 
   static PracticeData fromJson(Map<String, dynamic> json) {
@@ -378,6 +521,12 @@ class PracticeData {
               Map<String, dynamic>.from(entry.value as Map),
             ),
       },
+      aiReasoningEffort: '${json['aiReasoningEffort'] ?? ''}',
+      activeSession: json['activeSession'] is Map
+          ? PracticeActiveSession.fromJson(
+              Map<String, dynamic>.from(json['activeSession'] as Map),
+            )
+          : null,
     );
   }
 }

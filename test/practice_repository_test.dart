@@ -125,9 +125,16 @@ void main() {
     expect(loaded.statsFor(bank.id, 'q1').correct, 1);
     final file = File('${dir.path}${Platform.pathSeparator}practice_v1.json');
     expect(await file.exists(), isTrue);
+    final backup = File('${file.path}.bak');
+    expect(await backup.exists(), isTrue);
     await file.writeAsString('{bad json');
-    expect(
-      () => store.load(),
+    final recovered = await store.load();
+    expect(recovered.banks.single.title, '测试题库');
+    expect(recovered.statsFor(bank.id, 'q1').correct, 1);
+    await backup.delete();
+    await file.writeAsString('{bad json');
+    await expectLater(
+      store.load(),
       throwsA(isA<PracticeStoreException>()),
     );
   });

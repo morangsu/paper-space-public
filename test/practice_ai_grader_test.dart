@@ -76,4 +76,17 @@ void main() {
     expect(request.userMessage, contains('要点1'));
     expect(client.lastApiKey, 'sk-test');
   });
+
+  test('推理强度参数透传到请求', () async {
+    final client = _FakeAiClient('{"score": 8, "feedback": "不错"}');
+    await const PracticeAiGrader().grade(
+      question: _subjective,
+      answer: '我的答案',
+      client: client,
+      apiKey: 'sk-test',
+      model: 'deepseek-flash',
+      reasoningEffort: 'high',
+    );
+    expect(client.lastRequest!.reasoningEffort, 'high');
+  });
 }

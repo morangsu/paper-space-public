@@ -2,13 +2,18 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/providers.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import 'practice_export.dart';
 import 'practice_import.dart';
 import 'practice_models.dart';
 import 'practice_stats.dart';
@@ -34,26 +39,217 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     try {
       final bytes = await File(path).readAsBytes();
       final fallbackTitle = file.name.replaceFirst(RegExp(r'\.[^.]+$'), '');
-      final result = parsePracticeBankJson(
+      await _importText(
         utf8.decode(bytes, allowMalformed: false),
         fallbackTitle: fallbackTitle,
       );
-      if (!mounted) return;
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => _ImportPreviewDialog(result: result),
-      );
-      if (confirmed != true) return;
-      final bank = await ref.read(practiceRepositoryProvider).importBank(result);
-      if (!mounted) return;
-      ref.invalidate(practiceDataProvider);
-      _toast('已导入「${bank.title}」：${bank.questions.length} 题');
     } catch (e) {
       if (!mounted) return;
       _toast('导入失败：$e', error: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _pasteImport() async {
+    if (_busy) return;
+    final clip = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
+    final text = clip?.text ?? '';
+    if (text.trim().isEmpty) {
+      _toast('剪贴板里没有文本');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await _importText(text, fallbackTitle: '剪贴板题库');
+    } catch (e) {
+      if (!mounted) return;
+      _toast('导入失败：$e', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _importText(
+    String text, {
+    required String fallbackTitle,
+  }) async {
+    final result = parsePracticeBankJson(text, fallbackTitle: fallbackTitle);
+    if (!mounted) return;
+    final data = ref.read(practiceDataProvider).valueOrNull ?? PracticeData.empty;
+    PracticeBank? existing;
+    for (final bank in data.banks) {
+      if (bank.title == result.title) {
+        existing = bank;
+        break;
+      }
+    }
+    var mode = PracticeImportMode.addNew;
+    String? targetBankId;
+    if (existing != null) {
+      final choice = await showDialog<PracticeImportMode>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: Text('同名题库「${result.title}」已存在'),
+          children: [
+            SimpleDialogOption(
+              onPressed: () =>
+                  Navigator.of(context).pop(PracticeImportMode.addNew),
+              child: const Text('新建副本（保留现有题库）'),
+            ),
+            SimpleDialogOption(
+              onPressed: () =>
+                  Navigator.of(context).pop(PracticeImportMode.merge),
+              child: const Text('合并到现有题库（按题目 id 去重）'),
+            ),
+            SimpleDialogOption(
+              onPressed: () =>
+                  Navigator.of(context).pop(PracticeImportMode.replace),
+              child: const Text('替换现有题库（保留匹配题目的统计）'),
+            ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('取消'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || choice == null) return;
+      mode = choice;
+      targetBankId = existing.id;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => _ImportPreviewDialog(result: result),
+    );
+    if (!mounted || confirmed != true) return;
+    final bank = await ref
+        .read(practiceRepositoryProvider)
+        .importBank(result, mode: mode, targetBankId: targetBankId);
+    if (!mounted) return;
+    ref.invalidate(practiceDataProvider);
+    _toast('已导入「${bank.title}」：${bank.questions.length} 题');
+  }
+
+  Future<void> _importBackup() async {
+    if (_busy) return;
+    final picked = await FilePicker.pickFiles(type: FileType.any);
+    if (picked.isEmpty) return;
+    final file = picked.first;
+    final path = file.path;
+    if (path == null) return;
+    setState(() => _busy = true);
+    try {
+      final text = utf8.decode(
+        await File(path).readAsBytes(),
+        allowMalformed: false,
+      );
+      final data = parsePracticeBackupJson(text);
+      if (!mounted) return;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('恢复刷题备份？'),
+          content: Text(
+            '将覆盖当前刷题题库和统计（${data.banks.length} 个题库），'
+            '当前数据会自动保留为 .bak。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('覆盖恢复'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || ok != true) return;
+      await ref.read(practiceRepositoryProvider).restoreBackup(data);
+      if (!mounted) return;
+      ref.invalidate(practiceDataProvider);
+      _toast('已恢复 ${data.banks.length} 个题库');
+    } catch (e) {
+      if (!mounted) return;
+      _toast('恢复失败：$e', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _exportBackup() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final data = ref.read(practiceDataProvider).valueOrNull ?? PracticeData.empty;
+      final dir = await getApplicationSupportDirectory();
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      final file = File(p.join(dir.path, 'practice_backup_$stamp.json'));
+      await file.writeAsString(buildPracticeBackupJson(data), encoding: utf8);
+      if (!mounted) return;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'application/json')],
+          subject: '纸间 · 刷题备份',
+          text: '题库、错题、统计与当前练习断点',
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _toast('导出备份失败：$e', error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _showAiEffort() async {
+    final data = ref.read(practiceDataProvider).valueOrNull ?? PracticeData.empty;
+    final current = data.aiReasoningEffort;
+    const options = <String, String>{
+      '': '默认（不传，交给服务端）',
+      'low': '低',
+      'medium': '中',
+      'high': '高',
+    };
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('AI 判分推理强度'),
+        children: [
+          for (final entry in options.entries)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(context).pop(entry.key),
+              child: Row(
+                children: [
+                  Icon(
+                    current == entry.key
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_unchecked,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(entry.value)),
+                ],
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+            child: Text(
+              '会以 reasoning_effort 传给支持该参数的服务端；不支持时保持默认即可。',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        ],
+      ),
+    );
+    if (selected == null || !mounted) return;
+    await ref.read(practiceRepositoryProvider).setReasoningEffort(selected);
+    if (!mounted) return;
+    ref.invalidate(practiceDataProvider);
+    _toast('已更新 AI 判分推理强度');
   }
 
   void _toast(String message, {bool error = false}) {
@@ -143,14 +339,69 @@ class _PracticePageState extends ConsumerState<PracticePage> {
                     showBack: true,
                     actions: [
                       IconButton(
-                        tooltip: '题库格式',
-                        onPressed: _showFormatHelp,
-                        icon: const Icon(Icons.help_outline),
-                      ),
-                      IconButton(
-                        tooltip: '导入题库 JSON',
+                        tooltip: '导入题库 JSON 文件',
                         onPressed: _busy ? null : _pickAndImport,
                         icon: const Icon(Icons.file_upload_outlined),
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: '更多',
+                        enabled: !_busy,
+                        onSelected: (value) async {
+                          switch (value) {
+                            case 'paste':
+                              await _pasteImport();
+                            case 'backup_restore':
+                              await _importBackup();
+                            case 'backup_export':
+                              await _exportBackup();
+                            case 'ai_effort':
+                              await _showAiEffort();
+                            case 'format':
+                              _showFormatHelp();
+                          }
+                        },
+                        itemBuilder: (context) => const [
+                          PopupMenuItem(
+                            value: 'paste',
+                            child: ListTile(
+                              leading: Icon(Icons.content_paste),
+                              title: Text('从剪贴板导入 JSON'),
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'backup_restore',
+                            child: ListTile(
+                              leading: Icon(Icons.restore),
+                              title: Text('从刷题备份恢复'),
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'backup_export',
+                            child: ListTile(
+                              leading: Icon(Icons.backup_outlined),
+                              title: Text('导出刷题备份'),
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'ai_effort',
+                            child: ListTile(
+                              leading: Icon(Icons.psychology_outlined),
+                              title: Text('AI 判分推理强度'),
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'format',
+                            child: ListTile(
+                              leading: Icon(Icons.help_outline),
+                              title: Text('题库 JSON 格式'),
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -193,10 +444,21 @@ class _PracticePageState extends ConsumerState<PracticePage> {
                   style: TextStyle(fontSize: 13, height: 1.7, color: t.colors.text2),
                 ),
                 const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: _busy ? null : _pickAndImport,
-                  icon: const Icon(Icons.file_upload_outlined),
-                  label: const Text('导入题库 JSON'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      onPressed: _busy ? null : _pickAndImport,
+                      icon: const Icon(Icons.file_upload_outlined),
+                      label: const Text('导入题库 JSON'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _pasteImport,
+                      icon: const Icon(Icons.content_paste),
+                      label: const Text('粘贴 JSON'),
+                    ),
+                  ],
                 ),
               ],
             ),

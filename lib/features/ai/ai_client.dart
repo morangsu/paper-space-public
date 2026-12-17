@@ -23,12 +23,16 @@ class AiChatRequest {
     required this.userMessage,
     required this.model,
     this.temperature = 0.7,
+    this.reasoningEffort,
   });
 
   final AiContextPlan plan;
   final String userMessage;
   final String model;
   final double temperature;
+
+  /// 可选的 reasoning_effort（low / medium / high）；null 或空 = 不传，使用服务端默认。
+  final String? reasoningEffort;
 
   /// 组装成 OpenAI 兼容的 messages 数组。
   ///
@@ -117,12 +121,17 @@ class OpenAiCompatibleClient implements AiClient {
     required String apiKey,
   }) async {
     final uri = _endpoint();
-    final body = jsonEncode({
+    final payload = <String, dynamic>{
       'model': request.model,
       'messages': request.toMessages(),
       'temperature': request.temperature,
       'stream': false,
-    });
+    };
+    final effort = request.reasoningEffort?.trim() ?? '';
+    if (effort.isNotEmpty) {
+      payload['reasoning_effort'] = effort;
+    }
+    final body = jsonEncode(payload);
 
     // 每次请求一个新信号；取消时立即返回，不等网络。
     final signal = _cancelSignal = Completer<void>();

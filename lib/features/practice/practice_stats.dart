@@ -27,6 +27,8 @@ class PracticeChapterSummary {
   final double subjectiveScoreSum;
   final double subjectiveMaxSum;
 
+  int get unansweredObjective => objectiveCount - answeredQuestions;
+  double get accuracy => attempts > 0 ? (attempts - wrongAttempts) / attempts : 0;
   double get errorRate => attempts > 0 ? wrongAttempts / attempts : 0;
   double get wrongQuestionRatio =>
       objectiveCount > 0 ? wrongQuestions / objectiveCount : 0;
@@ -92,7 +94,7 @@ List<PracticeChapterSummary> buildChapterSummaries(
       if (question.isObjective) {
         objectiveCount++;
         if (stats.attempts > 0) answeredQuestions++;
-        if (stats.wrong > 0) wrongQuestions++;
+        if (stats.wrong > 0 && !stats.wrongCleared) wrongQuestions++;
         attempts += stats.attempts;
         wrongAttempts += stats.wrong;
       } else {
@@ -163,9 +165,11 @@ String buildChapterStatsCsv(PracticeBank bank, PracticeData data) {
       '题目数',
       '客观题数',
       '已作答客观题',
+      '未作答客观题',
       '错题数',
       '错误次数',
       '错误率',
+      '正确率',
       '主观题数',
       '主观题作答次数',
       '主观题平均得分率',
@@ -177,9 +181,11 @@ String buildChapterStatsCsv(PracticeBank bank, PracticeData data) {
       '${c.questionCount}',
       '${c.objectiveCount}',
       '${c.answeredQuestions}',
+      '${c.unansweredObjective}',
       '${c.wrongQuestions}',
       '${c.wrongAttempts}',
       _percent(c.errorRate),
+      _percent(c.accuracy),
       '${c.subjectiveCount}',
       '${c.subjectiveAttempts}',
       _percent(c.subjectiveScoreRate),
@@ -195,7 +201,7 @@ String buildWrongQuestionsCsv(PracticeBank bank, PracticeData data) {
   for (final q in bank.questions) {
     if (!q.isObjective) continue;
     final stats = data.statsFor(bank.id, q.id);
-    if (stats.wrong <= 0) continue;
+    if (stats.wrong <= 0 || stats.wrongCleared) continue;
     rows.add([
       q.chapter,
       q.id,

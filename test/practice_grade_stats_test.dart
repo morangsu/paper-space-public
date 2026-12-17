@@ -155,7 +155,7 @@ void main() {
     expect(overall.subjectiveScoreRate, 0.75);
     final csv = buildChapterStatsCsv(bank, data);
     expect(csv, contains('章节,题目数,客观题数'));
-    expect(csv, contains('一,2,1,1,1,1,50.0%,1,2,75.0%'));
+    expect(csv, contains('一,2,1,1,0,1,1,50.0%,50.0%,1,2,75.0%'));
     final wrongCsv = buildWrongQuestionsCsv(bank, data);
     expect(wrongCsv, contains('"题干,含逗号"'));
     expect(wrongCsv, contains('单选'));

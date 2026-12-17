@@ -34,10 +34,7 @@ class FilePracticeStore implements PracticeStore {
     return File(p.join(dir.path, 'practice_v1.json'));
   }
 
-  @override
-  Future<PracticeData> load() async {
-    final file = await _file();
-    if (!await file.exists()) return PracticeData.empty;
+  Future<PracticeData> _read(File file) async {
     try {
       final text = await file.readAsString();
       if (text.trim().isEmpty) return PracticeData.empty;
@@ -54,16 +51,53 @@ class FilePracticeStore implements PracticeStore {
   }
 
   @override
+  Future<PracticeData> load() async {
+    final file = await _file();
+    final backup = File('${file.path}.bak');
+    if (!await file.exists()) {
+      if (await backup.exists()) return _read(backup);
+      return PracticeData.empty;
+    }
+    try {
+      return await _read(file);
+    } on PracticeStoreException {
+      // 主文件损坏时尝试最近一次成功保存前的备份。
+      if (!await backup.exists()) rethrow;
+      final data = await _read(backup);
+      try {
+        await backup.copy(file.path);
+      } catch (_) {}
+      return data;
+    }
+  }
+
+  @override
   Future<void> save(PracticeData data) async {
     final file = await _file();
     await file.parent.create(recursive: true);
     final tmp = File('${file.path}.tmp');
+    final backup = File('${file.path}.bak');
     try {
       await tmp.writeAsString(encodablePracticeData(data), flush: true);
       if (await file.exists()) {
+        if (await backup.exists()) await backup.delete();
+        await file.copy(backup.path);
         await file.delete();
       }
-      await tmp.rename(file.path);
+      try {
+        await tmp.rename(file.path);
+      } catch (_) {
+        // 改名失败时恢复刚才的备份，避免原数据丢失。
+        if (!await file.exists() && await backup.exists()) {
+          await backup.copy(file.path);
+        }
+        rethrow;
+      }
+      // 成功写入后把备份更新到最新，主文件损坏时可恢复到最后一次成功保存。
+      try {
+        if (await backup.exists()) await backup.delete();
+        await file.copy(backup.path);
+      } catch (_) {}
     } on FileSystemException catch (e) {
       if (await tmp.exists()) {
         try {

@@ -11,10 +11,12 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/providers.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import 'practice_export.dart';
 import 'practice_models.dart';
 import 'practice_stats.dart';
 
 const _allChapters = '__all__';
+const _allTypes = '__all_types__';
 
 class PracticeBankPage extends ConsumerStatefulWidget {
   const PracticeBankPage({super.key, required this.bankId});
@@ -26,20 +28,96 @@ class PracticeBankPage extends ConsumerStatefulWidget {
 
 class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
   String? _chapter;
+  PracticeQuestionType? _wrongType;
   bool _exporting = false;
+  bool _shuffle = false;
+  bool _unansweredOnly = false;
 
   Future<void> _startSession(
     PracticeBank bank, {
     String? chapter,
     bool wrongOnly = false,
+    String? questionId,
+    bool resume = false,
+    bool shuffle = false,
+    bool unansweredOnly = false,
   }) async {
-    final params = <String, String>{};
-    if (chapter != null) params['chapter'] = chapter;
-    if (wrongOnly) params['wrong'] = '1';
-    final query = params.isEmpty ? '' : '?${Uri(queryParameters: params).query}';
-    await context.push('/practice/session/${bank.id}$query');
+    if (resume) {
+      await context.push('/practice/session/${bank.id}?resume=1');
+    } else {
+      final params = <String, String>{};
+      if (chapter != null) params['chapter'] = chapter;
+      if (wrongOnly) params['wrong'] = '1';
+      if (questionId != null) params['questionId'] = questionId;
+      if (shuffle) params['shuffle'] = '1';
+      if (unansweredOnly) params['unanswered'] = '1';
+      final query = params.isEmpty
+          ? ''
+          : '?${Uri(queryParameters: params).query}';
+      await context.push('/practice/session/${bank.id}$query');
+    }
     if (!mounted) return;
     ref.invalidate(practiceDataProvider);
+  }
+
+  Future<void> _exportBankJson(PracticeBank bank) async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    try {
+      final dir = await getApplicationSupportDirectory();
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      final file = File(p.join(dir.path, 'practice_bank_$stamp.json'));
+      await file.writeAsString(buildPracticeBankJson(bank), encoding: utf8);
+      if (!mounted) return;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'application/json')],
+          subject: '纸间 · 导出题库 JSON',
+          text: bank.title,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('导出题库失败：$e')),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _resetStats(PracticeBank bank) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('重置本题库统计？'),
+        content: const Text('将清空作答次数、错题、得分率和断点，题目本身保留。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('重置'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ref.read(practiceRepositoryProvider).resetBankStats(bank.id);
+      if (!mounted) return;
+      ref.invalidate(practiceDataProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已重置统计')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('重置失败：$e')),
+      );
+    }
   }
 
   Future<void> _exportCsv({
@@ -127,6 +205,18 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
                   '${bank.questions.length} 题 · ${chapters.length} 章节 · '
                   '错题 ${overall.wrongQuestions} 道',
               showBack: true,
+              actions: [
+                IconButton(
+                  tooltip: '导出题库 JSON',
+                  onPressed: _exporting ? null : () => _exportBankJson(bank),
+                  icon: const Icon(Icons.ios_share_outlined),
+                ),
+                IconButton(
+                  tooltip: '重置统计',
+                  onPressed: () => _resetStats(bank),
+                  icon: const Icon(Icons.restart_alt),
+                ),
+              ],
             ),
             const TabBar(
               tabs: [Tab(text: '练习'), Tab(text: '错题'), Tab(text: '统计')],
@@ -135,7 +225,7 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
               child: TabBarView(
                 children: [
                   _buildPracticeTab(context, t, bank, data, effectiveChapter),
-                  _buildWrongTab(context, t, bank, data, effectiveChapter),
+                  _buildWrongTab(context, t, bank, data, effectiveChapter, _wrongType),
                   _buildStatsTab(context, t, bank, data, overall),
                 ],
               ),
@@ -179,6 +269,39 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
     );
   }
 
+  Widget _typeFilter(PaperTheme t, PracticeQuestionType? selected) {
+    return PaperCard(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      child: Row(
+        children: [
+          Icon(Icons.category_outlined, size: 18, color: t.colors.text3),
+          const SizedBox(width: 8),
+          Expanded(
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: selected?.wire ?? _allTypes,
+                isExpanded: true,
+                items: [
+                  const DropdownMenuItem(value: _allTypes, child: Text('全部题型')),
+                  for (final type in PracticeQuestionType.values)
+                    if (type.isObjective)
+                      DropdownMenuItem(value: type.wire, child: Text(type.label)),
+                ],
+                onChanged: (value) {
+                  setState(() {
+                    _wrongType = value == _allTypes
+                        ? null
+                        : parsePracticeQuestionType(value);
+                  });
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPracticeTab(
     BuildContext context,
     PaperTheme t,
@@ -190,9 +313,21 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
     final filtered = effectiveChapter == null
         ? bank.questions
         : bank.questions.where((q) => q.chapter == effectiveChapter).toList();
+    final available = _unansweredOnly
+        ? filtered.where((q) {
+            final stats = data.statsFor(bank.id, q.id);
+            return q.isObjective
+                ? stats.attempts == 0
+                : stats.subjectiveAttempts == 0;
+          }).toList()
+        : filtered;
     final wrongCount = filtered.where((q) {
-      return q.isObjective && data.statsFor(bank.id, q.id).wrong > 0;
+      final stats = data.statsFor(bank.id, q.id);
+      return q.isObjective && stats.wrong > 0 && !stats.wrongCleared;
     }).length;
+    final active = data.activeSession?.bankId == bank.id
+        ? data.activeSession
+        : null;
     final typeCounts = <String, int>{};
     for (final q in filtered) {
       typeCounts[q.typeLabel] = (typeCounts[q.typeLabel] ?? 0) + 1;
@@ -200,6 +335,28 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
       children: [
+        if (active != null) ...[
+          PaperCard(
+            color: t.colors.accentSoft,
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '上次练习进行中 · 已答 ${active.answeredCount} / ${active.questionIds.length}',
+                  style: TextStyle(fontSize: 13, color: t.colors.accentStrong),
+                ),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: () => _startSession(bank, resume: true),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('继续上次练习'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         PaperCard(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
           child: Column(
@@ -242,16 +399,38 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
         ),
         const SizedBox(height: 12),
         _chapterFilter(t, bank, effectiveChapter),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            FilterChip(
+              label: const Text('随机顺序'),
+              selected: _shuffle,
+              onSelected: (value) => setState(() => _shuffle = value),
+            ),
+            FilterChip(
+              label: const Text('只练未做'),
+              selected: _unansweredOnly,
+              onSelected: (value) => setState(() => _unansweredOnly = value),
+            ),
+          ],
+        ),
         const SizedBox(height: 12),
         Row(
           children: [
             Expanded(
               child: FilledButton.icon(
-                onPressed: filtered.isEmpty
+                onPressed: available.isEmpty
                     ? null
-                    : () => _startSession(bank, chapter: effectiveChapter),
+                    : () => _startSession(
+                        bank,
+                        chapter: effectiveChapter,
+                        shuffle: _shuffle,
+                        unansweredOnly: _unansweredOnly,
+                      ),
                 icon: const Icon(Icons.play_arrow_rounded),
-                label: Text('开始练习（${filtered.length} 题）'),
+                label: Text('开始练习（${available.length} 题）'),
               ),
             ),
           ],
@@ -295,18 +474,30 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
     PracticeBank bank,
     PracticeData data,
     String? effectiveChapter,
+    PracticeQuestionType? wrongType,
   ) {
     final wrongQuestions = bank.questions.where((q) {
       if (!q.isObjective) return false;
       if (effectiveChapter != null && q.chapter != effectiveChapter) {
         return false;
       }
-      return data.statsFor(bank.id, q.id).wrong > 0;
-    }).toList();
+      if (wrongType != null && q.type != wrongType) return false;
+      final stats = data.statsFor(bank.id, q.id);
+      return stats.wrong > 0 && !stats.wrongCleared;
+    }).toList()
+      ..sort((a, b) {
+        final sa = data.statsFor(bank.id, a.id);
+        final sb = data.statsFor(bank.id, b.id);
+        final byWrong = sb.wrong.compareTo(sa.wrong);
+        if (byWrong != 0) return byWrong;
+        return (sb.lastWrongAt ?? 0).compareTo(sa.lastWrongAt ?? 0);
+      });
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
       children: [
         _chapterFilter(t, bank, effectiveChapter),
+        const SizedBox(height: 8),
+        _typeFilter(t, wrongType),
         const SizedBox(height: 12),
         if (wrongQuestions.isEmpty)
           PaperCard(
@@ -327,7 +518,19 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
           ),
           const SizedBox(height: 12),
           for (final q in wrongQuestions) ...[
-            _WrongQuestionCard(bank: bank, data: data, question: q),
+            _WrongQuestionCard(
+              bank: bank,
+              data: data,
+              question: q,
+              onMastered: () async {
+                await ref
+                    .read(practiceRepositoryProvider)
+                    .setWrongCleared(bank.id, q.id, cleared: true);
+                if (!mounted) return;
+                ref.invalidate(practiceDataProvider);
+              },
+              onRedo: () => _startSession(bank, questionId: q.id),
+            ),
             const SizedBox(height: 10),
           ],
         ],
@@ -389,7 +592,10 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
         Text('按章节错误分布', style: TextStyle(fontSize: 13, color: t.colors.text2)),
         const SizedBox(height: 8),
         for (final chapter in chapters) ...[
-          _ChapterStatRow(summary: chapter),
+          _ChapterStatRow(
+            summary: chapter,
+            onPractice: () => _startSession(bank, chapter: chapter.chapter),
+          ),
           const SizedBox(height: 8),
         ],
         const SizedBox(height: 8),
@@ -464,11 +670,15 @@ class _WrongQuestionCard extends StatelessWidget {
     required this.bank,
     required this.data,
     required this.question,
+    required this.onMastered,
+    required this.onRedo,
   });
 
   final PracticeBank bank;
   final PracticeData data;
   final PracticeQuestion question;
+  final VoidCallback onMastered;
+  final VoidCallback onRedo;
 
   @override
   Widget build(BuildContext context) {
@@ -511,6 +721,23 @@ class _WrongQuestionCard extends StatelessWidget {
               style: TextStyle(fontSize: 12, color: t.colors.text3),
             ),
           ],
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              TextButton.icon(
+                onPressed: onRedo,
+                icon: const Icon(Icons.replay_rounded, size: 16),
+                label: const Text('重做本题'),
+              ),
+              TextButton.icon(
+                onPressed: onMastered,
+                icon: const Icon(Icons.check_circle_outline, size: 16),
+                label: const Text('移出错题本'),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -518,8 +745,9 @@ class _WrongQuestionCard extends StatelessWidget {
 }
 
 class _ChapterStatRow extends StatelessWidget {
-  const _ChapterStatRow({required this.summary});
+  const _ChapterStatRow({required this.summary, required this.onPractice});
   final PracticeChapterSummary summary;
+  final VoidCallback onPractice;
 
   @override
   Widget build(BuildContext context) {
@@ -576,6 +804,15 @@ class _ChapterStatRow extends StatelessWidget {
               style: TextStyle(fontSize: 12, color: t.colors.warning),
             ),
           ],
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: onPractice,
+              icon: const Icon(Icons.play_arrow_rounded, size: 16),
+              label: const Text('练习本章'),
+            ),
+          ),
         ],
       ),
     );

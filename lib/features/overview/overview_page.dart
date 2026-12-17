@@ -456,50 +456,64 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
       (Icons.sync_outlined, '同步', '/sync'),
       (Icons.insights_outlined, AppStrings.statsTitle, '/stats'),
     ];
-    return Row(
-      children: [
-        for (var i = 0; i < items.length; i++) ...[
-          if (i > 0) const SizedBox(width: 8),
-          Expanded(
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(t.radii.md),
-                onTap: () {
-                  if (items[i].$3 == '/editor' ||
-                      items[i].$3 == '/import' ||
-                      items[i].$3 == '/scan' ||
-                      items[i].$3 == '/practice') {
-                    context.push(items[i].$3);
-                  } else {
-                    context.go(items[i].$3);
-                  }
-                },
-                child: Ink(
-                  decoration: BoxDecoration(
-                    color: t.colors.surface,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth < 420 ? 3 : items.length;
+        final itemWidth = (constraints.maxWidth - (columns - 1) * 8) / columns;
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (var i = 0; i < items.length; i++)
+              SizedBox(
+                width: itemWidth,
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
                     borderRadius: BorderRadius.circular(t.radii.md),
-                    border: Border.all(color: t.colors.cardLine),
-                  ),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Column(
-                    children: [
-                      Icon(items[i].$1, size: 18, color: t.colors.accentStrong),
-                      const SizedBox(height: 6),
-                      Text(
-                        items[i].$2,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, color: t.colors.text2),
+                    onTap: () {
+                      if (items[i].$3 == '/editor' ||
+                          items[i].$3 == '/import' ||
+                          items[i].$3 == '/scan' ||
+                          items[i].$3 == '/practice') {
+                        context.push(items[i].$3);
+                      } else {
+                        context.go(items[i].$3);
+                      }
+                    },
+                    child: Ink(
+                      decoration: BoxDecoration(
+                        color: t.colors.surface,
+                        borderRadius: BorderRadius.circular(t.radii.md),
+                        border: Border.all(color: t.colors.cardLine),
                       ),
-                    ],
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Column(
+                        children: [
+                          Icon(
+                            items[i].$1,
+                            size: 18,
+                            color: t.colors.accentStrong,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            items[i].$2,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: t.colors.text2,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
-        ],
-      ],
+          ],
+        );
+      },
     );
   }
 
