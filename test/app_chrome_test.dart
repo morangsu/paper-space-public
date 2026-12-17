@@ -117,4 +117,37 @@ void main() {
     expect(find.byType(NavigationRail), findsNothing);
     expect(find.byIcon(Icons.auto_stories), findsOneWidget);
   });
+
+  testWidgets('宽屏 rail 与侧栏提供「刷题」入口', (tester) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var taps = 0;
+    await pumpAt(
+      tester,
+      800,
+      AppNavChrome(
+        currentIndex: null,
+        onSelect: (_) {},
+        onPractice: () => taps++,
+        child: page,
+      ),
+    );
+    expect(find.text('刷题'), findsOneWidget);
+    await tester.tap(find.text('刷题'));
+    expect(taps, 1);
+
+    await pumpAt(
+      tester,
+      1200,
+      AppNavChrome(
+        currentIndex: null,
+        onSelect: (_) {},
+        onPractice: () => taps++,
+        child: page,
+      ),
+    );
+    expect(find.text('刷题'), findsOneWidget);
+    await tester.tap(find.text('刷题'));
+    expect(taps, 2);
+  });
 }

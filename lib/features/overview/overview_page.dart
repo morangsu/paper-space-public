@@ -118,11 +118,11 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
           builder: (context, constraints) {
             final bars = _DueBars(
               days: data.dueNext7,
-              onTap: () => context.go('/stats'),
+              onTap: () => _openFromOverview(context, '/stats'),
             );
             final heat = _Heatmap(
               days: data.heatDays,
-              onTap: () => context.go('/stats'),
+              onTap: () => _openFromOverview(context, '/stats'),
             );
             if (constraints.maxWidth < kOverviewStackBreakpoint) {
               return Column(children: [bars, const SizedBox(height: 12), heat]);
@@ -167,7 +167,7 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
               ),
               const Spacer(),
               TextButton(
-                onPressed: () => context.go('/stats'),
+                onPressed: () => _openFromOverview(context, '/stats'),
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   minimumSize: const Size(0, 28),
@@ -247,20 +247,34 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
               style: TextStyle(fontSize: 13, color: t.colors.hint),
             ),
             const SizedBox(height: 14),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                Expanded(
-                  child: FilledButton(
-                    onPressed: () => context.push('/editor'),
-                    child: const Text(AppStrings.newCard),
+                FilledButton(
+                  onPressed: () => context.push('/editor'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    minimumSize: const Size(0, 40),
                   ),
+                  child: const Text(AppStrings.newCard),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => context.push('/import'),
-                    child: const Text(AppStrings.importAction),
+                OutlinedButton(
+                  onPressed: () => context.push('/import'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    minimumSize: const Size(0, 40),
                   ),
+                  child: const Text(AppStrings.importAction),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _openFromOverview(context, '/practice'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    minimumSize: const Size(0, 40),
+                  ),
+                  icon: const Icon(Icons.quiz_outlined, size: 16),
+                  label: const Text('去刷题'),
                 ),
               ],
             ),
@@ -397,8 +411,10 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
             children: [
               if (suggestion.actionLabel != null)
                 FilledButton(
-                  onPressed: () =>
-                      context.go(suggestion.actionLocation ?? '/review'),
+                  onPressed: () => _openFromOverview(
+                    context,
+                    suggestion.actionLocation ?? '/review',
+                  ),
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 36),
                     padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -456,6 +472,33 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
       (Icons.sync_outlined, '同步', '/sync'),
       (Icons.insights_outlined, AppStrings.statsTitle, '/stats'),
     ];
+    return _buildQuickLinks(context, t, items);
+  }
+
+  static const _shellBranchPaths = <String>{
+    '/overview',
+    '/review',
+    '/library',
+    '/ai',
+    '/settings',
+  };
+
+  /// 总览在壳内：壳外页面（/stats、/sync 等）必须 push 才能系统返回；
+  /// 用 go 会把整棵导航栈替换成单页，手机按返回键直接退出应用。
+  void _openFromOverview(BuildContext context, String location) {
+    final path = Uri.tryParse(location)?.path ?? location;
+    if (_shellBranchPaths.contains(path)) {
+      context.go(location);
+    } else {
+      context.push(location);
+    }
+  }
+
+  Widget _buildQuickLinks(
+    BuildContext context,
+    PaperTheme t,
+    List<(IconData, String, String)> items,
+  ) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final columns = constraints.maxWidth < 420 ? 3 : items.length;
@@ -471,16 +514,7 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
                   color: Colors.transparent,
                   child: InkWell(
                     borderRadius: BorderRadius.circular(t.radii.md),
-                    onTap: () {
-                      if (items[i].$3 == '/editor' ||
-                          items[i].$3 == '/import' ||
-                          items[i].$3 == '/scan' ||
-                          items[i].$3 == '/practice') {
-                        context.push(items[i].$3);
-                      } else {
-                        context.go(items[i].$3);
-                      }
-                    },
+                    onTap: () => _openFromOverview(context, items[i].$3),
                     child: Ink(
                       decoration: BoxDecoration(
                         color: t.colors.surface,
@@ -579,7 +613,7 @@ class _TopBar extends StatelessWidget {
               color: Colors.transparent,
               child: InkWell(
                 borderRadius: BorderRadius.circular(999),
-                onTap: () => context.go('/sync'),
+                onTap: () => context.push('/sync'),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 6,

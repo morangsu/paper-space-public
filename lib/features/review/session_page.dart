@@ -151,6 +151,12 @@ class _SessionPageState extends ConsumerState<SessionPage> {
                           child: const Text('继续复习'),
                         ),
                         const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: () => context.push('/practice'),
+                          icon: const Icon(Icons.quiz_outlined, size: 18),
+                          label: const Text('去刷题'),
+                        ),
+                        const SizedBox(height: 8),
                         // v3.8：今天的新卡额度用完之后，仍然可以主动加学。
                         //
                         // 只放宽「每日新卡上限」，不放宽「每日复习总闸」——

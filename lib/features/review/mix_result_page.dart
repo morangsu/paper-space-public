@@ -70,6 +70,12 @@ class MixResultPage extends ConsumerWidget {
                           child: const Text('回总览'),
                         ),
                         const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: () => context.push('/practice'),
+                          icon: const Icon(Icons.quiz_outlined, size: 18),
+                          label: const Text('去刷题'),
+                        ),
+                        const SizedBox(height: 8),
                         TextButton(
                           onPressed: () => context.go('/review'),
                           child: const Text('回单科复习'),

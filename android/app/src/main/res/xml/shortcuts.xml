@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="practice"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/shortcut_practice_short"
+        android:shortcutLongLabel="@string/shortcut_practice_long"
+        android:shortcutDisabledMessage="@string/shortcut_disabled">
+        <intent
+            android:action="io.github.morangsu.paperspace.action.OPEN_PRACTICE"
+            android:targetPackage="io.github.morangsu.paperspace"
+            android:targetClass="io.github.morangsu.paperspace.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="practice_resume"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/shortcut_resume_short"
+        android:shortcutLongLabel="@string/shortcut_resume_long"
+        android:shortcutDisabledMessage="@string/shortcut_disabled">
+        <intent
+            android:action="io.github.morangsu.paperspace.action.RESUME_PRACTICE"
+            android:targetPackage="io.github.morangsu.paperspace"
+            android:targetClass="io.github.morangsu.paperspace.MainActivity" />
+    </shortcut>
+</shortcuts>
