@@ -93,17 +93,13 @@ lib/
 flutter pub get
 dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
 flutter analyze      # 目标：No issues found（本机 2026-12-15 实跑通过，建议带 --no-pub 避免改 pubspec.lock）
-flutter test --no-pub # 527 通过 / 1 跳过（跳过的是真实 WebDAV 用例，需 SYNC_DAV_* 环境变量）
+flutter test --no-pub # 632 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee live 用例，需对应 SYNC_* 环境变量）
 flutter run                          # 需要已连接的设备/模拟器
 ```
 
-Gradle 仓库已按本机环境配置为「阿里云/腾讯镜像 → storage.googleapis.com/download.flutter.io」，
-请勿改回官方源（`dl.google.com` 在本机不可达）。
+Gradle 仓库配置为「阿里云/腾讯镜像 → storage.googleapis.com/download.flutter.io」并在末尾保留官方源兜底；
+在 `dl.google.com` 不可达的网络环境下仍可构建。
 
-> 2026-12-15 复核记录：本机 DSH 环境变量已齐全，`flutter analyze --no-pub` 与
-> `flutter test --no-pub` 可直接运行；交接文档里“环境变量为空、需手动补齐”的旧结论已过时。
-> 本地 release 构建如报 `GeneratedPluginRegistrant.java` 中残留 `integration_test` 注册，
-> 删掉该被 gitignore 的生成文件后重跑即可（Flutter 插件缓存不同步，不是仓库代码问题）。
 
 ## 发版（release）
 
@@ -121,24 +117,27 @@ flutter build apk --release            # 产物 build/app/outputs/flutter-apk/ap
 
 - `main`：稳定支。**只接受来自 `pending` 的 PR 合并**，不直推。
 - `pending`：日常开发支。改动先提交到这里，CI 绿了再开 PR 合回 `main`。
-- `ci.yml`：push 到 `main`/`pending` 或向 `main` 发 PR 时触发 ——
-  `analyze-and-test`（`flutter analyze` + 527 用例）与 `build-release-apk`（release 构建校验，CI 内回退 debug 签名，产物上传 artifact）。
+- `ci.yml`：
+  - push 到 `main`/`pending`（仅文档/说明改动不触发）：`analyze-and-test`（`flutter analyze` + 632 用例，约 5 分钟）；
+  - 向 `main` 发 PR 或手动 `workflow_dispatch`：额外运行 `build-release-apk`（release 构建校验，CI 内回退 debug 签名；不上传 artifact，避免占用 Actions 存储额度）。
 - `guard-main.yml`：推 `main` 时校验该提交必须关联一个源分支为 `pending` 的 PR，否则标红。
 
-> GitHub Free 的**私有**仓库不支持分支保护 / rulesets（API 403 `Upgrade to GitHub Pro or make this repository public`），
-> 因此 `main` 在服务端挡不住直推，只能靠 `guard-main` 报警 + 人工纪律；升级 Pro 或转 public 后可换成真正的 required checks。
+> 仓库转为 public 后，可在 Settings → Branches / Rulesets 为 `main` 配置 required checks（如 `analyze-and-test`）；
+> `guard-main` 保留作双保险。public 仓库的标准 GitHub-hosted runner 分钟数免费。
 
 日常流程：
 
 ```bash
 git switch pending
 # ... 改动、提交 ...
-git push origin pending     # CI：analyze + test + build
+git push origin pending     # CI：analyze + test（PR 才跑 release build）
 # 绿了以后在 GitHub 开 PR：pending → main，再合并
 git switch main && git pull --ff-only
 ```
 
 ## 文档
+
+> 下列带 `../` 的设计资料为作者本地文档，不随本仓库分发；本仓库内可读的实现与验收记录见 `docs/`。
 
 - 设计文档：`../学习复习App-技术设计文档.md`（末尾「附录 A：M1a 落地记录」记录本轮落地差异）
 - 视觉真相源：`../design/prototypes/v1/index.html`（frozen-verified，14/14）
@@ -150,6 +149,12 @@ git switch main && git pull --ff-only
   附录 E（choice）、附录 F（标签管理 + 跨科目移动）、附录 G（/onboarding + bury/leech）、
   附录 H（/error 故障页与诊断环）、附录 I（/sync 双向同步 + schema v3）、附录 J（同步介质扩展：文件夹 + WebDAV）、
   附录 K（真机验收与性能基线）
+
+## 许可证
+
+本项目代码以 **MIT** 许可证发布，见 [LICENSE](LICENSE)。
+随应用分发的第三方模型、二进制与 Flutter/Dart 依赖的许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；
+不包含在仓库中的模型与第三方组件的免责声明以其上游许可证为准。
 
 ## 已知未验证项（如实标注）
 

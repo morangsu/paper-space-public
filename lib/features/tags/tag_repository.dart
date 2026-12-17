@@ -58,41 +58,70 @@ class DriftTagRepository implements TagRepository {
     if (target == from) return 0;
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
     // 单事务：把所有 from 换成 to，再用 DISTINCT 去重（from 与 to 同时存在时即合并）。
-    return _db.customUpdate(
-      'UPDATE notes SET tags_json = ('
-      '  SELECT json_group_array(DISTINCT v) FROM ('
-      '    SELECT CASE WHEN je.value = ? THEN ? ELSE je.value END AS v '
-      '    FROM json_each(notes.tags_json) je)), updated_at = ? '
-      'WHERE deck_id = ? AND deleted_at IS NULL '
-      'AND EXISTS (SELECT 1 FROM json_each(notes.tags_json) WHERE value = ?)',
-      variables: [
-        Variable.withString(from),
-        Variable.withString(target),
-        Variable.withInt(now),
-        Variable.withInt(deckId),
-        Variable.withString(from),
-      ],
-      updates: {_db.notes},
-    );
+    return _db.transaction(() async {
+      final affected = await _db
+          .customSelect(
+            'SELECT id FROM notes WHERE deck_id = ? AND deleted_at IS NULL '
+            'AND EXISTS (SELECT 1 FROM json_each(notes.tags_json) WHERE value = ?)',
+            variables: [
+              Variable.withInt(deckId),
+              Variable.withString(from),
+            ],
+          )
+          .get();
+      final count = await _db.customUpdate(
+        'UPDATE notes SET tags_json = ('
+        '  SELECT json_group_array(DISTINCT v) FROM ('
+        '    SELECT CASE WHEN je.value = ? THEN ? ELSE je.value END AS v '
+        '    FROM json_each(notes.tags_json) je)), updated_at = ? '
+        'WHERE deck_id = ? AND deleted_at IS NULL '
+        'AND EXISTS (SELECT 1 FROM json_each(notes.tags_json) WHERE value = ?)',
+        variables: [
+          Variable.withString(from),
+          Variable.withString(target),
+          Variable.withInt(now),
+          Variable.withInt(deckId),
+          Variable.withString(from),
+        ],
+        updates: {_db.notes},
+      );
+      // 标签进了向量文本（cardTextForEmbedding 拼 tags），改名后旧向量作废。
+      await _markNotesEmbeddingDirty(affected.map((r) => r.read<int>('id')));
+      return count;
+    });
   }
 
   @override
   Future<int> remove({required int deckId, required String tag}) async {
     final now = DateTime.now().toUtc().millisecondsSinceEpoch;
-    return _db.customUpdate(
-      'UPDATE notes SET tags_json = ('
-      '  SELECT json_group_array(je.value) FROM json_each(notes.tags_json) je '
-      '  WHERE je.value <> ?), updated_at = ? '
-      'WHERE deck_id = ? AND deleted_at IS NULL '
-      'AND EXISTS (SELECT 1 FROM json_each(notes.tags_json) WHERE value = ?)',
-      variables: [
-        Variable.withString(tag),
-        Variable.withInt(now),
-        Variable.withInt(deckId),
-        Variable.withString(tag),
-      ],
-      updates: {_db.notes},
-    );
+    return _db.transaction(() async {
+      final affected = await _db
+          .customSelect(
+            'SELECT id FROM notes WHERE deck_id = ? AND deleted_at IS NULL '
+            'AND EXISTS (SELECT 1 FROM json_each(notes.tags_json) WHERE value = ?)',
+            variables: [
+              Variable.withInt(deckId),
+              Variable.withString(tag),
+            ],
+          )
+          .get();
+      final count = await _db.customUpdate(
+        'UPDATE notes SET tags_json = ('
+        '  SELECT json_group_array(je.value) FROM json_each(notes.tags_json) je '
+        '  WHERE je.value <> ?), updated_at = ? '
+        'WHERE deck_id = ? AND deleted_at IS NULL '
+        'AND EXISTS (SELECT 1 FROM json_each(notes.tags_json) WHERE value = ?)',
+        variables: [
+          Variable.withString(tag),
+          Variable.withInt(now),
+          Variable.withInt(deckId),
+          Variable.withString(tag),
+        ],
+        updates: {_db.notes},
+      );
+      await _markNotesEmbeddingDirty(affected.map((r) => r.read<int>('id')));
+      return count;
+    });
   }
 
   @override
@@ -113,6 +142,20 @@ class DriftTagRepository implements TagRepository {
         Variable.withInt(noteId),
       ],
       updates: {_db.notes},
+    );
+    await _markNotesEmbeddingDirty([noteId]);
+  }
+
+  /// 这些笔记的正文/标签变了：卡片向量作废，等补齐任务重算。
+  /// 只清版本、保留字节（与 CardRepository 的标记口径一致）。
+  Future<void> _markNotesEmbeddingDirty(Iterable<int> noteIds) async {
+    final ids = noteIds.toList();
+    if (ids.isEmpty) return;
+    final placeholders = List.filled(ids.length, '?').join(',');
+    await _db.customStatement(
+      'UPDATE cards SET embedding_model_version = NULL '
+      'WHERE note_id IN ($placeholders)',
+      ids,
     );
   }
 }

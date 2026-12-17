@@ -795,6 +795,8 @@ class DriftCardRepository implements CardRepository {
           noteId,
         ],
       );
+      // 模板卡也是卡片：字段/标签变了同样要让向量过期，否则旧向量继续被召回。
+      await _markEmbeddingDirty(noteId);
     });
   }
 

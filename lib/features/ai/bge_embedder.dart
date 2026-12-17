@@ -36,7 +36,18 @@ class BgeEmbedder {
   static Future<BgeEmbedder> instance() {
     final cached = _instance;
     if (cached != null) return cached;
-    return _instance = _load();
+    final future = _load();
+    _instance = future;
+    // 加载失败不能永久缓存失败：否则一次偶发失败（原生库暂不可用）
+    // 会让之后所有召回与补齐都永久走不到模型。
+    // 这里用 then 而不返回派生 Future：只做清理，原 Future 的错误仍交给调用方。
+    future.then<void>(
+      (_) {},
+      onError: (Object e) {
+        if (identical(_instance, future)) _instance = null;
+      },
+    );
+    return future;
   }
 
   static Future<BgeEmbedder> _load() async {

@@ -157,9 +157,9 @@ void runPostFirstFrameTasks(
       }
       try {
         final indexer = EmbeddingIndexer(db);
-        final pending = await indexer.pendingCount();
-        if (pending == 0) return;
-        await indexer.syncPending();
+        // 一次启动把待补齐的全部补完（旧实现单轮上限 2000，5000 张要分 3 次启动）。
+        // 走 requestBackfill 以便与 EmbeddingBootstrap 的补齐合并成一轮。
+        await indexer.requestBackfill();
       } catch (e) {
         // 向量索引是锦上添花：失败只记诊断，不影响复习与提问。
         diagnostics.record(e, source: 'embeddingIndex');

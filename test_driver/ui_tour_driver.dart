@@ -6,7 +6,7 @@ import 'package:integration_test/integration_test_driver_extended.dart';
 Future<void> main() async {
   // 默认写 .shots/device；做断点巡检时用 SHOT_DIR 指到别的目录，避免覆盖真机基线。
   final outDir = Directory(Platform.environment['SHOT_DIR'] ??
-      'E:/HarnessWorkspace/harness/paper_space/.shots/device');
+      '.shots/device');
   await outDir.create(recursive: true);
   await integrationDriver(
     onScreenshot: (String name, List<int> bytes, [Map<String, Object?>? args]) async {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:camera/camera.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/tokens.dart';
+import 'camera_prepare_gate.dart';
 import '../ocr/ocr_engine.dart';
 import '../ocr/ocr_result.dart';
 
@@ -32,6 +34,7 @@ class _ScanPageState extends ConsumerState<ScanPage> with WidgetsBindingObserver
   String? _imagePath;
   String? _error;
   String? _permissionNote;
+  final _prepareGate = CameraPrepareGate();
 
   @override
   void initState() {
@@ -43,6 +46,7 @@ class _ScanPageState extends ConsumerState<ScanPage> with WidgetsBindingObserver
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _prepareGate.invalidate();
     _controller?.dispose();
     super.dispose();
   }
@@ -51,10 +55,15 @@ class _ScanPageState extends ConsumerState<ScanPage> with WidgetsBindingObserver
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // 切后台必须释放相机：不释放的话回前台再开会在部分机型上直接黑屏。
     if (state == AppLifecycleState.inactive) {
-      _controller?.dispose();
+      final controller = _controller;
       _controller = null;
+      unawaited(controller?.dispose());
     } else if (state == AppLifecycleState.resumed) {
-      if (_stage == _ScanStage.idle) _prepareCamera();
+      // 权限弹窗关闭后的 resumed 也会走到这里。若初始化还在等权限结果，
+      // 不能再起一轮；等原流程完成即可。
+      if (_stage == _ScanStage.idle && _controller == null && !_prepareGate.preparing) {
+        _prepareCamera();
+      }
     }
   }
 
@@ -64,9 +73,11 @@ class _ScanPageState extends ConsumerState<ScanPage> with WidgetsBindingObserver
   /// 拒绝时抛 CameraException(CameraAccessDenied)。这样不用引
   /// permission_handler（它 13.x 要求 compileSdk 37，本工程是 36）。
   Future<void> _prepareCamera() async {
+    if (!_prepareGate.canStart) return;
+    final epoch = _prepareGate.begin();
     try {
       final cameras = await availableCameras();
-      if (!mounted) return;
+      if (!mounted || !_prepareGate.isCurrent(epoch)) return;
       if (cameras.isEmpty) {
         setState(() => _permissionNote = '这台设备没有可用相机，用下面的「相册」选图吧。');
         return;
@@ -84,7 +95,7 @@ class _ScanPageState extends ConsumerState<ScanPage> with WidgetsBindingObserver
       // ——这台设备的相机对不同用例的尺寸组合有限制，预览 + 拍照 + 分析
       // 三个 surface 在同一档尺寸下配不出来。降一档就能配上。
       final controller = await _openWithFallback(camera);
-      if (!mounted) {
+      if (!mounted || !_prepareGate.isCurrent(epoch)) {
         await controller?.dispose();
         return;
       }
@@ -97,7 +108,7 @@ class _ScanPageState extends ConsumerState<ScanPage> with WidgetsBindingObserver
         _permissionNote = null;
       });
     } on CameraException catch (e) {
-      if (!mounted) return;
+      if (!mounted || !_prepareGate.isCurrent(epoch)) return;
       setState(() {
         _permissionNote = switch (e.code) {
           'CameraAccessDenied' =>
@@ -105,12 +116,16 @@ class _ScanPageState extends ConsumerState<ScanPage> with WidgetsBindingObserver
                 '也可以去系统设置里给纸间开后重进这一页。',
           'CameraAccessDeniedWithoutPrompt' =>
             '相机权限被永久拒绝，只能去系统设置里开。',
+          'CameraPermissionsRequestOngoing' =>
+            '相机权限申请还在进行中，稍等片刻后点「重试」。',
           _ => '相机打不开：${e.description ?? e.code}',
         };
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || !_prepareGate.isCurrent(epoch)) return;
       setState(() => _permissionNote = '相机打不开：$e');
+    } finally {
+      _prepareGate.end(epoch);
     }
   }
 
@@ -134,6 +149,14 @@ class _ScanPageState extends ConsumerState<ScanPage> with WidgetsBindingObserver
       try {
         await controller.initialize();
         return controller;
+      } on CameraException catch (e) {
+        lastError = e;
+        await controller.dispose();
+        // 权限类错误不要再降分辨率重试：每试一次都会再发一次权限请求，
+        // 第二次直接撞「另一个申请正在进行」，用户看到的是反复弹窗/闪退。
+        if (isFatalCameraError(e.code)) {
+          rethrow;
+        }
       } catch (e) {
         lastError = e;
         await controller.dispose();

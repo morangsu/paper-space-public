@@ -8,6 +8,7 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../error/diagnostics.dart';
 import 'sync_medium.dart';
+import 'sync_models.dart';
 import 'sync_provider.dart';
 import 'sync_service.dart';
 import 'sync_settings.dart';
@@ -28,6 +29,14 @@ class _SyncPageState extends ConsumerState<SyncPage> {
   final _url = TextEditingController();
   final _user = TextEditingController();
   final _password = TextEditingController();
+  final _githubRepo = TextEditingController();
+  final _githubBranch = TextEditingController();
+  final _githubDir = TextEditingController();
+  final _githubToken = TextEditingController();
+  final _giteeRepo = TextEditingController();
+  final _giteeBranch = TextEditingController();
+  final _giteeDir = TextEditingController();
+  final _giteeToken = TextEditingController();
 
   SyncSettings? _settings;
   SyncProvider? _provider;
@@ -50,6 +59,14 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     _url.dispose();
     _user.dispose();
     _password.dispose();
+    _githubRepo.dispose();
+    _githubBranch.dispose();
+    _githubDir.dispose();
+    _githubToken.dispose();
+    _giteeRepo.dispose();
+    _giteeBranch.dispose();
+    _giteeDir.dispose();
+    _giteeToken.dispose();
     super.dispose();
   }
 
@@ -69,10 +86,32 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       if (_url.text.isEmpty) _url.text = settings.webdavUrl;
       if (_user.text.isEmpty) _user.text = settings.webdavUser;
       if (_password.text.isEmpty) _password.text = settings.webdavPassword;
+      if (_githubRepo.text.isEmpty) _githubRepo.text = settings.githubRepo;
+      if (_githubBranch.text.isEmpty) _githubBranch.text = settings.githubBranch;
+      if (_githubDir.text.isEmpty) _githubDir.text = settings.githubDirectory;
+      if (_githubToken.text.isEmpty) _githubToken.text = settings.githubToken;
+      if (_giteeRepo.text.isEmpty) _giteeRepo.text = settings.giteeRepo;
+      if (_giteeBranch.text.isEmpty) _giteeBranch.text = settings.giteeBranch;
+      if (_giteeDir.text.isEmpty) _giteeDir.text = settings.giteeDirectory;
+      if (_giteeToken.text.isEmpty) _giteeToken.text = settings.giteeToken;
     });
   }
 
   bool get _passphraseOk => _passphrase.text.trim().length >= 6;
+
+  Future<void> _editDeviceName() async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => _DeviceNameDialog(
+        initial: _settings?.deviceName ?? '',
+      ),
+    );
+    if (name == null || !mounted) return;
+    await ref.read(syncSettingsRepositoryProvider).saveDeviceName(name);
+    await _load();
+    if (!mounted) return;
+    _toast('设备名已保存，下次同步生效');
+  }
 
   Future<void> _setMedium(String medium) async {
     await ref.read(syncSettingsRepositoryProvider).saveMedium(medium);
@@ -82,6 +121,82 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       _pullResult = null;
       _pushResult = null;
     });
+  }
+
+  Future<void> _setScope(String scope) async {
+    await ref.read(syncSettingsRepositoryProvider).saveScope(scope);
+    await _load();
+    if (!mounted) return;
+    setState(() {
+      _pullResult = null;
+      _pushResult = null;
+    });
+  }
+
+  Future<void> _setIncremental(bool enabled) async {
+    await ref.read(syncSettingsRepositoryProvider).saveIncremental(enabled);
+    await _load();
+  }
+
+  Future<void> _setAutoSync(bool enabled) async {
+    final repo = ref.read(syncSettingsRepositoryProvider);
+    if (!enabled) {
+      await repo.saveAutoSync(false);
+      // 关闭自动同步后口令也不再留在安全存储里。
+      await repo.clearStoredPassphrase();
+      await _load();
+      if (!mounted) return;
+      _toast('已关闭启动自动同步，已存的口令也已清除');
+      return;
+    }
+    if ((_settings?.medium ?? mediumSaf) == mediumSaf) {
+      _toast('「同步文件」每次都要手选文件，不能自动同步；请先换介质');
+      return;
+    }
+    if (!_passphraseOk) {
+      _toast('开启自动同步需要先在口令框填入至少 6 位口令（会存入系统安全存储）');
+      return;
+    }
+    await repo.saveAutoSync(true, passphrase: _passphrase.text);
+    await _load();
+    if (!mounted) return;
+    _toast('已开启：启动后会先合并对端，再保存本机一次');
+  }
+
+  Future<void> _rotatePassphrase() async {
+    final current = _passphrase.text.trim();
+    if (current.length < 6) {
+      _toast('请先在口令框填入当前口令（至少 6 位）');
+      return;
+    }
+    final next = await showDialog<String>(
+      context: context,
+      builder: (context) => _RotatePassphraseDialog(oldPassphrase: current),
+    );
+    if (next == null || !mounted) return;
+    final provider = _provider;
+    if (provider == null) return;
+    setState(() => _busy = true);
+    try {
+      final result = await ref.read(syncServiceProvider).rotatePassphrase(
+            oldPassphrase: current,
+            newPassphrase: next,
+            provider: provider,
+          );
+      _passphrase.text = next;
+      if (!mounted) return;
+      setState(() {
+        _pushResult = result;
+        _pullResult = null;
+      });
+      await _load();
+      _toast('口令已轮换并用新口令重写了本机包；其他设备需输入新口令后重新合并');
+    } catch (error) {
+      diagnostics.record(error, source: 'sync');
+      _toast(describeSyncError(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _saveWebDav() async {
@@ -110,13 +225,62 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     _toast('已清除 WebDAV 配置');
   }
 
+  Future<void> _saveHost({required bool github}) async {
+    final repo = (github ? _githubRepo : _giteeRepo).text.trim();
+    final branch = (github ? _githubBranch : _giteeBranch).text.trim();
+    final directory = (github ? _githubDir : _giteeDir).text.trim();
+    final token = (github ? _githubToken : _giteeToken).text.trim();
+    final label = github ? 'GitHub' : 'Gitee';
+    if (!repo.contains('/') || repo.startsWith('/') || repo.endsWith('/')) {
+      _toast('仓库要写成 owner/repo');
+      return;
+    }
+    if (branch.isEmpty) {
+      _toast('分支不能为空');
+      return;
+    }
+    if (token.isEmpty) {
+      _toast('Token 不能为空');
+      return;
+    }
+    final repoStore = ref.read(syncSettingsRepositoryProvider);
+    if (github) {
+      await repoStore.saveGithub(repo: repo, branch: branch, directory: directory, token: token);
+    } else {
+      await repoStore.saveGitee(repo: repo, branch: branch, directory: directory, token: token);
+    }
+    await _load();
+    _toast('已保存 $label 配置（Token 存安全存储，不上传）');
+  }
+
+  Future<void> _clearHost({required bool github}) async {
+    final repoStore = ref.read(syncSettingsRepositoryProvider);
+    if (github) {
+      await repoStore.clearGithub();
+      _githubRepo.clear();
+      _githubToken.clear();
+    } else {
+      await repoStore.clearGitee();
+      _giteeRepo.clear();
+      _giteeToken.clear();
+    }
+    await _load();
+    _toast('已清除 ${github ? 'GitHub' : 'Gitee'} 配置');
+  }
+
   Future<void> _testConnection() async {
     final provider = _provider;
     if (provider == null) return;
     setState(() => _busy = true);
     try {
       final ok = await provider.isReady();
-      _toast(ok ? '连得上，目录可读写' : '连不上：检查地址、账号与应用密码');
+      _toast(
+        ok
+            ? (provider.id == 'github' || provider.id == 'gitee'
+                ? '连得上，仓库与 Token 可用'
+                : '连得上，目录可读写')
+            : '连不上：检查地址、账号与应用密码/Token',
+      );
     } catch (error) {
       diagnostics.record(error, source: 'sync');
       _toast(describeSyncError(error));
@@ -218,7 +382,11 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                         const SizedBox(height: 16),
                         _mediumCard(t, settings),
                         const SizedBox(height: 16),
+                        _scopeCard(t, settings),
+                        const SizedBox(height: 16),
                         _passphraseCard(t),
+                        const SizedBox(height: 16),
+                        _optionsCard(t, settings),
                         const SizedBox(height: 16),
                         _actionsCard(t),
                         if (_pullResult != null) ...[
@@ -257,11 +425,24 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                 '同步状态',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
-              const Spacer(),
-              Text(
-                settings == null ? '读取中…' : '本机：${settings.deviceName}',
-                style: TextStyle(fontSize: 11, color: t.colors.hint),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  settings == null ? '读取中…' : '本机：${settings.deviceName}',
+                  textAlign: TextAlign.end,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: t.colors.hint),
+                ),
               ),
+              if (settings != null)
+                IconButton(
+                  tooltip: '修改设备名',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  onPressed: _busy ? null : _editDeviceName,
+                  icon: Icon(Icons.edit_outlined, size: 16, color: t.colors.hint),
+                ),
             ],
           ),
           const SizedBox(height: 10),
@@ -308,6 +489,16 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                   value: mediumWebDav,
                   label: 'WebDAV',
                   icon: Icons.cloud_outlined,
+                ),
+                (
+                  value: mediumGithub,
+                  label: 'GitHub',
+                  icon: Icons.code_outlined,
+                ),
+                (
+                  value: mediumGitee,
+                  label: 'Gitee',
+                  icon: Icons.code_outlined,
                 ),
               ])
                 ChoiceChip(
@@ -409,6 +600,125 @@ class _SyncPageState extends ConsumerState<SyncPage> {
               ),
             ],
           ],
+          if (medium == mediumGithub) ...[
+            Text(
+              'GitHub 私有仓库同步，只支持「仅复习进度」范围（请先把上面范围切到仅复习进度）。请先建一个私有仓库，并填细粒度 Token（对该仓库有 Contents 读写权限）；仓库历史会累积每次同步加密包。',
+              style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _githubRepo,
+              decoration: const InputDecoration(hintText: '仓库 owner/repo'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _githubBranch,
+              decoration: const InputDecoration(hintText: '分支（默认 main）'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _githubDir,
+              decoration: const InputDecoration(hintText: '目录（可空=仓库根）'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _githubToken,
+              obscureText: _obscurePassword,
+              decoration: InputDecoration(
+                hintText: 'Fine-grained Token（Contents 读写）',
+                suffixIcon: IconButton(
+                  tooltip: _obscurePassword ? '显示 Token' : '隐藏 Token',
+                  icon: Icon(_obscurePassword ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: _busy ? null : () => _saveHost(github: true),
+                  icon: const Icon(Icons.save_outlined, size: 18),
+                  label: const Text('保存配置'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _testConnection,
+                  icon: const Icon(Icons.wifi_tethering, size: 18),
+                  label: const Text('测试连接'),
+                ),
+                if (settings?.hasGithub ?? false)
+                  TextButton(
+                    onPressed: _busy ? null : () => _clearHost(github: true),
+                    child: const Text('清除'),
+                  ),
+              ],
+            ),
+            if (settings?.hasGithub ?? false) ...[
+              const SizedBox(height: 6),
+              Text(
+                '当前已配置：${settings!.githubRepo} @ ${settings.githubBranch}（Token ${settings.githubToken.isEmpty ? '未存' : '已存安全存储'}）',
+                style: TextStyle(fontSize: 11, height: 1.5, color: t.colors.hint),
+              ),
+            ],
+          ],
+          if (medium == mediumGitee) ...[
+            Text(
+              'Gitee 私有仓库同步，只支持「仅复习进度」范围（请先把上面范围切到仅复习进度）。请先建一个私有仓库，并填私人令牌（projects 权限）；仓库历史会累积每次同步加密包。',
+              style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _giteeRepo,
+              decoration: const InputDecoration(hintText: '仓库 owner/repo'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _giteeBranch,
+              decoration: const InputDecoration(hintText: '分支（默认 master）'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _giteeDir,
+              decoration: const InputDecoration(hintText: '目录（可空=仓库根）'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _giteeToken,
+              obscureText: _obscurePassword,
+              decoration: const InputDecoration(hintText: '私人令牌（projects 权限）'),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: _busy ? null : () => _saveHost(github: false),
+                  icon: const Icon(Icons.save_outlined, size: 18),
+                  label: const Text('保存配置'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _testConnection,
+                  icon: const Icon(Icons.wifi_tethering, size: 18),
+                  label: const Text('测试连接'),
+                ),
+                if (settings?.hasGitee ?? false)
+                  TextButton(
+                    onPressed: _busy ? null : () => _clearHost(github: false),
+                    child: const Text('清除'),
+                  ),
+              ],
+            ),
+            if (settings?.hasGitee ?? false) ...[
+              const SizedBox(height: 6),
+              Text(
+                '当前已配置：${settings!.giteeRepo} @ ${settings.giteeBranch}（Token ${settings.giteeToken.isEmpty ? '未存' : '已存安全存储'}）',
+                style: TextStyle(fontSize: 11, height: 1.5, color: t.colors.hint),
+              ),
+            ],
+          ],
         ],
       ),
     );
@@ -425,7 +735,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            '两台设备用同一个口令。口令只在内存里，不保存、不上传、不写日志。',
+            '多台设备用同一个口令。默认只在内存里，不保存、不上传、不写日志；'
+            '只有打开「启动后自动同步」时才会把口令存进系统安全存储。',
             style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
           ),
           const SizedBox(height: 12),
@@ -463,7 +774,9 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            '建议顺序：先合并对端，再保存本机——这样推出去的包里已经包含刚合并的内容。',
+            (_settings?.scope ?? syncScopeFull) == syncScopeProgress
+                ? '建议顺序：先合并对端，再保存本机。仅进度包不含笔记正文和向量，两台设备需要已有相同卡库；本机找不到的卡片会跳过。'
+                : '建议顺序：先合并对端，再保存本机——这样推出去的包里已经包含刚合并的内容。',
             style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
           ),
           const SizedBox(height: 14),
@@ -488,6 +801,64 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                 label: const Text('保存本机'),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _optionsCard(PaperTheme t, SyncSettings? settings) {
+    final auto = settings?.autoSync ?? false;
+    final incremental = settings?.incremental ?? false;
+    final medium = settings?.medium ?? mediumSaf;
+    final stored = settings?.hasStoredPassphrase ?? false;
+    return PaperCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '同步选项',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('启动后自动同步一次', style: TextStyle(fontSize: 13)),
+            subtitle: Text(
+              auto
+                  ? '已开启。口令存系统安全存储；启动后先合并所有对端，再保存本机。'
+                  : (medium == mediumSaf
+                      ? '「同步文件」每次要手选文件，无法自动同步。'
+                      : '默认关闭。开启会把口令存入系统安全存储，供启动时使用。'),
+              style: TextStyle(fontSize: 11, height: 1.5, color: t.colors.hint),
+            ),
+            value: auto,
+            onChanged: _busy ? null : _setAutoSync,
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('增量同步（仅进度包）', style: TextStyle(fontSize: 13)),
+            subtitle: Text(
+              incremental
+                  ? '只发相对「所有对端都已确认的基线」的变化；对端未确认前自动回退全量。'
+                  : '默认关闭，每次发完整进度包。开启后只发变化，多端都确认后基线前移。',
+              style: TextStyle(fontSize: 11, height: 1.5, color: t.colors.hint),
+            ),
+            value: incremental,
+            onChanged: _busy ? null : _setIncremental,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            stored
+                ? '同步口令当前已存系统安全存储（仅开启自动同步时保存）。'
+                : '同步口令当前只在内存里，不保存、不上传、不写日志。',
+            style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _busy || !_passphraseOk ? null : _rotatePassphrase,
+            icon: const Icon(Icons.key_outlined, size: 18),
+            label: const Text('轮换口令'),
           ),
         ],
       ),
@@ -521,9 +892,11 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           ),
           const SizedBox(height: 10),
           _line(t, '对端', '${result.peer.deviceName}（${result.peer.summary}）'),
+          if (result.mergedPeers.length > 1)
+            _line(t, '已合并', '${result.mergedPeers.length} 份对端包'),
+          if (result.skippedPeers > 0)
+            _line(t, '已跳过', '${result.skippedPeers} 份（见下方提示）'),
           _line(t, '结果', report.summary),
-          if (result.otherPeers > 0)
-            _line(t, '其他对端', '还有 ${result.otherPeers} 份未合并'),
           for (final warning in result.warnings)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -566,7 +939,13 @@ class _SyncPageState extends ConsumerState<SyncPage> {
             ],
           ),
           const SizedBox(height: 10),
-          _line(t, '内容', '${result.totalRows} 行数据，已用口令加密'),
+          _line(
+            t,
+            '内容',
+            result.incremental
+                ? '增量 ${result.totalRows} 行数据（较全量少 ${result.omittedRows} 行），已用口令加密'
+                : '${result.totalRows} 行数据，已用口令加密',
+          ),
           _line(t, '时间', formatStamp(result.at.toLocal())),
         ],
       ),
@@ -607,6 +986,45 @@ class _SyncPageState extends ConsumerState<SyncPage> {
     );
   }
 
+  Widget _scopeCard(PaperTheme t, SyncSettings? settings) {
+    final scope = settings?.scope ?? syncScopeFull;
+    return PaperCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '同步范围',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('完整备份'),
+                selected: scope == syncScopeFull,
+                onSelected: _busy ? null : (_) => _setScope(syncScopeFull),
+              ),
+              ChoiceChip(
+                label: const Text('仅复习进度'),
+                selected: scope == syncScopeProgress,
+                onSelected: _busy ? null : (_) => _setScope(syncScopeProgress),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            scope == syncScopeProgress
+                ? '只传卡片 FSRS 进度、复习日志和每日计数，不含笔记正文、图片和向量；不能用来同步新卡库，两台设备需要已有相同卡片。'
+                : '完整备份包：包含科目、笔记正文、卡片进度、复习日志、每日计数和 AI 数据，不含图片与向量。',
+            style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _line(PaperTheme t, String label, String value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
@@ -632,6 +1050,144 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 修改设备名：同步包里会带上这个名字，对端「合并对端」时就能分清是哪台设备。
+/// controller 由对话框自己持有，避免退场动画期间触发 TextField 的断言。
+class _DeviceNameDialog extends StatefulWidget {
+  const _DeviceNameDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_DeviceNameDialog> createState() => _DeviceNameDialogState();
+}
+
+class _DeviceNameDialogState extends State<_DeviceNameDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final v = _controller.text.trim();
+    Navigator.pop(context, v.isEmpty ? null : v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('设备名'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLength: 24,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _submit(),
+        decoration: const InputDecoration(hintText: '给这台设备起个名字（如：平板 / 手机）'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text(AppStrings.cancel),
+        ),
+        FilledButton(onPressed: _submit, child: const Text(AppStrings.confirm)),
+      ],
+    );
+  }
+}
+
+/// 口令轮换：输入当前口令确认后，再输两遍新口令。
+class _RotatePassphraseDialog extends StatefulWidget {
+  const _RotatePassphraseDialog({required this.oldPassphrase});
+
+  final String oldPassphrase;
+
+  @override
+  State<_RotatePassphraseDialog> createState() => _RotatePassphraseDialogState();
+}
+
+class _RotatePassphraseDialogState extends State<_RotatePassphraseDialog> {
+  final _next = TextEditingController();
+  final _confirm = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _next.dispose();
+    _confirm.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final a = _next.text.trim();
+    final b = _confirm.text.trim();
+    if (a.length < 6) {
+      setState(() => _error = '新口令至少 6 位');
+      return;
+    }
+    if (a == widget.oldPassphrase.trim()) {
+      setState(() => _error = '新口令不能和当前口令一样');
+      return;
+    }
+    if (a != b) {
+      setState(() => _error = '两次输入的新口令不一致');
+      return;
+    }
+    Navigator.pop(context, a);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('轮换口令'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '会先用当前口令验证现有包，再用新口令重写本机包。其他设备需输入新口令才能解开；旧包在它们那里仍可用旧口令合并，本机会跳过解不开的包。',
+            style: TextStyle(fontSize: 12, height: 1.5),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _next,
+            obscureText: true,
+            autofocus: true,
+            decoration: const InputDecoration(hintText: '新口令（至少 6 位）'),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _confirm,
+            obscureText: true,
+            decoration: const InputDecoration(hintText: '再输一遍新口令'),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _error!,
+              style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text(AppStrings.cancel),
+        ),
+        FilledButton(onPressed: _submit, child: const Text(AppStrings.confirm)),
+      ],
     );
   }
 }

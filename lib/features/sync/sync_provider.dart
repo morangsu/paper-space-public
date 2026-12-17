@@ -40,6 +40,7 @@ class SyncRemoteInfo {
     required this.exportedAt,
     required this.rowCounts,
     required this.schemaVersion,
+    this.scope = syncScopeFull,
   });
 
   final String deviceId;
@@ -47,12 +48,16 @@ class SyncRemoteInfo {
   final DateTime exportedAt;
   final Map<String, int> rowCounts;
   final int schemaVersion;
+  final String scope;
 
   String get summary {
     final notes = rowCounts['notes'] ?? 0;
     final cards = rowCounts['cards'] ?? 0;
+    if (scope == syncScopeProgress) return '仅进度 · $cards 张卡片';
     return '$notes 篇笔记 · $cards 张卡片';
   }
+
+  bool get isProgressOnly => scope == syncScopeProgress;
 
   static SyncRemoteInfo fromEnvelope(SyncEnvelope envelope) => SyncRemoteInfo(
         deviceId: envelope.deviceId,
@@ -60,6 +65,7 @@ class SyncRemoteInfo {
         exportedAt: envelope.exportedAt,
         rowCounts: envelope.rowCounts,
         schemaVersion: envelope.schemaVersion,
+        scope: envelope.scope,
       );
 
   /// 读文本头；格式不对返回 null（摘要不该让整页失败）。

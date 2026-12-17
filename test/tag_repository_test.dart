@@ -71,4 +71,38 @@ void main() {
     final usage = await tags.list(deckId);
     expect(usage.map((u) => u.tag), contains('文法'));
   });
+
+  test('标签改名/删除/加标签会让对应卡片向量过期', () async {
+    // 向量文本含标签：标签变了旧向量就过期，否则改标签后语义召回还是旧标签。
+    Future<String?> versionOf(int noteId) async {
+      final rows = await db.customSelect(
+        'SELECT embedding_model_version FROM cards WHERE note_id = ?',
+        variables: [Variable.withInt(noteId)],
+      ).get();
+      return rows.first.read<String?>('embedding_model_version');
+    }
+    for (final card in await cards.listCards(deckId: deckId)) {
+      await db.customStatement(
+        'UPDATE cards SET embedding_model_version = ? WHERE id = ?',
+        ['bge-small-zh-int8@1', card.id],
+      );
+    }
+    await tags.rename(deckId: deckId, from: '易错', to: '易混淆');
+    expect(await versionOf(noteId1), isNull, reason: '改标签后旧向量必须作废');
+
+    // 再补回版本标记后删标签，同样要作废。
+    await db.customStatement(
+      'UPDATE cards SET embedding_model_version = ? WHERE note_id = ?',
+      ['bge-small-zh-int8@1', noteId1],
+    );
+    await tags.remove(deckId: deckId, tag: '语法');
+    expect(await versionOf(noteId1), isNull, reason: '删标签后旧向量必须作废');
+
+    await db.customStatement(
+      'UPDATE cards SET embedding_model_version = ? WHERE note_id = ?',
+      ['bge-small-zh-int8@1', noteId1],
+    );
+    await tags.addTagToNote(noteId: noteId1, tag: '新增');
+    expect(await versionOf(noteId1), isNull, reason: '加标签后旧向量必须作废');
+  });
 }

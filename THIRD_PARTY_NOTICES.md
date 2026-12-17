@@ -1,0 +1,34 @@
+# 第三方组件与素材许可（Third-Party Notices）
+
+本仓库**代码**采用 MIT 许可证（见 [LICENSE](LICENSE)）。以下随仓库分发或随 APK 打包的第三方组件、模型与素材，分别遵循其上游许可证；本项目不改变这些许可证，也不对其作任何担保。
+
+## 随仓库分发的模型与二进制素材
+
+| 组件 | 位置 | 来源 / 上游 | 许可证 |
+|---|---|---|---|
+| BGE small 中文嵌入模型（int8 ONNX） | `assets/models/bge-small-zh-int8.onnx` | `BAAI/bge-small-zh-v1.5` 的社区 int8 转换版（`Xenova/bge-small-zh-v1.5` 的 `onnx/model_int8.onnx`） | MIT（BAAI / FlagEmbedding） |
+| BGE tokenizer | `assets/models/bge-tokenizer.json` | 同上 | MIT |
+| PP-OCRv6 small int8 文本检测/识别模型 | `assets/models/ocr/small-int8/det.mnn`、`rec.mnn`、`dict.txt` | PaddleOCR / PaddlePaddle 的 PP-OCRv6 small int8 模型；MNN 格式由 RustO 项目提供（`rusto_flutter` 模型包） | Apache-2.0（PaddleOCR） |
+| RustO 原生推理库 | `android/app/src/main/jniLibs/arm64-v8a/librusto.so` | `byrizki/rusto-rs` v0.4.1 Release 的 `rusto-android-release.aar`（手工解包，见 `docs/V3.4-选型.md`） | MIT（RustO）；其内置的 MNN 运行时为 Apache-2.0 |
+| 图标素材 | `android/app/src/main/res/**/ic_launcher*`、界面图标 | heroicons（UI 图标基于该套件） | MIT（heroicons） |
+
+> 模型和二进制文件的上游版权归各自作者所有；再分发或商用前请以上游仓库的 LICENSE 原文为准。
+> `RustO` 的 MNN 运行时与 ONNX Runtime 等原生库的许可同样受其上游文件约束。
+
+## 运行时 / 依赖库（主要）
+
+| 组件 | 用途 | 许可证 |
+|---|---|---|
+| Flutter / Dart SDK | 应用框架 | BSD-3-Clause |
+| `flutter_onnxruntime` + ONNX Runtime | 本地向量模型推理 | MIT（wrapper）+ MIT（ONNX Runtime） |
+| `rusto_flutter` / `rusto` | 本地 OCR 推理 | MIT |
+| `fsrs` 2.0.1 | FSRS-6 调度引擎 | MIT（Open Spaced Repetition） |
+| `drift` / `sqlite3` / `sqlite3_flutter_libs` | 本地 SQLite 数据层 | MIT |
+| `flutter_riverpod`、`go_router`、`camera`、`image_picker`、`share_plus`、`file_picker`、`intl`、`material_ui`、`cupertino_icons` 等 Flutter 插件 | 应用功能 | 各自包内 LICENSE（主要为 BSD-3-Clause / MIT / Apache-2.0） |
+
+完整依赖及锁定版本见 [pubspec.lock](pubspec.lock)；每个 Dart/Flutter 包的许可证全文随包保存在 pub 缓存 / 包归档内。应用内若展示「开源许可」页面，可直接读取 Flutter 的 LicenseRegistry 汇总。
+
+## 说明
+
+- 应用不包含任何第三方用户的个人数据；仓库内的测试记录、文档截图路径等已做过发布前脱敏。
+- 若发现遗漏的第三方署名或许可信息，请在 issue 中指出，我们会尽快补充。

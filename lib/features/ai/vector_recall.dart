@@ -44,7 +44,6 @@ class VectorRecall {
     final text = query.trim();
     if (text.isEmpty || deckId <= 0) return const [];
 
-    final sw = Stopwatch()..start();
     final rows = await _db
         .customSelect(
           'SELECT id, embedding FROM cards '
@@ -85,6 +84,7 @@ class VectorRecall {
         scored.add(ScoredCard(cardId, score));
       }
     } else {
+      final scanWatch = Stopwatch()..start();
       for (final row in rows) {
         final v = EmbeddingIndexer.fromBytes(row.read<Uint8List?>('embedding'));
         if (v == null) continue; // 维度不符（旧模型残留），跳过即可
@@ -93,7 +93,10 @@ class VectorRecall {
         scored.add(ScoredCard(row.read<int>('id'), s));
       }
       scored.sort((a, b) => b.score.compareTo(a.score));
-      _index.noteBruteLatency(deckId, sw.elapsedMilliseconds);
+      scanWatch.stop();
+      // 只计暴力扫描本身：查库和查询 embedding 在慢机上本身就能到 100ms，
+      // 从进 topK 就开表会把「模型加载慢」误算成「暴力扫超过阈值」而提前建索引。
+      _index.noteBruteLatency(deckId, scanWatch.elapsedMilliseconds);
     }
     if (scored.isEmpty) return const [];
     // 相对门槛：只留与第一名差距在 relativeMargin 内的。
@@ -104,6 +107,9 @@ class VectorRecall {
 
   /// 重建某科索引（设置页「重建向量索引」）。
   Future<AnnIndex?> rebuildIndex(int deckId) => _index.rebuild(deckId: deckId);
+
+  /// 后台预建所有已到卡量阈值的科：补齐向量结束后调用。
+  Future<void> prewarmEligible() => _index.warmEligible();
 
   /// 判断某科当前是暴力扫还是走索引（诊断展示用）。
   String modeFor(int deckId) {

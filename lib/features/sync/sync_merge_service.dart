@@ -7,6 +7,8 @@ import '../../core/db/database.dart';
 import '../cards/dedupe.dart';
 import '../review/review_repository_impl.dart';
 import '../settings/backup_models.dart';
+import 'sync_models.dart';
+import 'sync_progress.dart';
 
 /// 双向合并的结果，页面按这个逐行展示「同步了什么」。
 class SyncMergeReport {
@@ -21,6 +23,8 @@ class SyncMergeReport {
     this.cardsRemoved = 0,
     this.logsAdded = 0,
     this.countersMerged = 0,
+    this.cardsMissing = 0,
+    this.logsSkipped = 0,
     this.warnings = const [],
   });
 
@@ -34,10 +38,54 @@ class SyncMergeReport {
   final int cardsRemoved;
   final int logsAdded;
   final int countersMerged;
+  /// 仅进度同步：对端有进度、本机没有对应卡片的数量（跳过，不建空卡）。
+  final int cardsMissing;
+  /// 仅进度同步：日志的对端卡片在本机找不到或被跳过，未写入。
+  final int logsSkipped;
   final List<String> warnings;
 
   bool get changedAnything =>
       decksAdded + notesAdded + notesUpdated + notesRemoved + cardsAdded + cardsUpdated + cardsRemoved + logsAdded > 0;
+
+  /// 多对端逐份合并后汇总：计数相加，警告按「设备名」并入调用方。
+  static SyncMergeReport combine(Iterable<SyncMergeReport> reports) {
+    var decksAdded = 0, notesAdded = 0, notesUpdated = 0, notesRemoved = 0;
+    var notesKept = 0, cardsAdded = 0, cardsUpdated = 0, cardsRemoved = 0;
+    var logsAdded = 0, countersMerged = 0, cardsMissing = 0, logsSkipped = 0;
+    final warnings = <String>[];
+    for (final r in reports) {
+      decksAdded += r.decksAdded;
+      notesAdded += r.notesAdded;
+      notesUpdated += r.notesUpdated;
+      notesRemoved += r.notesRemoved;
+      notesKept += r.notesKept;
+      cardsAdded += r.cardsAdded;
+      cardsUpdated += r.cardsUpdated;
+      cardsRemoved += r.cardsRemoved;
+      logsAdded += r.logsAdded;
+      countersMerged += r.countersMerged;
+      cardsMissing += r.cardsMissing;
+      logsSkipped += r.logsSkipped;
+      for (final warning in r.warnings) {
+        if (!warnings.contains(warning)) warnings.add(warning);
+      }
+    }
+    return SyncMergeReport(
+      decksAdded: decksAdded,
+      notesAdded: notesAdded,
+      notesUpdated: notesUpdated,
+      notesRemoved: notesRemoved,
+      notesKept: notesKept,
+      cardsAdded: cardsAdded,
+      cardsUpdated: cardsUpdated,
+      cardsRemoved: cardsRemoved,
+      logsAdded: logsAdded,
+      countersMerged: countersMerged,
+      cardsMissing: cardsMissing,
+      logsSkipped: logsSkipped,
+      warnings: warnings,
+    );
+  }
 
   String get summary {
     final parts = <String>[
@@ -48,6 +96,8 @@ class SyncMergeReport {
       if (cardsAdded > 0) '新增 $cardsAdded 张卡',
       if (cardsUpdated > 0) '更新 $cardsUpdated 张卡',
       if (logsAdded > 0) '补 $logsAdded 条日志',
+      if (cardsMissing > 0) '跳过 $cardsMissing 张本机没有的卡',
+      if (logsSkipped > 0) '跳过 $logsSkipped 条对端日志',
     ];
     return parts.isEmpty ? '没有需要合并的内容' : parts.join(' · ');
   }
@@ -63,6 +113,17 @@ class SyncMergeService {
   static const _uuid = Uuid();
 
   Future<SyncMergeReport> merge(Map<String, dynamic> package, {DateTime? now}) async {
+    if (package['format'] == progressFormat) {
+      final progress = await mergeProgressOnly(_db, package, now: now);
+      return SyncMergeReport(
+        cardsUpdated: progress.cardsUpdated,
+        logsAdded: progress.logsAdded,
+        countersMerged: progress.countersMerged,
+        cardsMissing: progress.cardsMissing,
+        logsSkipped: progress.logsSkipped,
+        warnings: progress.warnings,
+      );
+    }
     final manifest = BackupManifest.parse(package);
     if (manifest.formatVersion > backupFormatVersion) {
       throw FormatException('同步包来自更新的版本（format ${manifest.formatVersion}），请先升级 App');
@@ -244,6 +305,11 @@ class SyncMergeService {
             remoteUpdated,
             local.id,
           ],
+        );
+        // 合并进来的正文/标签更新了本机笔记：对应卡片向量作废，后台补齐重算。
+        await _db.customStatement(
+          'UPDATE cards SET embedding_model_version = NULL WHERE note_id = ?',
+          [local.id],
         );
         notesUpdated++;
       } else {

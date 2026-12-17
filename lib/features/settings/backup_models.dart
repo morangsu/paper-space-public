@@ -36,9 +36,24 @@ const int backupSchemaVersion = 8;
 /// 注：AI 云端密钥不在库里（走 Keystore），因此不在此列。
 const Set<String> backupExcludedSettingKeys = {
   'sync_webdav_password',
+  // GitHub/Gitee 的 Token 走安全存储；仓库/分支/目录是本机同步配置，不随备份带走。
+  'sync_github_repo',
+  'sync_github_branch',
+  'sync_github_directory',
+  'sync_gitee_repo',
+  'sync_gitee_branch',
+  'sync_gitee_directory',
   'sync_device_id',
+  // 设备名跟设备 ID 一样属于「这台设备是谁」，恢复/同步到新机不应冒用旧名。
+  'sync_device_name',
   'sync_last_at',
   'sync_last_peer',
+  // 同步范围（完整 / 仅进度）是这台设备自己的同步策略，不随备份带走。
+  'sync_scope',
+  // 启动自动同步开关、增量开关与增量基线都是本机同步状态。
+  'sync_auto_sync',
+  'sync_incremental',
+  'sync_push_state_v1',
 };
 
 class BackupManifest {

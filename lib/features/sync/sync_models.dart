@@ -4,8 +4,19 @@ import 'dart:convert';
 /// 不含内容的摘要，所以没口令也能在页面上显示对端概况。
 const String syncFormat = 'paper_space.sync';
 const int syncFormatVersion = 1;
+/// 仅进度包使用更高信封版本，旧版 App 会明确提示升级，
+/// 不会把缺少正文的包当内容包合并。
+const int progressEnvelopeVersion = 2;
 const String syncKdf = 'pbkdf2-hmac-sha256';
 const String syncCipher = 'aes-gcm-256';
+
+/// 同步范围：完整备份（默认）或只同步复习进度。
+const String syncScopeFull = 'full';
+const String syncScopeProgress = 'progress';
+
+/// 仅进度包格式（与完整备份包分开，避免被旧合并逻辑当作内容包吃下）。
+const String progressFormat = 'paper_space.progress';
+const int progressFormatVersion = 1;
 
 /// 同步包的明文头（不含任何卡片/笔记正文）。
 class SyncEnvelope {
@@ -21,9 +32,13 @@ class SyncEnvelope {
     required this.mac,
     required this.payload,
     this.version = syncFormatVersion,
+    this.scope = syncScopeFull,
+    this.seen = const <String, int>{},
   });
 
   final int version;
+  /// full / progress；旧包没有该字段，按 full 处理。
+  final String scope;
   final String deviceId;
   final String deviceName;
   final DateTime exportedAt;
@@ -38,9 +53,14 @@ class SyncEnvelope {
   final String mac;
   final String payload;
 
+  /// 本包作者已经合并过的对端包时间：对端设备 ID → 已合并的 exportedAt（毫秒）。
+  /// 只用来推进增量同步的基线（对端确认收到我上一次推送）；旧包没有这个字段。
+  final Map<String, int> seen;
+
   Map<String, dynamic> toJson() => <String, dynamic>{
         'format': syncFormat,
         'version': version,
+        'scope': scope,
         'device_id': deviceId,
         'device_name': deviceName,
         'exported_at': exportedAt.toUtc().millisecondsSinceEpoch,
@@ -57,6 +77,7 @@ class SyncEnvelope {
           'mac': mac,
         },
         'payload': payload,
+        if (seen.isNotEmpty) 'seen': seen,
       };
 
   /// 解析信封；格式不符 / 版本过新 / 字段缺失都抛 [SyncFormatException]。
@@ -65,8 +86,13 @@ class SyncEnvelope {
       throw const SyncFormatException('不是纸间的同步包');
     }
     final version = _int(json['version'], 'version');
-    if (version > syncFormatVersion) {
-      throw SyncFormatException('同步包版本 $version 高于本机支持（$syncFormatVersion），请先升级 App');
+    if (version > progressEnvelopeVersion) {
+      throw SyncFormatException('同步包版本 $version 高于本机支持（$progressEnvelopeVersion），请先升级 App');
+    }
+    final rawScope = json['scope'];
+    final scope = rawScope ?? syncScopeFull;
+    if (scope != syncScopeFull && scope != syncScopeProgress) {
+      throw const SyncFormatException('同步包范围不受支持，请先升级 App');
     }
     final kdf = json['kdf'];
     final cipher = json['cipher'];
@@ -83,8 +109,17 @@ class SyncEnvelope {
         if (entry.value is int) rows['${entry.key}'] = entry.value as int;
       }
     }
+    final rawSeen = json['seen'];
+    final seen = <String, int>{};
+    if (rawSeen is Map) {
+      for (final entry in rawSeen.entries) {
+        final value = entry.value;
+        if (value is num) seen['${entry.key}'] = value.toInt();
+      }
+    }
     return SyncEnvelope(
       version: version,
+      scope: scope as String,
       deviceId: _string(json['device_id'], 'device_id'),
       deviceName: _string(json['device_name'], 'device_name'),
       exportedAt: DateTime.fromMillisecondsSinceEpoch(
@@ -98,6 +133,7 @@ class SyncEnvelope {
       nonce: _string(cipher['nonce'], 'nonce'),
       mac: _string(cipher['mac'], 'mac'),
       payload: _string(json['payload'], 'payload'),
+      seen: seen,
     );
   }
 
