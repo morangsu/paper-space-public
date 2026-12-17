@@ -19,6 +19,9 @@ import '../features/decks/deck_repository_impl.dart';
 import '../features/decks/deck_tree.dart';
 import '../features/decks/models.dart';
 import '../features/import/import_service.dart';
+import '../features/practice/practice_models.dart';
+import '../features/practice/practice_repository.dart';
+import '../features/practice/practice_store.dart';
 import '../features/review/review_repository.dart';
 import '../features/review/review_repository_impl.dart';
 import '../features/settings/export_service.dart';
@@ -103,6 +106,19 @@ final tagRepositoryProvider = Provider<TagRepository>(
 
 final statsRepositoryProvider = Provider<StatsRepository>(
   (ref) => DriftStatsRepository(ref.watch(databaseProvider)),
+);
+
+/// 刷题模块：独立 JSON 文件，不进入 Drift 数据库，不使用 FSRS。
+final practiceStoreProvider = Provider<PracticeStore>(
+  (ref) => FilePracticeStore(),
+);
+
+final practiceRepositoryProvider = Provider<PracticeRepository>(
+  (ref) => PracticeRepository(ref.watch(practiceStoreProvider)),
+);
+
+final practiceDataProvider = FutureProvider<PracticeData>(
+  (ref) => ref.watch(practiceRepositoryProvider).load(),
 );
 
 /// 阶段④：AI 数据层。

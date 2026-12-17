@@ -1,16 +1,20 @@
 # 纸间 · PaperSpace
 
-本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.19.0+28**（`main` / `pending`）。Android 单 module、单包名
+本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.20.0+29**（`pending`；`main` 最新发布为 v3.19.0+28）。Android 单 module、单包名
 `io.github.morangsu.paperspace`、显示名「纸间」、minSdk 24。
 
-正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（v3.19.0 / 3.19.0+28，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
+正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（当前发布 v3.19.0 / 3.19.0+28，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
 
 ## 功能概览（按版本分块）
 
-- 22 条路由（design/handoff 的 14 条 + `/import` + `/trash` + `/stats` + `/card/:id/history` + `/tags`
-  + `/onboarding` + `/error` + `/sync`）：复习、卡库、新建卡片、设置、科目管理、牌组详情、牌组参数、
+- 25 条路由（design/handoff 的 14 条 + `/import` + `/trash` + `/stats` + `/card/:id/history` + `/tags`
+  + `/onboarding` + `/error` + `/sync` + `/practice` 刷题模块 3 条）：复习、卡库、新建卡片、设置、科目管理、牌组详情、牌组参数、
   卡片详情、学习参数、外观、辅助功能、数据与隐私、关于、会话完成、导入、回收站、统计、复习历史、标签、
-  首启引导、故障页、同步。
+  首启引导、故障页、同步、刷题。
+- **刷题模块（pending，独立于 FSRS）**：导入 AI 预处理好的题库 JSON；单选/多选/判断/填空自动判分，
+  主观题调用现有云端 AI 配置评分并显示得分率（不计入错题）；错题记录与重做、按章节筛选、
+  按章节统计错误分布、CSV 导出章节统计/错题清单。数据存应用支持目录 `practice_v1.json`，
+  不写入 `notes`/`cards`/`review_logs`，也不参与现有同步。题库格式见 `docs/刷题模块-题库格式.md`。
 - 复习闭环：取卡（事务内预留 + 会话租约）→ 显示答案（题目不位移）→ 四档评分 → 计数器/日志/卡片同事务写入
   → 队列清空或主动结束 → 会话页。
 - FSRS-6 封装层 `FsrsV6Engine`：固定 `enableFuzzing: false`，并补「同日 Hard 不降低 stability」以对齐

@@ -46,6 +46,11 @@ class SettingsPage extends ConsumerWidget {
                           onTap: () => context.push('/decks'),
                         ),
                         _Tile(
+                          icon: Icons.school_outlined,
+                          title: '刷题',
+                          onTap: () => context.push('/practice'),
+                        ),
+                        _Tile(
                           icon: Icons.auto_awesome_outlined,
                           title: 'AI',
                           onTap: () => context.push('/settings/ai'),

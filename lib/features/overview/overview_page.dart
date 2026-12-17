@@ -452,6 +452,7 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
       // v3.4 契约 §2.5：总览快捷入口在「新建卡片」旁加「扫描」。
       (Icons.document_scanner_outlined, '扫描', '/scan'),
       (Icons.file_upload_outlined, AppStrings.importAction, '/import'),
+      (Icons.quiz_outlined, '刷题', '/practice'),
       (Icons.sync_outlined, '同步', '/sync'),
       (Icons.insights_outlined, AppStrings.statsTitle, '/stats'),
     ];
@@ -467,7 +468,8 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
                 onTap: () {
                   if (items[i].$3 == '/editor' ||
                       items[i].$3 == '/import' ||
-                      items[i].$3 == '/scan') {
+                      items[i].$3 == '/scan' ||
+                      items[i].$3 == '/practice') {
                     context.push(items[i].$3);
                   } else {
                     context.go(items[i].$3);
