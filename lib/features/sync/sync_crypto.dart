@@ -43,14 +43,20 @@ Future<SyncEnvelope> sealSyncPayload({
   final salt = _randomBytes(_saltBytes);
   final nonce = _randomBytes(_nonceBytes);
   final key = await _deriveKey(passphrase, salt, iterations);
-  final box = await AesGcm.with256bits().encrypt(payload, secretKey: key, nonce: nonce);
+  final box = await AesGcm.with256bits().encrypt(
+    payload,
+    secretKey: key,
+    nonce: nonce,
+  );
   return SyncEnvelope(
     deviceId: deviceId,
     deviceName: deviceName,
     exportedAt: exportedAt.toUtc(),
     rowCounts: rowCounts,
     schemaVersion: schemaVersion,
-    version: scope == syncScopeProgress ? progressEnvelopeVersion : syncFormatVersion,
+    version: scope == syncScopeProgress || scope == syncScopePractice
+        ? progressEnvelopeVersion
+        : syncFormatVersion,
     scope: scope,
     iterations: iterations,
     salt: base64Encode(salt),
@@ -82,9 +88,20 @@ Future<Uint8List> openSyncPayload({
   }
 }
 
-Future<SecretKey> _deriveKey(String passphrase, Uint8List salt, int iterations) {
-  final pbkdf2 = Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: iterations, bits: 256);
-  return pbkdf2.deriveKey(secretKey: SecretKey(utf8.encode(passphrase)), nonce: salt);
+Future<SecretKey> _deriveKey(
+  String passphrase,
+  Uint8List salt,
+  int iterations,
+) {
+  final pbkdf2 = Pbkdf2(
+    macAlgorithm: Hmac.sha256(),
+    iterations: iterations,
+    bits: 256,
+  );
+  return pbkdf2.deriveKey(
+    secretKey: SecretKey(utf8.encode(passphrase)),
+    nonce: salt,
+  );
 }
 
 Uint8List _decodeBase64(String value, String field) {

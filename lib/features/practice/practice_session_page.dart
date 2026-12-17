@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/option_order.dart';
 import '../../core/providers.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
@@ -69,6 +70,10 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
   String _aiReasoningEffort = '';
   bool _allowExit = false;
 
+  /// 本轮选项显示顺序的种子（0 = 尚未生成/旧断点）与当前全局开关。
+  int _optionSeed = 0;
+  bool _shuffleOptions = true;
+
   @override
   void initState() {
     super.initState();
@@ -87,6 +92,13 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
   Future<void> _load() async {
     try {
       final data = await ref.read(practiceRepositoryProvider).load();
+      var shuffleOptions = true;
+      try {
+        shuffleOptions = await ref.read(optionShuffleProvider.future);
+      } catch (_) {
+        // 设置读不到时采用默认开，不阻断刷题。
+      }
+      _shuffleOptions = shuffleOptions;
       final bank = data.bankById(widget.bankId);
       if (bank == null) {
         throw StateError('题库不存在，可能已被删除');
@@ -98,6 +110,9 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
       }
       List<PracticeQuestion> questions = const [];
       if (active != null) {
+        _optionSeed = active.optionSeed > 0
+            ? active.optionSeed
+            : _newOptionSeed();
         final byId = {for (final q in bank.questions) q.id: q};
         questions = [
           for (final id in active.questionIds)
@@ -118,18 +133,24 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
                 .toList(growable: false);
           }
           if (widget.wrongOnly) {
-            questions = questions.where((q) {
-              final stats = data.statsFor(bank.id, q.id);
-              return q.isObjective && stats.wrong > 0 && !stats.wrongCleared;
-            }).toList(growable: false);
+            questions = questions
+                .where((q) {
+                  final stats = data.statsFor(bank.id, q.id);
+                  return q.isObjective &&
+                      stats.wrong > 0 &&
+                      !stats.wrongCleared;
+                })
+                .toList(growable: false);
           }
           if (widget.unansweredOnly) {
-            questions = questions.where((q) {
-              final stats = data.statsFor(bank.id, q.id);
-              return q.isObjective
-                  ? stats.attempts == 0
-                  : stats.subjectiveAttempts == 0;
-            }).toList(growable: false);
+            questions = questions
+                .where((q) {
+                  final stats = data.statsFor(bank.id, q.id);
+                  return q.isObjective
+                      ? stats.attempts == 0
+                      : stats.subjectiveAttempts == 0;
+                })
+                .toList(growable: false);
           }
           if (widget.shuffleOrder && questions.length > 1) {
             final shuffled = List<PracticeQuestion>.of(questions)
@@ -165,6 +186,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
           _prepareQuestion();
         }
       } else {
+        _optionSeed = _newOptionSeed();
         _index = 0;
         _answeredIds = <String>{};
         _objectiveCorrect = 0;
@@ -189,6 +211,12 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
         _error = '$e';
       });
     }
+  }
+
+  int _newOptionSeed() {
+    // 0 保留给「旧断点未记录种子」，不要把 0 当有效种子。
+    final value = Random().nextInt(0x7FFFFFFF);
+    return value == 0 ? 1 : value;
   }
 
   void _prepareQuestion() {
@@ -230,6 +258,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
       subjectiveAttempts: _subjectiveAttempts,
       subjectiveScoreSum: _subjectiveScoreSum,
       subjectiveMaxSum: _subjectiveMaxSum,
+      optionSeed: _optionSeed,
     );
     try {
       await ref.read(practiceRepositoryProvider).saveActiveSession(session);
@@ -563,9 +592,8 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
   }
 
   void _toast(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -619,108 +647,109 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
     if (_finished) return _buildFinished(context, t);
     final q = _questions[_index];
     final bankTitle = _bank?.title ?? '';
-    return _withPopGuard(Scaffold(
-      backgroundColor: t.colors.bg,
-      body: Stack(
-        children: [
-          const Positioned.fill(child: PaperNoise()),
-          SafeArea(
-            child: ContentWidth(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  PageHeader(
-                    title: '刷题',
-                    subtitle:
-                        '$bankTitle · 第 ${_index + 1} / ${_questions.length} 题',
-                    showBack: true,
-                    actions: [
-                      IconButton(
-                        tooltip: '答题卡',
-                        onPressed: _showAnswerCard,
-                        icon: const Icon(Icons.grid_view_rounded),
-                      ),
-                    ],
-                  ),
-                  Expanded(
-                    child: ListView(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
-                      children: [
-                        _questionCard(context, t, q),
-                        const SizedBox(height: 12),
-                        if (q.type.isChoice) _choiceBody(t, q),
-                        if (q.type == PracticeQuestionType.fill)
-                          _fillBody(t, q),
-                        if (q.type == PracticeQuestionType.subjective)
-                          _subjectiveBody(t, q),
-                        const SizedBox(height: 12),
-                        if (_submitted) _resultCard(t, q),
-                        const SizedBox(height: 12),
-                        if (!_submitted)
-                          FilledButton(
-                            onPressed: _busy
-                                ? null
-                                : q.type == PracticeQuestionType.subjective
-                                ? (_subjectiveController.text.trim().isEmpty
-                                      ? null
-                                      : _gradeSubjective)
-                                : (_canSubmitObjective(q)
-                                      ? _submitObjective
-                                      : null),
-                            child: Text(
-                              _busy
-                                  ? (q.type == PracticeQuestionType.subjective
-                                        ? 'AI 判分中…'
-                                        : '记录中…')
-                                  : (q.type == PracticeQuestionType.subjective
-                                        ? 'AI 判分'
-                                        : '提交答案'),
-                            ),
-                          ),
-                        if (!_submitted &&
-                            q.type == PracticeQuestionType.subjective &&
-                            !_busy) ...[
-                          const SizedBox(height: 4),
-                          TextButton(
-                            onPressed: _manualScore,
-                            child: const Text('手动评分'),
-                          ),
-                        ],
-                        if (_aiError != null) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            _aiError!,
-                            style: TextStyle(fontSize: 12, color: t.colors.danger),
-                          ),
-                        ],
-                        if (_submitted) ...[
-                          const SizedBox(height: 12),
-                          FilledButton(
-                            onPressed: _next,
-                            child: Text(
-                              _index >= _questions.length - 1
-                                  ? '查看本次结果'
-                                  : '下一题',
-                            ),
-                          ),
-                        ],
+    return _withPopGuard(
+      Scaffold(
+        backgroundColor: t.colors.bg,
+        body: Stack(
+          children: [
+            const Positioned.fill(child: PaperNoise()),
+            SafeArea(
+              child: ContentWidth(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    PageHeader(
+                      title: '刷题',
+                      subtitle:
+                          '$bankTitle · 第 ${_index + 1} / ${_questions.length} 题',
+                      showBack: true,
+                      actions: [
+                        IconButton(
+                          tooltip: '答题卡',
+                          onPressed: _showAnswerCard,
+                          icon: const Icon(Icons.grid_view_rounded),
+                        ),
                       ],
                     ),
-                  ),
-                ],
+                    Expanded(
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+                        children: [
+                          _questionCard(context, t, q),
+                          const SizedBox(height: 12),
+                          if (q.type.isChoice) _choiceBody(t, q),
+                          if (q.type == PracticeQuestionType.fill)
+                            _fillBody(t, q),
+                          if (q.type == PracticeQuestionType.subjective)
+                            _subjectiveBody(t, q),
+                          const SizedBox(height: 12),
+                          if (_submitted) _resultCard(t, q),
+                          const SizedBox(height: 12),
+                          if (!_submitted)
+                            FilledButton(
+                              onPressed: _busy
+                                  ? null
+                                  : q.type == PracticeQuestionType.subjective
+                                  ? (_subjectiveController.text.trim().isEmpty
+                                        ? null
+                                        : _gradeSubjective)
+                                  : (_canSubmitObjective(q)
+                                        ? _submitObjective
+                                        : null),
+                              child: Text(
+                                _busy
+                                    ? (q.type == PracticeQuestionType.subjective
+                                          ? 'AI 判分中…'
+                                          : '记录中…')
+                                    : (q.type == PracticeQuestionType.subjective
+                                          ? 'AI 判分'
+                                          : '提交答案'),
+                              ),
+                            ),
+                          if (!_submitted &&
+                              q.type == PracticeQuestionType.subjective &&
+                              !_busy) ...[
+                            const SizedBox(height: 4),
+                            TextButton(
+                              onPressed: _manualScore,
+                              child: const Text('手动评分'),
+                            ),
+                          ],
+                          if (_aiError != null) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              _aiError!,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: t.colors.danger,
+                              ),
+                            ),
+                          ],
+                          if (_submitted) ...[
+                            const SizedBox(height: 12),
+                            FilledButton(
+                              onPressed: _next,
+                              child: Text(
+                                _index >= _questions.length - 1
+                                    ? '查看本次结果'
+                                    : '下一题',
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ));
+    );
   }
 
-  Widget _questionCard(
-    BuildContext context,
-    PaperTheme t,
-    PracticeQuestion q,
-  ) {
+  Widget _questionCard(BuildContext context, PaperTheme t, PracticeQuestion q) {
     return PaperCard(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       child: Column(
@@ -749,10 +778,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
             ],
           ),
           const SizedBox(height: 10),
-          Text(
-            q.stem,
-            style: const TextStyle(fontSize: 16, height: 1.65),
-          ),
+          Text(q.stem, style: const TextStyle(fontSize: 16, height: 1.65)),
           if (q.images.isNotEmpty) ...[
             const SizedBox(height: 10),
             _PracticeImages(images: q.images),
@@ -762,25 +788,73 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
     );
   }
 
+  List<int> _optionOrder(PracticeQuestion q, List<String> options) =>
+      optionDisplayOrder(
+        options: options,
+        seed: '$_optionSeed:${q.id}',
+        enabled: _shuffleOptions && q.type != PracticeQuestionType.judge,
+      );
+
+  /// 当前题目若为单选/多选，按**本次显示位置**生成字母答案。
+  ///
+  /// 仅用于当前作答反馈；写入统计/错题本/CSV/打印仍用原始顺序字母。
+  String _choiceDisplayAnswer(
+    PracticeQuestion q, {
+    required Set<int> originalSelected,
+  }) {
+    final order = _optionOrder(q, q.options);
+    final letters = <String>[];
+    for (var display = 0; display < order.length; display++) {
+      if (originalSelected.contains(order[display])) {
+        letters.add(practiceOptionLetter(display));
+      }
+    }
+    return letters.join('、');
+  }
+
+  String _userAnswerDisplay(PracticeQuestion q) {
+    if (q.type == PracticeQuestionType.single ||
+        q.type == PracticeQuestionType.multiple) {
+      return _choiceDisplayAnswer(q, originalSelected: _selected);
+    }
+    return _userAnswer ?? '';
+  }
+
+  String _correctAnswerDisplay(PracticeQuestion q) {
+    if (q.type == PracticeQuestionType.single ||
+        q.type == PracticeQuestionType.multiple) {
+      return _choiceDisplayAnswer(
+        q,
+        originalSelected: q.correctOptions.toSet(),
+      );
+    }
+    return q.correctAnswerDisplay;
+  }
+
   Widget _choiceBody(PaperTheme t, PracticeQuestion q) {
     final options = q.type == PracticeQuestionType.judge
         ? const ['正确', '错误']
         : q.options;
     final multiple = q.type == PracticeQuestionType.multiple;
+    // 显示顺序 → 原始下标。选中集合/判分/历史答案仍全部是原始下标。
+    final order = _optionOrder(q, options);
     return Column(
       children: [
-        for (var i = 0; i < options.length; i++) ...[
+        for (var display = 0; display < order.length; display++) ...[
           Builder(
             builder: (context) {
-              final selected = _selected.contains(i);
+              final original = originalOptionAt(order, display);
+              final selected = _selected.contains(original);
               final correctOption = q.type == PracticeQuestionType.judge
-                  ? (i == 0) == (q.judgeAnswer == true)
-                  : q.correctOptions.contains(i);
+                  ? (original == 0) == (q.judgeAnswer == true)
+                  : q.correctOptions.contains(original);
               return _OptionTile(
+                // 字母跟着显示位置走（随机后考生看到的是打乱后的 A/B/C），
+                // 但存储的作答仍是原始顺序字母。
                 label: q.type == PracticeQuestionType.judge
-                    ? (i == 0 ? '对' : '错')
-                    : practiceOptionLetter(i),
-                text: options[i],
+                    ? (original == 0 ? '对' : '错')
+                    : practiceOptionLetter(display),
+                text: options[original],
                 selected: selected,
                 multiple: multiple,
                 correct: _submitted ? correctOption : null,
@@ -789,20 +863,20 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
                     : () {
                         setState(() {
                           if (multiple) {
-                            if (_selected.contains(i)) {
-                              _selected.remove(i);
+                            if (_selected.contains(original)) {
+                              _selected.remove(original);
                             } else {
-                              _selected.add(i);
+                              _selected.add(original);
                             }
                           } else {
-                            _selected = <int>{i};
+                            _selected = <int>{original};
                           }
                         });
                       },
               );
             },
           ),
-          if (i != options.length - 1) const SizedBox(height: 8),
+          if (display != order.length - 1) const SizedBox(height: 8),
         ],
       ],
     );
@@ -818,9 +892,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
             enabled: !_submitted && !_busy,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              labelText: _fillControllers.length == 1
-                  ? '你的答案'
-                  : '第 ${i + 1} 空',
+              labelText: _fillControllers.length == 1 ? '你的答案' : '第 ${i + 1} 空',
               border: const OutlineInputBorder(),
             ),
           ),
@@ -873,19 +945,23 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
             ),
             const SizedBox(height: 6),
             Text(
-              '你的答案：${_userAnswer ?? ''}',
+              '你的答案：${_userAnswerDisplay(q)}',
               style: TextStyle(fontSize: 13, color: t.colors.text2),
             ),
             const SizedBox(height: 4),
             Text(
-              '正确答案：${q.correctAnswerDisplay}',
+              '正确答案：${_correctAnswerDisplay(q)}',
               style: TextStyle(fontSize: 13, color: t.colors.success),
             ),
             if (q.explanation.trim().isNotEmpty) ...[
               const SizedBox(height: 8),
               Text(
                 '解析：${q.explanation}',
-                style: TextStyle(fontSize: 13, height: 1.6, color: t.colors.text2),
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.6,
+                  color: t.colors.text2,
+                ),
               ),
             ],
           ],
@@ -925,7 +1001,11 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
             const SizedBox(height: 8),
             Text(
               grade.feedback,
-              style: TextStyle(fontSize: 13, height: 1.6, color: t.colors.text2),
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.6,
+                color: t.colors.text2,
+              ),
             ),
           ],
           if (_gradeModel != null) ...[
@@ -1081,7 +1161,9 @@ class _OptionTile extends StatelessWidget {
         : (correct == false && selected ? Icons.cancel : null);
     final marker = selected
         ? (multiple ? Icons.check_box : Icons.radio_button_checked)
-        : (multiple ? Icons.check_box_outline_blank : Icons.radio_button_unchecked);
+        : (multiple
+              ? Icons.check_box_outline_blank
+              : Icons.radio_button_unchecked);
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -1109,7 +1191,10 @@ class _OptionTile extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: Text(text, style: const TextStyle(fontSize: 14, height: 1.5)),
+                child: Text(
+                  text,
+                  style: const TextStyle(fontSize: 14, height: 1.5),
+                ),
               ),
               const SizedBox(width: 6),
               if (icon != null)
@@ -1133,7 +1218,9 @@ class _PracticeImages extends StatelessWidget {
     final widgets = <Widget>[];
     for (final raw in images) {
       try {
-        final payload = raw.contains(',') ? raw.substring(raw.indexOf(',') + 1) : raw;
+        final payload = raw.contains(',')
+            ? raw.substring(raw.indexOf(',') + 1)
+            : raw;
         final bytes = base64Decode(payload);
         widgets.add(
           Padding(
@@ -1143,7 +1230,8 @@ class _PracticeImages extends StatelessWidget {
               child: Image.memory(
                 Uint8List.fromList(bytes),
                 fit: BoxFit.contain,
-                errorBuilder: (context, error, stack) => const SizedBox.shrink(),
+                errorBuilder: (context, error, stack) =>
+                    const SizedBox.shrink(),
               ),
             ),
           ),
@@ -1151,7 +1239,10 @@ class _PracticeImages extends StatelessWidget {
       } catch (_) {}
     }
     if (widgets.isEmpty) return const SizedBox.shrink();
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: widgets);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: widgets,
+    );
   }
 }
 

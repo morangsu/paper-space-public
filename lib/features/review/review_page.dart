@@ -18,6 +18,7 @@ import '../decks/models.dart';
 import 'fsrs.dart';
 import '../../app/app_shell.dart';
 import 'mix_entry.dart';
+import 'review_choice_options.dart';
 import 'review_chips.dart';
 import 'review_controls.dart';
 import 'review_repository.dart';
@@ -134,6 +135,12 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
       final now = DateTime.now().toUtc();
       final repo = ref.read(reviewRepositoryProvider);
       await repo.expireStaleSessions(now: now);
+      // 先把共享的「选项随机」读出来，避免首帧用默认值渲染后再重排。
+      try {
+        await ref.read(optionShuffleProvider.future);
+      } catch (_) {
+        // 设置读不到时按默认开处理，不阻断复习。
+      }
       // v3.3 契约 §2.13 决策 A：选父科目时子科目的卡一起进来。
       // v3.8：结束页点「再学 N 张新卡」时，这里取走一次性加量并清零，
       // 所以它只对紧接着的这一批生效，不会因为返回再进而重复。
@@ -190,9 +197,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
             );
             if (mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('接着上次继续，还剩 ${resume.remaining} 张'),
-                ),
+                SnackBar(content: Text('接着上次继续，还剩 ${resume.remaining} 张')),
               );
             }
             return;
@@ -350,14 +355,12 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         _selectedOption = null;
         _shownAt = DateTime.now().toUtc();
       });
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('已撤销，这张卡回到待复习')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('已撤销，这张卡回到待复习')));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('撤销失败：$e')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('撤销失败：$e')));
     }
   }
 
@@ -443,6 +446,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     final deck = ref.watch(currentDeckProvider);
     final settings = ref.watch(settingsProvider).valueOrNull;
     final reduceMotion = settings?.reducedMotion ?? false;
+    final shuffleOptions = ref.watch(optionShuffleProvider).valueOrNull ?? true;
 
     final decksAsync = ref.watch(decksProvider);
     if (!decksAsync.isLoading && !_autoKick) {
@@ -545,7 +549,9 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                               : _resumedTotal),
                   ),
                 ),
-                Expanded(child: _buildBody(t, deck, reduceMotion)),
+                Expanded(
+                  child: _buildBody(t, deck, reduceMotion, shuffleOptions),
+                ),
               ],
             ),
           ),
@@ -554,7 +560,12 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     );
   }
 
-  Widget _buildBody(PaperTheme t, Deck? deck, bool reduceMotion) {
+  Widget _buildBody(
+    PaperTheme t,
+    Deck? deck,
+    bool reduceMotion,
+    bool shuffleOptions,
+  ) {
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -644,7 +655,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                     onTap: () => _toggleStar(card),
                   ),
                   header: _stageHeader(card, t),
-                  content: _cardContent(card, t),
+                  content: _cardContent(card, t, shuffleOptions),
                   controls: _buildControls(card, reduceMotion),
                   footerHint: _showAnswer ? AppStrings.gradeHint : null,
                 ),
@@ -661,9 +672,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   /// 只写 cards.starred：不碰 due、不碰 state、不重排队列。
   /// 收藏的意义是「以后还能找回这张」，不是「让它别到期」。
   Future<void> _toggleStar(CardItem card) async {
-    final starred = await ref
-        .read(cardRepositoryProvider)
-        .toggleStar(card.id);
+    final starred = await ref.read(cardRepositoryProvider).toggleStar(card.id);
     if (!mounted) return;
     // 队列里存的是不可变值对象：换掉当前这张，飘带立刻跟着变实/变空。
     setState(() {
@@ -741,7 +750,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
 
   /// 选择题：题干 + 可点选项；选中后标出对错并给出建议评分。
   /// 其它卡型沿用原来的「正面 → 显示答案 → 背面」。
-  List<Widget> _cardContent(CardItem card, PaperTheme t) {
+  List<Widget> _cardContent(CardItem card, PaperTheme t, bool shuffleOptions) {
     final titleStyle = Theme.of(context).textTheme.headlineSmall
         ?.copyWith(fontSize: 24, height: 1.6, fontWeight: FontWeight.w600);
     final bodyStyle = Theme.of(context).textTheme.bodyLarge
@@ -792,23 +801,18 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     return [
       Text(card.choiceQuestion, style: titleStyle),
       const SizedBox(height: 16),
-      for (var i = 0; i < card.choiceOptions.length; i++) ...[
-        ReviewChoiceOption(
-          index: i,
-          label: card.choiceOptions[i],
-          answered: answered,
-          selected: _selectedOption == i,
-          correct: answered && i == correctIndex,
-          wrongSelected: answered && _selectedOption == i && i != correctIndex,
-          onTap: answered
-              ? null
-              : () => setState(() {
-                  _selectedOption = i;
-                  _showAnswer = true;
-                }),
-        ),
-        const SizedBox(height: 8),
-      ],
+      ReviewChoiceOptions(
+        card: card,
+        selectedOption: _selectedOption,
+        shuffleOptions: shuffleOptions,
+        sessionSeed: _session?.sessionId ?? '',
+        onSelected: answered
+            ? null
+            : (original) => setState(() {
+                _selectedOption = original;
+                _showAnswer = true;
+              }),
+      ),
       if (answered) ...[
         const SizedBox(height: 2),
         Text(
@@ -866,5 +870,3 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     await _start();
   }
 }
-
-

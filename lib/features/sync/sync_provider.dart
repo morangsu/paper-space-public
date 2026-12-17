@@ -54,19 +54,23 @@ class SyncRemoteInfo {
     final notes = rowCounts['notes'] ?? 0;
     final cards = rowCounts['cards'] ?? 0;
     if (scope == syncScopeProgress) return '仅进度 · $cards 张卡片';
+    if (scope == syncScopePractice) {
+      final banks = rowCounts['banks'] ?? 0;
+      return '刷题同步 · $banks 个题库';
+    }
     return '$notes 篇笔记 · $cards 张卡片';
   }
 
   bool get isProgressOnly => scope == syncScopeProgress;
 
   static SyncRemoteInfo fromEnvelope(SyncEnvelope envelope) => SyncRemoteInfo(
-        deviceId: envelope.deviceId,
-        deviceName: envelope.deviceName,
-        exportedAt: envelope.exportedAt,
-        rowCounts: envelope.rowCounts,
-        schemaVersion: envelope.schemaVersion,
-        scope: envelope.scope,
-      );
+    deviceId: envelope.deviceId,
+    deviceName: envelope.deviceName,
+    exportedAt: envelope.exportedAt,
+    rowCounts: envelope.rowCounts,
+    schemaVersion: envelope.schemaVersion,
+    scope: envelope.scope,
+  );
 
   /// 读文本头；格式不对返回 null（摘要不该让整页失败）。
   static SyncRemoteInfo? tryParse(String text) {

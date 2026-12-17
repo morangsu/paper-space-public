@@ -14,6 +14,7 @@ import '../cards/cloze_view.dart';
 import '../../app/app_shell.dart';
 import '../cards/models.dart';
 import 'fsrs.dart';
+import 'review_choice_options.dart';
 import 'review_chips.dart';
 import 'review_controls.dart';
 import 'review_repository.dart';
@@ -89,8 +90,6 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
   Timer? _undoTimer;
   static const _undoWindow = Duration(seconds: 10);
 
-
-
   List<CardItem> get _queue => _typeFilter == null
       ? _cards
       : _cards.where((c) => c.modelType == _typeFilter).toList(growable: false);
@@ -140,6 +139,11 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
       final now = DateTime.now().toUtc();
       final repo = ref.read(reviewRepositoryProvider);
       await repo.expireStaleSessions(now: now);
+      try {
+        await ref.read(optionShuffleProvider.future);
+      } catch (_) {
+        // 设置读不到时按默认开处理，不阻断复习。
+      }
       final settings = await ref.read(mixSettingsStoreProvider).load();
       // v3.9：把「父科目」展开成「父 + 全部子科目」再取卡。
       // 之前这里是精确按 deck_id 取的，子科目的卡一张都进不来，
@@ -294,7 +298,9 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
         if (!mounted) return;
         // 带上会话 id：结算页要按本次会话统计，不能数今天所有日志
         // （真机上因此显示 12 张，而本次只评了 11 张）。
-        context.go('/review/mix/result?s=${Uri.encodeComponent(session.sessionId)}');
+        context.go(
+          '/review/mix/result?s=${Uri.encodeComponent(session.sessionId)}',
+        );
       }
     } catch (e) {
       if (!mounted) return;
@@ -353,14 +359,12 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
         _shownAt = DateTime.now().toUtc();
         _recomputeFinishedDecks();
       });
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('已撤销，这张卡回到待复习')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('已撤销，这张卡回到待复习')));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('撤销失败：$e')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('撤销失败：$e')));
     }
   }
 
@@ -428,6 +432,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
     final t = PaperTheme.of(context);
     final settings = ref.watch(settingsProvider).valueOrNull;
     final reduceMotion = settings?.reducedMotion ?? false;
+    final shuffleOptions = ref.watch(optionShuffleProvider).valueOrNull ?? true;
 
     // 首次进来就取卡；decks 加载完成再触发，避免拿到空科目表。
     final decksAsync = ref.watch(decksProvider);
@@ -509,7 +514,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
                       ],
                     ),
                   ),
-                Expanded(child: _buildBody(t, reduceMotion)),
+                Expanded(child: _buildBody(t, reduceMotion, shuffleOptions)),
               ],
             ),
           ),
@@ -524,7 +529,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
     return '混合复习（${s.deckCount} 科目）';
   }
 
-  Widget _buildBody(PaperTheme t, bool reduceMotion) {
+  Widget _buildBody(PaperTheme t, bool reduceMotion, bool shuffleOptions) {
     if (_loading) return const Center(child: CircularProgressIndicator());
     if (_error != null) {
       return EmptyState(
@@ -596,7 +601,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
             trailingBadge: deckName == null ? null : _DeckTag(name: deckName),
             ribbon: _MixRibbon(color: t.colors.accent),
             header: _stageHeader(card, t),
-            content: _cardContent(card, t),
+            content: _cardContent(card, t, shuffleOptions),
             controls: _buildControls(card, reduceMotion),
             footerHint: _showAnswer ? AppStrings.gradeHint : null,
           ),
@@ -635,7 +640,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
     );
   }
 
-  List<Widget> _cardContent(CardItem card, PaperTheme t) {
+  List<Widget> _cardContent(CardItem card, PaperTheme t, bool shuffleOptions) {
     final titleStyle = Theme.of(context).textTheme.headlineSmall
         ?.copyWith(fontSize: 24, height: 1.6, fontWeight: FontWeight.w600);
     final bodyStyle = Theme.of(context).textTheme.bodyLarge
@@ -682,23 +687,18 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
     return [
       Text(card.choiceQuestion, style: titleStyle),
       const SizedBox(height: 16),
-      for (var i = 0; i < card.choiceOptions.length; i++) ...[
-        ReviewChoiceOption(
-          index: i,
-          label: card.choiceOptions[i],
-          answered: answered,
-          selected: _selectedOption == i,
-          correct: answered && i == correctIndex,
-          wrongSelected: answered && _selectedOption == i && i != correctIndex,
-          onTap: answered
-              ? null
-              : () => setState(() {
-                  _selectedOption = i;
-                  _showAnswer = true;
-                }),
-        ),
-        const SizedBox(height: 8),
-      ],
+      ReviewChoiceOptions(
+        card: card,
+        selectedOption: _selectedOption,
+        shuffleOptions: shuffleOptions,
+        sessionSeed: _session?.sessionId ?? '',
+        onSelected: answered
+            ? null
+            : (original) => setState(() {
+                _selectedOption = original;
+                _showAnswer = true;
+              }),
+      ),
       if (answered) ...[
         const SizedBox(height: 2),
         Text(
@@ -844,8 +844,6 @@ class _FinishedBanner extends StatelessWidget {
     );
   }
 }
-
-
 
 class _MixRibbon extends StatelessWidget {
   const _MixRibbon({required this.color});

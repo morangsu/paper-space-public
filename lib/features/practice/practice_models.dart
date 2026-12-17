@@ -31,16 +31,41 @@ extension PracticeQuestionTypeX on PracticeQuestionType {
 PracticeQuestionType? parsePracticeQuestionType(Object? raw) {
   final value = '${raw ?? ''}'.trim().toLowerCase();
   return switch (value) {
-    'single' || 'single_choice' || 'single-choice' || 'singlechoice' || 'choice' || '单选' || '单选题' =>
-      PracticeQuestionType.single,
-    'multiple' || 'multiple_choice' || 'multiple-choice' || 'multi' || '多选' || '多选题' || '不定项' =>
-      PracticeQuestionType.multiple,
-    'judge' || 'true_false' || 'truefalse' || 'tf' || '判断' || '判断题' =>
-      PracticeQuestionType.judge,
-    'fill' || 'fill_blank' || 'fillblank' || 'blank' || '填空' || '填空题' =>
-      PracticeQuestionType.fill,
-    'subjective' || 'short_answer' || 'shortanswer' || 'essay' || '主观' || '主观题' || '简答' || '简答题' || '问答' =>
-      PracticeQuestionType.subjective,
+    'single' ||
+    'single_choice' ||
+    'single-choice' ||
+    'singlechoice' ||
+    'choice' ||
+    '单选' ||
+    '单选题' => PracticeQuestionType.single,
+    'multiple' ||
+    'multiple_choice' ||
+    'multiple-choice' ||
+    'multi' ||
+    '多选' ||
+    '多选题' ||
+    '不定项' => PracticeQuestionType.multiple,
+    'judge' ||
+    'true_false' ||
+    'truefalse' ||
+    'tf' ||
+    '判断' ||
+    '判断题' => PracticeQuestionType.judge,
+    'fill' ||
+    'fill_blank' ||
+    'fillblank' ||
+    'blank' ||
+    '填空' ||
+    '填空题' => PracticeQuestionType.fill,
+    'subjective' ||
+    'short_answer' ||
+    'shortanswer' ||
+    'essay' ||
+    '主观' ||
+    '主观题' ||
+    '简答' ||
+    '简答题' ||
+    '问答' => PracticeQuestionType.subjective,
     _ => null,
   };
 }
@@ -137,9 +162,7 @@ class PracticeQuestion {
       case PracticeQuestionType.judge:
         return judgeAnswer == true ? '正确' : '错误';
       case PracticeQuestionType.fill:
-        return blanks
-            .map((accepted) => accepted.join(' / '))
-            .join('；');
+        return blanks.map((accepted) => accepted.join(' / ')).join('；');
       case PracticeQuestionType.subjective:
         return referenceAnswer.isEmpty ? '（未提供参考答案）' : referenceAnswer;
     }
@@ -188,9 +211,8 @@ class PracticeQuestion {
     );
   }
 
-  static List<String> _strings(Object? raw) => raw is List
-      ? raw.map((e) => '$e').toList(growable: false)
-      : const [];
+  static List<String> _strings(Object? raw) =>
+      raw is List ? raw.map((e) => '$e').toList(growable: false) : const [];
   static List<int> _ints(Object? raw) => raw is List
       ? raw.whereType<num>().map((e) => e.toInt()).toList(growable: false)
       : const [];
@@ -379,11 +401,9 @@ class PracticeQuestionStats {
         subjectiveAttempts: (json['subjectiveAttempts'] as num?)?.toInt() ?? 0,
         subjectiveScoreSum:
             (json['subjectiveScoreSum'] as num?)?.toDouble() ?? 0,
-        subjectiveMaxSum:
-            (json['subjectiveMaxSum'] as num?)?.toDouble() ?? 0,
+        subjectiveMaxSum: (json['subjectiveMaxSum'] as num?)?.toDouble() ?? 0,
         wrongCleared: json['wrongCleared'] == true,
-        lastSubjectiveFeedback:
-            '${json['lastSubjectiveFeedback'] ?? ''}',
+        lastSubjectiveFeedback: '${json['lastSubjectiveFeedback'] ?? ''}',
         lastSubjectiveScore: (json['lastSubjectiveScore'] as num?)?.toDouble(),
         lastSubjectiveMax: (json['lastSubjectiveMax'] as num?)?.toDouble(),
         lastSubjectiveAt: (json['lastSubjectiveAt'] as num?)?.toInt(),
@@ -408,6 +428,7 @@ class PracticeActiveSession {
     this.subjectiveAttempts = 0,
     this.subjectiveScoreSum = 0,
     this.subjectiveMaxSum = 0,
+    this.optionSeed = 0,
   });
 
   final String bankId;
@@ -422,6 +443,12 @@ class PracticeActiveSession {
   final int subjectiveAttempts;
   final double subjectiveScoreSum;
   final double subjectiveMaxSum;
+
+  /// 本轮选项显示顺序的会话种子；0 = 旧数据/无选项随机。
+  ///
+  /// 与题目顺序分开：题目顺序由 `questionIds` 固定，选项顺序由
+  /// `optionSeed + 题目 id` 稳定推导，断点续刷后不会重新打乱。
+  final int optionSeed;
 
   int get answeredCount => answeredIds.length;
   double get subjectiveScoreRate =>
@@ -440,6 +467,7 @@ class PracticeActiveSession {
     'subjectiveAttempts': subjectiveAttempts,
     'subjectiveScoreSum': subjectiveScoreSum,
     'subjectiveMaxSum': subjectiveMaxSum,
+    if (optionSeed != 0) 'optionSeed': optionSeed,
   };
 
   static PracticeActiveSession fromJson(Map<String, dynamic> json) =>
@@ -455,17 +483,15 @@ class PracticeActiveSession {
         answeredIds: _stringList(json['answeredIds']),
         objectiveCorrect: (json['objectiveCorrect'] as num?)?.toInt() ?? 0,
         objectiveWrong: (json['objectiveWrong'] as num?)?.toInt() ?? 0,
-        subjectiveAttempts:
-            (json['subjectiveAttempts'] as num?)?.toInt() ?? 0,
+        subjectiveAttempts: (json['subjectiveAttempts'] as num?)?.toInt() ?? 0,
         subjectiveScoreSum:
             (json['subjectiveScoreSum'] as num?)?.toDouble() ?? 0,
-        subjectiveMaxSum:
-            (json['subjectiveMaxSum'] as num?)?.toDouble() ?? 0,
+        subjectiveMaxSum: (json['subjectiveMaxSum'] as num?)?.toDouble() ?? 0,
+        optionSeed: (json['optionSeed'] as num?)?.toInt() ?? 0,
       );
 
-  static List<String> _stringList(Object? raw) => raw is List
-      ? raw.map((e) => '$e').toList(growable: false)
-      : const [];
+  static List<String> _stringList(Object? raw) =>
+      raw is List ? raw.map((e) => '$e').toList(growable: false) : const [];
 }
 
 class PracticeData {
