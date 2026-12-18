@@ -6,9 +6,19 @@ import 'package:paper_space/features/sync/sync_models.dart';
 
 void main() {
   const passphrase = 'correct horse battery staple';
+  const testKdf = SyncKdfParams.argon2id(
+    memoryKiB: 1024,
+    iterations: 1,
+    parallelism: 1,
+  );
   final payload = utf8.encode('{"notes":[]}');
 
-  Future<SyncEnvelope> seal({String phrase = passphrase, List<int>? body, int iterations = 1000}) {
+  Future<SyncEnvelope> seal({
+    String phrase = passphrase,
+    List<int>? body,
+    SyncKdfParams kdf = testKdf,
+    String scope = syncScopeFull,
+  }) {
     return sealSyncPayload(
       passphrase: phrase,
       payload: body ?? payload,
@@ -17,15 +27,49 @@ void main() {
       exportedAt: DateTime.utc(2026, 12, 12, 9),
       rowCounts: const {'notes': 0},
       schemaVersion: 3,
-      iterations: iterations,
+      scope: scope,
+      kdf: kdf,
     );
   }
 
-  test('口令封装 → 解封得到原字节', () async {
-    final envelope = await seal();
-    final clear = await openSyncPayload(passphrase: passphrase, envelope: envelope);
-    expect(clear, payload);
+  test('默认新包使用 Argon2id 64 MiB / 3 次 / 4 并行并可解封', () async {
+    final envelope = await seal(kdf: const SyncKdfParams.argon2id());
+    expect(envelope.kdfAlgorithm, syncKdfArgon2id);
+    expect(envelope.version, argon2EnvelopeVersion);
+    expect(envelope.memoryKiB, syncArgon2MemoryKiB);
+    expect(envelope.iterations, syncArgon2Iterations);
+    expect(envelope.parallelism, syncArgon2Parallelism);
     expect(envelope.payload, isNot(contains('notes')));
+    final restored = decodeSyncEnvelope(encodeSyncEnvelope(envelope));
+    expect(restored.kdfAlgorithm, syncKdfArgon2id);
+    expect(restored.memoryKiB, 65536);
+    expect(restored.iterations, 3);
+    expect(restored.parallelism, 4);
+    expect(await openSyncPayload(passphrase: passphrase, envelope: restored), payload);
+  });
+
+  test('新包 JSON 写入 Argon2id 参数，进度/刷题 scope 同样用版本 3', () async {
+    final envelope = await seal();
+    final json = jsonDecode(encodeSyncEnvelope(envelope)) as Map<String, dynamic>;
+    final kdf = json['kdf'] as Map<String, dynamic>;
+    expect(kdf['alg'], syncKdfArgon2id);
+    expect(kdf['memory_kib'], 1024);
+    expect(kdf['iterations'], 1);
+    expect(kdf['parallelism'], 1);
+    final progress = await seal(scope: syncScopeProgress);
+    final practice = await seal(scope: syncScopePractice);
+    expect(progress.version, argon2EnvelopeVersion);
+    expect(practice.version, argon2EnvelopeVersion);
+  });
+
+  test('旧 PBKDF2-HMAC-SHA256 包仍可读取', () async {
+    final envelope = await seal(kdf: const SyncKdfParams.pbkdf2(iterations: 1000));
+    expect(envelope.kdfAlgorithm, syncKdf);
+    expect(envelope.version, syncFormatVersion);
+    final restored = decodeSyncEnvelope(encodeSyncEnvelope(envelope));
+    expect(restored.kdfAlgorithm, syncKdf);
+    expect(restored.iterations, 1000);
+    expect(await openSyncPayload(passphrase: passphrase, envelope: restored), payload);
   });
 
   test('口令错 → SyncPassphraseException', () async {
@@ -44,7 +88,10 @@ void main() {
       exportedAt: envelope.exportedAt,
       rowCounts: envelope.rowCounts,
       schemaVersion: envelope.schemaVersion,
+      kdfAlgorithm: envelope.kdfAlgorithm,
       iterations: envelope.iterations,
+      memoryKiB: envelope.memoryKiB,
+      parallelism: envelope.parallelism,
       salt: envelope.salt,
       nonce: envelope.nonce,
       mac: envelope.mac,
@@ -56,7 +103,7 @@ void main() {
     );
   });
 
-  test('信封 JSON 往返保留头信息', () async {
+  test('信封 JSON 往返保留头信息与 KDF 参数', () async {
     final envelope = await seal();
     final restored = decodeSyncEnvelope(encodeSyncEnvelope(envelope));
     expect(restored.deviceId, 'dev-1');
@@ -64,27 +111,52 @@ void main() {
     expect(restored.schemaVersion, 3);
     expect(restored.rowCounts['notes'], 0);
     expect(restored.exportedAt.toUtc(), envelope.exportedAt.toUtc());
+    expect(restored.kdfAlgorithm, envelope.kdfAlgorithm);
+    expect(restored.memoryKiB, envelope.memoryKiB);
+    expect(restored.parallelism, envelope.parallelism);
     expect(await openSyncPayload(passphrase: passphrase, envelope: restored), payload);
   });
 
-  test('格式与版本不合规时拒绝', () {
+  test('格式、版本、KDF 与参数不合规时拒绝', () {
     expect(
       () => SyncEnvelope.parse(const {'format': 'other'}),
       throwsA(isA<SyncFormatException>()),
     );
+    Map<String, dynamic> base() => {
+          'format': syncFormat,
+          'version': argon2EnvelopeVersion,
+          'scope': syncScopeFull,
+          'device_id': 'x',
+          'device_name': 'y',
+          'exported_at': 1,
+          'schema_version': 1,
+          'rows': const <String, int>{},
+          'kdf': {
+            'alg': syncKdfArgon2id,
+            'memory_kib': 65536,
+            'iterations': 3,
+            'parallelism': 4,
+            'salt': 'AAAA',
+          },
+          'cipher': const {'alg': syncCipher, 'nonce': 'a', 'mac': 'a'},
+          'payload': 'a',
+        };
     expect(
-      () => SyncEnvelope.parse({
-        'format': syncFormat,
-        'version': 99,
-        'device_id': 'x',
-        'device_name': 'y',
-        'exported_at': 1,
-        'schema_version': 1,
-        'rows': const <String, int>{},
-        'kdf': const {'alg': syncKdf, 'iterations': 1, 'salt': 'a'},
-        'cipher': const {'alg': syncCipher, 'nonce': 'a', 'mac': 'a'},
-        'payload': 'a',
-      }),
+      () => SyncEnvelope.parse(base()..['version'] = 99),
+      throwsA(isA<SyncFormatException>()),
+    );
+    expect(
+      () => SyncEnvelope.parse(base()..['kdf'] = {'alg': 'unknown', 'iterations': 1, 'salt': 'a'}),
+      throwsA(isA<SyncFormatException>()),
+    );
+    expect(
+      () => SyncEnvelope.parse(base()..['kdf'] = {
+            'alg': syncKdfArgon2id,
+            'memory_kib': 1,
+            'iterations': 3,
+            'parallelism': 4,
+            'salt': 'a',
+          }),
       throwsA(isA<SyncFormatException>()),
     );
     expect(

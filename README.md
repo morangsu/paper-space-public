@@ -35,6 +35,10 @@
   以及口令轮换（合并后清理远端旧口令刷题包并写入新包）。两台不同设备同时同步时按确定性合并收敛，
   不会静默覆盖对方新增题库。真实 WebDAV / GitHub / Gitee 同步与轮换已用临时账号经桌面 harness 验证；
   细节与未验证项见 `docs/刷题同步与选项随机.md`。
+- **同步加密加固（pending，未发布）**：新同步包改用 Argon2id（64 MiB / 3 次 / 4 并行，
+  16 字节随机 salt → 32 字节密钥）派生 AES-256-GCM 密钥，信封版本 3；旧 PBKDF2 包仍可读取，
+  旧版 App 无法解新包（两台设备需一起升级）。同步页/刷题同步页新增「生成随机口令」（128 位）
+  与复制按钮，口令轮换对话框也可生成；复用已有 `cryptography` 2.9.0 Argon2id。
 - 复习闭环：取卡（事务内预留 + 会话租约）→ 显示答案（题目不位移）→ 四档评分 → 计数器/日志/卡片同事务写入
   → 队列清空或主动结束 → 会话页。
 - FSRS-6 封装层 `FsrsV6Engine`：固定 `enableFuzzing: false`，并补「同日 Hard 不降低 stability」以对齐
@@ -119,7 +123,7 @@ lib/
 flutter pub get
 dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
 flutter analyze      # 目标：No issues found（本机 2026-12-15 实跑通过，建议带 --no-pub 避免改 pubspec.lock）
-flutter test --no-pub # 719 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee live 用例，需对应 SYNC_* 环境变量）
+flutter test --no-pub # 725 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee live 用例，需对应 SYNC_* 环境变量）
 flutter run                          # 需要已连接的设备/模拟器
 ```
 
@@ -187,10 +191,10 @@ git switch main && git pull --ff-only
 随应用分发的第三方模型、二进制与 Flutter/Dart 依赖的许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；
 不包含在仓库中的模型与第三方组件的免责声明以其上游许可证为准。
 
-## 当前已知未验证项 / 适用边界（2026-12-18）
+## 当前已知未验证项 / 适用边界（2026-12-19）
 
 1. **设备覆盖有限**：真机只验证过 vivo V2148A（Android 13）与华为 DBY-W09（Android 12），另有 AVD Pixel8_API36；未覆盖其他厂商 ROM 与 Android 14–16 的设备矩阵，未验证 predictive back、手势条安全区；API 24–25 的低版本启动图标回退未单独真机验证。
-2. **同步**：主数据（FSRS）的启动自动同步只在 AVD 验证，手机/平板真机未实际开启。刷题 v3 已用真实 WebDAV/GitHub/Gitee 临时账号经桌面 harness 验证，并已用手机 vivo V2148A 与平板华为 DBY-W09 经 WebDAV 完成真实双机回归（纯文本题目、图片不跨设备、可选进度关闭/重开、口令轮换与旧口令失效后重新收敛）；手机端 v3 启动自动同步已通过文件夹介质真机复测（冷启动自动生成空题库包 892 B，COLD TotalTime 533 ms 单次观察）；启动耗时优化前后对照与两台设备真实云端同时启动自动同步仍未实测；4 个 live 同步测试默认跳过（需要 `SYNC_*` 凭据）。刷题口令轮换已实现，主数据口令轮换仍为原有手动流程。
+2. **同步**：主数据（FSRS）的启动自动同步只在 AVD 验证，手机/平板真机未实际开启。刷题 v3 已用真实 WebDAV/GitHub/Gitee 临时账号经桌面 harness 验证，并已用手机 vivo V2148A 与平板华为 DBY-W09 经 WebDAV 完成真实双机回归（纯文本题目、图片不跨设备、可选进度关闭/重开、口令轮换与旧口令失效后重新收敛）；手机端 v3 启动自动同步已通过文件夹介质真机复测（冷启动自动生成空题库包 892 B，COLD TotalTime 533 ms 单次观察）；启动耗时优化前后对照与两台设备真实云端同时启动自动同步仍未实测；4 个 live 同步测试默认跳过（需要 `SYNC_*` 凭据）。刷题口令轮换已实现，主数据口令轮换仍为原有手动流程。2026-12-19 pending 的 Argon2id KDF 已通过主机/单测验证，真机耗时与旧版互通尚未实测；旧版 App 不能解新包，发布后两端需同步升级。
 3. **OCR**：低置信度 partial 黄底分支只在单测覆盖，未用低置信度样本真机触发；OCR 冷/热耗时未单独量化；真实纸面拍照的识别质量未系统评测。
 4. **语义检索 / 大规模数据**：真实 bge 5000 卡真机 golden top1/top5 = 22/25，仍有固定漏召回；首次 5000 卡向量补齐约 66–116 秒；`probeClusters` 调参对语料敏感，回归下限为 18/25。统计在万级 `review_logs` 下的耗时尚未单独验证。
 5. **导入**：真实 Anki 导出的 cloze apkg 端到端导入目前只有合成 collection 测试，未做真实 apkg 回归。

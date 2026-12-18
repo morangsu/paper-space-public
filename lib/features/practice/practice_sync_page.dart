@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,6 +6,7 @@ import '../../core/providers.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../sync/sync_provider.dart';
+import '../sync/sync_passphrase.dart';
 import 'practice_sync_medium.dart';
 import 'practice_sync_service.dart';
 import 'practice_sync_settings.dart';
@@ -294,6 +296,30 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
     return null;
   }
 
+  void _generatePassphrase() {
+    final generated = generateSyncPassphrase();
+    setState(() {
+      _passphrase.text = generated;
+      _obscurePassphrase = false;
+      _error = null;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('已生成 128 位随机口令；请复制到另一台设备并妥善保存'),
+      ),
+    );
+  }
+
+  Future<void> _copyPassphrase() async {
+    final value = _passphrase.text.trim();
+    if (value.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: value));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('口令已复制')),
+    );
+  }
+
   Future<void> _sync() async {
     if (_busy) return;
     final problem = _validateForSync();
@@ -417,6 +443,7 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
       setState(() {
         _settings = settings;
         _busy = false;
+        _obscurePassphrase = false;
       });
       messenger.showSnackBar(
         SnackBar(
@@ -598,9 +625,10 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
               Text('同步口令', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 4),
               Text(
-                '两台设备要填同一个口令。开启自动同步时口令存系统安全存储（关闭时清除）；'
-                '未开启时只在本次同步中使用，不落盘。轮换口令会先合并现有旧包，'
-                '再删除远端旧包并用新口令重写本机包。',
+                '两台设备要填同一个口令。建议点「生成随机口令」（128 位随机，抗离线暴力破解）；'
+                '开启自动同步时口令存系统安全存储（关闭时清除）；未开启时只在本次同步中使用，不落盘。'
+                '轮换口令会先合并现有旧包，再删除远端旧包并用新口令重写本机包。'
+                '新包使用 Argon2id，旧版 App 需升级。',
                 style: TextStyle(
                   fontSize: 12,
                   height: 1.6,
@@ -628,6 +656,25 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
                     ),
                   ),
                 ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    key: const ValueKey('practice-sync-generate-passphrase'),
+                    onPressed: _busy ? null : _generatePassphrase,
+                    icon: const Icon(Icons.shuffle_rounded, size: 18),
+                    label: const Text('生成随机口令'),
+                  ),
+                  TextButton.icon(
+                    key: const ValueKey('practice-sync-copy-passphrase'),
+                    onPressed: _busy ? null : _copyPassphrase,
+                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    label: const Text('复制口令'),
+                  ),
+                ],
               ),
               const SizedBox(height: 12),
               Wrap(
@@ -680,7 +727,8 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
           '只同步题库、题目纯文本与可选的作答进度（每题统计/错题本）。'
           '不同步：图片等媒体、未完成练习断点、AI 判分设置、FSRS 卡库；'
           '题目里的图片只保留在本机。口令轮换会合并并清理远端旧刷题包；'
-          '旧版刷题包与新版互不兼容，两台设备需一起升级。同步前仍可在刷题页导出备份。',
+          '新版同步包使用 Argon2id（64 MiB、3 次、4 并行）派生密钥，旧 PBKDF2 包仍可兼容读取；'
+          '旧版 App 不能解新包，两台设备需一起升级。同步前仍可在刷题页导出备份。',
           style: TextStyle(fontSize: 12, height: 1.75, color: t.colors.hint),
         ),
       ],
@@ -967,6 +1015,15 @@ class _PracticeRotatePassphraseDialogState
     Navigator.pop(context, a);
   }
 
+  void _generate() {
+    final generated = generateSyncPassphrase();
+    setState(() {
+      _next.text = generated;
+      _confirm.text = generated;
+      _error = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -993,6 +1050,16 @@ class _PracticeRotatePassphraseDialogState
             controller: _confirm,
             obscureText: true,
             decoration: const InputDecoration(hintText: '再输一遍新口令'),
+          ),
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const ValueKey('practice-rotate-generate-passphrase'),
+              onPressed: _generate,
+              icon: const Icon(Icons.shuffle_rounded, size: 18),
+              label: const Text('生成随机口令并填入'),
+            ),
           ),
           if (_error != null) ...[
             const SizedBox(height: 8),

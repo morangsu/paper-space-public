@@ -1,5 +1,20 @@
 # 更新记录
 
+## 未发布（pending）
+
+**同步口令抗离线暴力破解：Argon2id + 高熵随机口令**
+
+- 新同步包改用 Argon2id（m=64 MiB、t=3、p=4、16 字节随机 salt → 32 字节密钥）派生 AES-256-GCM 密钥；
+  信封版本 3，`kdf.alg=argon2id`，携带 `memory_kib`/`iterations`/`parallelism`。旧 PBKDF2-HMAC-SHA256
+  （210000 次）包仍可读取合并；旧版 App 会因版本/KDF 不支持拒绝新包，两台设备需同时升级。
+- 同步页、刷题同步页新增「生成随机口令」（32 位小写十六进制，128 位 CSPRNG）与「复制口令」；
+  口令轮换对话框也可生成随机新口令并自动填入两次；原有至少 6 位校验保留，旧口令仍可用。
+- 复用已有 `cryptography` 2.9.0 的 Argon2id，不新增密码库、不自写密码算法。
+- 测试：`flutter analyze --no-pub` 无问题；`flutter test --no-pub` **725 通过 / 4 跳过**。
+  新增 Argon2id 默认参数/往返、旧 PBKDF2 兼容、参数校验、随机口令生成与同步页按钮测试。
+  主机 benchmark：Argon2id 64 MiB / 3 次 / 4 并行约 0.19–0.29 秒；真机耗时与旧版互通尚未实测。
+  单测通过 `test/flutter_test_config.dart` 注入低成本 Argon2id 避免并发超时；生产默认与 `sync_crypto_test` 显式用例仍为 64 MiB / 3 / 4。
+
 ## 3.22.0 — 2026-12-18
 
 **刷题 SQLite、选项随机、独立同步（纯文本 + 可选进度）与口令轮换**

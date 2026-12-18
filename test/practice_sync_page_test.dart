@@ -188,4 +188,33 @@ void main() {
     expect(await secrets.readPassphrase(), isNull);
     expect(tester.widget<SwitchListTile>(auto).value, isFalse);
   });
+
+  testWidgets('同步页可生成 128 位随机口令', (tester) async {
+    tester.view.physicalSize = const Size(420, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final db = PracticeDatabase.inMemory();
+    addTearDown(db.close);
+    final secrets = InMemoryPracticeSyncSecretStore();
+    await tester.pumpWidget(_wrap(const PracticeSyncPage(), db, secrets));
+    await tester.pumpAndSettle();
+
+    final generate = find.byKey(
+      const ValueKey('practice-sync-generate-passphrase'),
+    );
+    expect(generate, findsOneWidget);
+    await tester.ensureVisible(generate);
+    await tester.tap(generate);
+    await tester.pump();
+
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('practice-sync-passphrase')),
+    );
+    expect(field.controller!.text, matches(RegExp(r'^[0-9a-f]{32}$')));
+    expect(
+      find.byKey(const ValueKey('practice-sync-copy-passphrase')),
+      findsOneWidget,
+    );
+  });
 }

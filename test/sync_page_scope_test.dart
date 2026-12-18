@@ -142,4 +142,25 @@ void main() {
       expect(rows.single.read<String>('value'), '我的测试平板');
     });
   }
+
+  testWidgets('同步页可生成 128 位随机口令', (tester) async {
+    await boot(tester, const Size(360, 800));
+    appRouter.go('/sync');
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expectNoOverflow(tester);
+    final generate = find.byKey(const ValueKey('sync-generate-passphrase'));
+    expect(generate, findsOneWidget);
+    await tester.ensureVisible(generate);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(generate);
+    await tester.pump();
+
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('sync-passphrase')),
+    );
+    expect(field.controller!.text, matches(RegExp(r'^[0-9a-f]{32}$')));
+    expect(find.byKey(const ValueKey('sync-copy-passphrase')), findsOneWidget);
+  });
 }

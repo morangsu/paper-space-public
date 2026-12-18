@@ -9,6 +9,7 @@ import '../../core/theme/tokens.dart';
 import '../error/diagnostics.dart';
 import 'sync_medium.dart';
 import 'sync_models.dart';
+import 'sync_passphrase.dart';
 import 'sync_provider.dart';
 import 'sync_service.dart';
 import 'sync_settings.dart';
@@ -99,6 +100,23 @@ class _SyncPageState extends ConsumerState<SyncPage> {
 
   bool get _passphraseOk => _passphrase.text.trim().length >= 6;
 
+  void _generatePassphrase() {
+    final generated = generateSyncPassphrase();
+    setState(() {
+      _passphrase.text = generated;
+      _obscurePassphrase = false;
+    });
+    _toast('已生成 128 位随机口令；请复制到另一台设备并妥善保存');
+  }
+
+  Future<void> _copyPassphrase() async {
+    final value = _passphrase.text.trim();
+    if (value.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: value));
+    if (!mounted) return;
+    _toast('口令已复制');
+  }
+
   Future<void> _editDeviceName() async {
     final name = await showDialog<String>(
       context: context,
@@ -188,6 +206,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
       setState(() {
         _pushResult = result;
         _pullResult = null;
+        _obscurePassphrase = false;
       });
       await _load();
       _toast('口令已轮换并用新口令重写了本机包；其他设备需输入新口令后重新合并');
@@ -735,12 +754,13 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            '多台设备用同一个口令。默认只在内存里，不保存、不上传、不写日志；'
-            '只有打开「启动后自动同步」时才会把口令存进系统安全存储。',
+            '多台设备用同一个口令。建议点「生成随机口令」（128 位随机，抗离线暴力破解）；'
+            '默认只在内存里，不保存、不上传、不写日志；只有打开「启动后自动同步」时才会把口令存进系统安全存储。',
             style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
           ),
           const SizedBox(height: 12),
           TextField(
+            key: const ValueKey('sync-passphrase'),
             controller: _passphrase,
             obscureText: _obscurePassphrase,
             onChanged: (_) => setState(() {}),
@@ -757,6 +777,25 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                     setState(() => _obscurePassphrase = !_obscurePassphrase),
               ),
             ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: const ValueKey('sync-generate-passphrase'),
+                onPressed: _busy ? null : _generatePassphrase,
+                icon: const Icon(Icons.shuffle_rounded, size: 18),
+                label: const Text('生成随机口令'),
+              ),
+              TextButton.icon(
+                key: const ValueKey('sync-copy-passphrase'),
+                onPressed: _busy || !_passphraseOk ? null : _copyPassphrase,
+                icon: const Icon(Icons.copy_rounded, size: 18),
+                label: const Text('复制口令'),
+              ),
+            ],
           ),
         ],
       ),
@@ -954,7 +993,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
 
   Widget _rulesCard(PaperTheme t) {
     const rules = <String>[
-      '加密：AES-256-GCM，密钥由口令经 PBKDF2-HMAC-SHA256（21 万次）派生；文件里没有明文卡片。',
+      '加密：AES-256-GCM，新包密钥由口令经 Argon2id（64 MiB、3 次、4 并行）派生，旧 PBKDF2 包仍可兼容解封；文件里没有明文卡片。',
+      '新包需要两台设备都升级 App；旧版 App 会提示不支持新包。',
       '冲突：同一篇笔记按 updated_at，新的一侧胜；卡片 FSRS 状态取复习次数多、上次复习更晚的一侧。',
       '删除会随 updated_at 传播；从没见过的笔记不会被「补偿删除」。',
       '同名科目合并，保留本机学习参数；界面偏好与引导标记不同步。',
@@ -1144,6 +1184,15 @@ class _RotatePassphraseDialogState extends State<_RotatePassphraseDialog> {
     Navigator.pop(context, a);
   }
 
+  void _generate() {
+    final generated = generateSyncPassphrase();
+    setState(() {
+      _next.text = generated;
+      _confirm.text = generated;
+      _error = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
@@ -1168,6 +1217,16 @@ class _RotatePassphraseDialogState extends State<_RotatePassphraseDialog> {
             controller: _confirm,
             obscureText: true,
             decoration: const InputDecoration(hintText: '再输一遍新口令'),
+          ),
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const ValueKey('sync-rotate-generate-passphrase'),
+              onPressed: _generate,
+              icon: const Icon(Icons.shuffle_rounded, size: 18),
+              label: const Text('生成随机口令并填入'),
+            ),
           ),
           if (_error != null) ...[
             const SizedBox(height: 8),
