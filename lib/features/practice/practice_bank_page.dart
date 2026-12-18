@@ -15,6 +15,7 @@ import 'practice_export.dart';
 import 'practice_browse.dart';
 import 'practice_models.dart';
 import 'practice_stats.dart';
+import 'practice_weakness.dart';
 
 const _allChapters = '__all__';
 const _allTypes = '__all_types__';
@@ -56,6 +57,7 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
     bool resume = false,
     bool shuffle = false,
     bool unansweredOnly = false,
+    PracticeWeaknessType? weakness,
   }) async {
     if (resume) {
       await context.push('/practice/session/${bank.id}?resume=1');
@@ -66,6 +68,7 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
       if (questionId != null) params['questionId'] = questionId;
       if (shuffle) params['shuffle'] = '1';
       if (unansweredOnly) params['unanswered'] = '1';
+      if (weakness != null) params['weak'] = weakness.wire;
       final query = params.isEmpty
           ? ''
           : '?${Uri(queryParameters: params).query}';
@@ -73,6 +76,209 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
     }
     if (!mounted) return;
     ref.invalidate(practiceDataProvider);
+  }
+
+  Future<void> _openExamSetup(
+    PracticeBank bank,
+    String? chapter,
+    PracticeData data,
+  ) async {
+    final t = PaperTheme.of(context);
+    final active = data.activeExam;
+    if (active != null) {
+      final sameBank = active.bankId == bank.id;
+      final action = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('模拟考进行中'),
+          content: Text(
+            sameBank
+                ? '已答 ${active.answeredCount} / ${active.questionIds.length} 题。'
+                      '可以继续本次考试，或放弃并重新组卷。'
+                : '另一题库还有未完成的模拟考（已答 ${active.answeredCount} / '
+                      '${active.questionIds.length} 题）。开始新考试会替换它。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop('cancel'),
+              child: const Text('取消'),
+            ),
+            if (sameBank)
+              TextButton(
+                onPressed: () => Navigator.of(context).pop('resume'),
+                child: const Text('继续考试'),
+              ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop('restart'),
+              child: const Text('重新组卷'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || action == null || action == 'cancel') return;
+      if (action == 'resume') {
+        await context.push('/practice/exam/${bank.id}?resume=1');
+        if (mounted) ref.invalidate(practiceDataProvider);
+        return;
+      }
+    }
+
+    final objectiveCount = bank.questions
+        .where(
+          (q) => q.isObjective && (chapter == null || q.chapter == chapter),
+        )
+        .length;
+    if (objectiveCount == 0) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('当前范围没有可考的客观题')));
+      return;
+    }
+
+    var count = objectiveCount < 20 ? objectiveCount : 20;
+    var minutes = 20;
+    var shuffle = true;
+    final countOptions = <int>{
+      10,
+      20,
+      30,
+      50,
+      objectiveCount,
+    }.where((value) => value > 0 && value <= objectiveCount).toList()..sort();
+    final config =
+        await showModalBottomSheet<({int count, int minutes, bool shuffle})>(
+          context: context,
+          isScrollControlled: true,
+          builder: (sheetContext) => StatefulBuilder(
+            builder: (context, setSheet) => SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                child: Column(
+                  key: const ValueKey('practice-exam-setup'),
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '模拟考设置',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${chapter ?? '全部章节'} · 可考客观题 $objectiveCount 道',
+                      style: TextStyle(fontSize: 12, color: t.colors.hint),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      '题目数量',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: t.colors.text2,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final option in countOptions)
+                          ChoiceChip(
+                            label: Text('$option 题'),
+                            selected: count == option,
+                            onSelected: (_) => setSheet(() => count = option),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      '限时',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: t.colors.text2,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final option in const [10, 20, 30, 45, 60, 0])
+                          ChoiceChip(
+                            label: Text(option == 0 ? '不限时' : '$option 分钟'),
+                            selected: minutes == option,
+                            onSelected: (_) => setSheet(() => minutes = option),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('随机抽题'),
+                      value: shuffle,
+                      onChanged: (value) => setSheet(() => shuffle = value),
+                    ),
+                    const SizedBox(height: 4),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        key: const ValueKey('practice-exam-start-button'),
+                        onPressed: () => Navigator.of(sheetContext).pop((
+                          count: count,
+                          minutes: minutes,
+                          shuffle: shuffle,
+                        )),
+                        icon: const Icon(Icons.timer_outlined),
+                        label: const Text('开始模拟考'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+    if (config == null || !mounted) return;
+    final params = <String, String>{
+      'count': '${config.count}',
+      'minutes': '${config.minutes}',
+      'shuffle': config.shuffle ? '1' : '0',
+    };
+    if (chapter != null) params['chapter'] = chapter;
+    await context.push(
+      '/practice/exam/${bank.id}?${Uri(queryParameters: params).query}',
+    );
+    if (mounted) ref.invalidate(practiceDataProvider);
+  }
+
+  Future<void> _startExamResume(PracticeBank bank) async {
+    await context.push('/practice/exam/${bank.id}?resume=1');
+    if (mounted) ref.invalidate(practiceDataProvider);
+  }
+
+  Future<void> _abandonExam() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('放弃本次模拟考？'),
+        content: const Text('已作答的进度会被清除，不入库考试记录。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('继续考试'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('放弃'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await ref.read(practiceRepositoryProvider).clearActiveExam();
+    if (mounted) ref.invalidate(practiceDataProvider);
   }
 
   Future<void> _exportBankJson(PracticeBank bank) async {
@@ -421,6 +627,20 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
     final active = data.activeSession?.bankId == bank.id
         ? data.activeSession
         : null;
+    final activeExam = data.activeExam?.bankId == bank.id
+        ? data.activeExam
+        : null;
+    final objectivePool = filtered.where((q) => q.isObjective).length;
+    final weakness = buildPracticeWeaknessSummaries(
+      bank,
+      data,
+      chapter: effectiveChapter,
+    );
+    final weakTotal = weakness.fold<int>(0, (sum, item) => sum + item.count);
+    final examHistory = data.examHistory
+        .where((record) => record.bankId == bank.id)
+        .take(3)
+        .toList(growable: false);
     final typeCounts = <String, int>{};
     for (final q in filtered) {
       typeCounts[q.typeLabel] = (typeCounts[q.typeLabel] ?? 0) + 1;
@@ -444,6 +664,40 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
                   onPressed: () => _startSession(bank, resume: true),
                   icon: const Icon(Icons.play_arrow_rounded),
                   label: const Text('继续上次练习'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (activeExam != null) ...[
+          PaperCard(
+            color: t.colors.warning.withValues(alpha: 0.10),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '上次模拟考进行中 · 已答 ${activeExam.answeredCount} / '
+                  '${activeExam.questionIds.length}',
+                  style: TextStyle(fontSize: 13, color: t.colors.warning),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () => _startExamResume(bank),
+                        icon: const Icon(Icons.timer_outlined),
+                        label: const Text('继续模拟考'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: () => _abandonExam(),
+                      child: const Text('放弃'),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -561,6 +815,99 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
                 _startSession(bank, chapter: effectiveChapter, wrongOnly: true),
             icon: const Icon(Icons.replay_rounded),
             label: Text('重做错题（$wrongCount 道）'),
+          ),
+        ],
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: const ValueKey('practice-start-exam'),
+          onPressed: objectivePool == 0
+              ? null
+              : () => _openExamSetup(bank, effectiveChapter, data),
+          icon: const Icon(Icons.timer_outlined),
+          label: const Text('模拟考（限时组卷）'),
+        ),
+        if (weakTotal > 0) ...[
+          const SizedBox(height: 16),
+          PaperCard(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '薄弱题分布（$weakTotal）',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: t.colors.text2,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final item in weakness)
+                      if (item.count > 0)
+                        Tooltip(
+                          message: item.type.description,
+                          child: ActionChip(
+                            key: ValueKey('practice-weak-${item.type.wire}'),
+                            label: Text('${item.type.label} ${item.count}'),
+                            onPressed: () => _startSession(
+                              bank,
+                              chapter: effectiveChapter,
+                              weakness: item.type,
+                            ),
+                          ),
+                        ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '点按分类只练该类错题；分类只看本机作答统计。',
+                  style: TextStyle(fontSize: 12, color: t.colors.hint),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (examHistory.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          PaperCard(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '最近模拟考',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: t.colors.text2,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                for (final record in examHistory)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${record.correct}/${record.total} 题 · '
+                            '${(record.scoreRate * 100).toStringAsFixed(0)}%',
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ),
+                        Text(
+                          _formatExamTime(record.submittedAt),
+                          style: TextStyle(fontSize: 12, color: t.colors.hint),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
           ),
         ],
         const SizedBox(height: 16),
@@ -1280,4 +1627,11 @@ class _ChapterStatRow extends StatelessWidget {
       ),
     );
   }
+}
+
+String _formatExamTime(int milliseconds) {
+  if (milliseconds <= 0) return '';
+  final d = DateTime.fromMillisecondsSinceEpoch(milliseconds).toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${d.month}-${d.day} ${two(d.hour)}:${two(d.minute)}';
 }

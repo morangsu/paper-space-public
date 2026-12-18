@@ -24,10 +24,12 @@ import '../features/ocr/scan_result_page.dart';
 import '../features/onboarding/onboarding_page.dart';
 import '../features/overview/overview_page.dart';
 import '../features/practice/practice_bank_page.dart';
+import '../features/practice/practice_exam_page.dart';
 import '../features/practice/practice_import.dart';
 import '../features/practice/practice_page.dart';
 import '../features/practice/practice_session_page.dart';
 import '../features/practice/practice_sync_page.dart';
+import '../features/practice/practice_weakness.dart';
 import '../features/review/mix_result_page.dart';
 import '../features/review/mix_session_page.dart';
 import '../features/review/review_page.dart';
@@ -237,6 +239,23 @@ final appRouter = GoRouter(
           resume: state.uri.queryParameters['resume'] == '1',
           shuffleOrder: state.uri.queryParameters['shuffle'] == '1',
           unansweredOnly: state.uri.queryParameters['unanswered'] == '1',
+          weakness: PracticeWeaknessType.fromWire(
+            state.uri.queryParameters['weak'],
+          ),
+        ),
+      ),
+    ),
+    GoRoute(
+      path: '/practice/exam/:id',
+      builder: (context, state) => ShelledPage(
+        child: PracticeExamPage(
+          bankId: state.pathParameters['id']!,
+          chapter: state.uri.queryParameters['chapter'],
+          count: int.tryParse(state.uri.queryParameters['count'] ?? '') ?? 20,
+          timeLimitMinutes:
+              int.tryParse(state.uri.queryParameters['minutes'] ?? '') ?? 20,
+          shuffle: state.uri.queryParameters['shuffle'] != '0',
+          resume: state.uri.queryParameters['resume'] == '1',
         ),
       ),
     ),

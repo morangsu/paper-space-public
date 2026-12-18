@@ -494,6 +494,255 @@ class PracticeActiveSession {
       raw is List ? raw.map((e) => '$e').toList(growable: false) : const [];
 }
 
+/// 模拟考中一道题的作答快照（原始选项下标 / 填空输入）。
+class PracticeExamAnswer {
+  const PracticeExamAnswer({
+    this.selectedOptions = const [],
+    this.fillInputs = const [],
+  });
+
+  final List<int> selectedOptions;
+  final List<String> fillInputs;
+
+  bool get isEmpty =>
+      selectedOptions.isEmpty && fillInputs.every((e) => e.trim().isEmpty);
+
+  Map<String, dynamic> toJson() => {
+    'selectedOptions': selectedOptions,
+    'fillInputs': fillInputs,
+  };
+
+  static PracticeExamAnswer fromJson(Map<String, dynamic> json) =>
+      PracticeExamAnswer(
+        selectedOptions: (json['selectedOptions'] is List)
+            ? (json['selectedOptions'] as List)
+                  .whereType<num>()
+                  .map((e) => e.toInt())
+                  .toList(growable: false)
+            : const [],
+        fillInputs: (json['fillInputs'] is List)
+            ? (json['fillInputs'] as List)
+                  .map((e) => '$e')
+                  .toList(growable: false)
+            : const [],
+      );
+}
+
+/// 未完成的模拟考会话：题目顺序、当前题号、开始/限时和已填答案。
+class PracticeExamSession {
+  const PracticeExamSession({
+    required this.bankId,
+    required this.questionIds,
+    this.index = 0,
+    this.chapter,
+    required this.startedAt,
+    required this.timeLimitMs,
+    this.optionSeed = 0,
+    this.answers = const {},
+  });
+
+  final String bankId;
+  final List<String> questionIds;
+  final int index;
+  final String? chapter;
+
+  /// 开始时刻（UTC 毫秒时间戳）。
+  final int startedAt;
+
+  /// 0 = 不限时；否则为毫秒。
+  final int timeLimitMs;
+  final int optionSeed;
+  final Map<String, PracticeExamAnswer> answers;
+
+  int get answeredCount =>
+      answers.values.where((answer) => !answer.isEmpty).length;
+
+  PracticeExamSession copyWith({
+    int? index,
+    Map<String, PracticeExamAnswer>? answers,
+  }) => PracticeExamSession(
+    bankId: bankId,
+    questionIds: questionIds,
+    index: index ?? this.index,
+    chapter: chapter,
+    startedAt: startedAt,
+    timeLimitMs: timeLimitMs,
+    optionSeed: optionSeed,
+    answers: answers ?? this.answers,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'bankId': bankId,
+    'questionIds': questionIds,
+    'index': index,
+    'chapter': chapter,
+    'startedAt': startedAt,
+    'timeLimitMs': timeLimitMs,
+    'optionSeed': optionSeed,
+    'answers': {
+      for (final entry in answers.entries) entry.key: entry.value.toJson(),
+    },
+  };
+
+  static PracticeExamSession fromJson(Map<String, dynamic> json) {
+    final rawAnswers = json['answers'];
+    final answers = <String, PracticeExamAnswer>{};
+    if (rawAnswers is Map) {
+      for (final entry in rawAnswers.entries) {
+        if (entry.value is Map) {
+          answers['${entry.key}'] = PracticeExamAnswer.fromJson(
+            Map<String, dynamic>.from(entry.value as Map),
+          );
+        }
+      }
+    }
+    return PracticeExamSession(
+      bankId: '${json['bankId'] ?? ''}',
+      questionIds: (json['questionIds'] is List)
+          ? (json['questionIds'] as List)
+                .map((e) => '$e')
+                .toList(growable: false)
+          : const [],
+      index: (json['index'] as num?)?.toInt() ?? 0,
+      chapter: json['chapter'] is String ? json['chapter'] as String : null,
+      startedAt: (json['startedAt'] as num?)?.toInt() ?? 0,
+      timeLimitMs: (json['timeLimitMs'] as num?)?.toInt() ?? 0,
+      optionSeed: (json['optionSeed'] as num?)?.toInt() ?? 0,
+      answers: answers,
+    );
+  }
+}
+
+/// 模拟考中一道题的判分结果。
+class PracticeExamQuestionResult {
+  const PracticeExamQuestionResult({
+    required this.questionId,
+    required this.chapter,
+    required this.correct,
+    required this.answered,
+    required this.userAnswer,
+  });
+
+  final String questionId;
+  final String chapter;
+  final bool correct;
+  final bool answered;
+
+  /// 原始选项字母/填空文本；未作答为空串。
+  final String userAnswer;
+
+  Map<String, dynamic> toJson() => {
+    'questionId': questionId,
+    'chapter': chapter,
+    'correct': correct,
+    'answered': answered,
+    'userAnswer': userAnswer,
+  };
+
+  static PracticeExamQuestionResult fromJson(Map<String, dynamic> json) =>
+      PracticeExamQuestionResult(
+        questionId: '${json['questionId'] ?? ''}',
+        chapter: '${json['chapter'] ?? '未分类'}',
+        correct: json['correct'] == true,
+        answered: json['answered'] != false,
+        userAnswer: '${json['userAnswer'] ?? ''}',
+      );
+}
+
+/// 一次已交卷的模拟考记录（本机保存，不进入刷题同步包）。
+class PracticeExamRecord {
+  const PracticeExamRecord({
+    required this.id,
+    required this.bankId,
+    required this.bankTitle,
+    required this.startedAt,
+    required this.submittedAt,
+    required this.durationMs,
+    required this.timeLimitMs,
+    required this.total,
+    required this.correct,
+    required this.unanswered,
+    required this.results,
+    this.chapter,
+    this.autoSubmitted = false,
+  });
+
+  final String id;
+  final String bankId;
+  final String bankTitle;
+  final int startedAt;
+  final int submittedAt;
+  final int durationMs;
+  final int timeLimitMs;
+  final int total;
+  final int correct;
+  final int unanswered;
+  final List<PracticeExamQuestionResult> results;
+  final String? chapter;
+  final bool autoSubmitted;
+
+  int get answered => total - unanswered;
+  int get wrong => total - correct - unanswered;
+  double get scoreRate => total > 0 ? correct / total : 0;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'bankId': bankId,
+    'bankTitle': bankTitle,
+    'startedAt': startedAt,
+    'submittedAt': submittedAt,
+    'durationMs': durationMs,
+    'timeLimitMs': timeLimitMs,
+    'total': total,
+    'correct': correct,
+    'unanswered': unanswered,
+    'chapter': chapter,
+    'autoSubmitted': autoSubmitted,
+    'results': [for (final result in results) result.toJson()],
+  };
+
+  static PracticeExamRecord fromJson(Map<String, dynamic> json) {
+    final results = <PracticeExamQuestionResult>[];
+    if (json['results'] is List) {
+      for (final item in json['results'] as List) {
+        if (item is Map) {
+          results.add(
+            PracticeExamQuestionResult.fromJson(
+              Map<String, dynamic>.from(item),
+            ),
+          );
+        }
+      }
+    }
+    final total = (json['total'] as num?)?.toInt() ?? results.length;
+    final correct = (json['correct'] as num?)?.toInt() ?? 0;
+    final unanswered =
+        (json['unanswered'] as num?)?.toInt() ??
+        results.where((result) => !result.answered).length;
+    if (total < 0 ||
+        correct < 0 ||
+        unanswered < 0 ||
+        correct + unanswered > total) {
+      throw const FormatException('模拟考记录统计不一致');
+    }
+    return PracticeExamRecord(
+      id: '${json['id'] ?? ''}',
+      bankId: '${json['bankId'] ?? ''}',
+      bankTitle: '${json['bankTitle'] ?? ''}',
+      startedAt: (json['startedAt'] as num?)?.toInt() ?? 0,
+      submittedAt: (json['submittedAt'] as num?)?.toInt() ?? 0,
+      durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
+      timeLimitMs: (json['timeLimitMs'] as num?)?.toInt() ?? 0,
+      total: total,
+      correct: correct,
+      unanswered: unanswered,
+      results: List.unmodifiable(results),
+      chapter: json['chapter'] is String ? json['chapter'] as String : null,
+      autoSubmitted: json['autoSubmitted'] == true,
+    );
+  }
+}
+
 class PracticeData {
   const PracticeData({
     this.formatVersion = 1,
@@ -501,6 +750,8 @@ class PracticeData {
     this.stats = const {},
     this.aiReasoningEffort = '',
     this.activeSession,
+    this.activeExam,
+    this.examHistory = const [],
   });
 
   static const empty = PracticeData();
@@ -514,6 +765,14 @@ class PracticeData {
 
   /// 当前未完成的刷题会话；完成/主动结束后清空。
   final PracticeActiveSession? activeSession;
+
+  /// 未完成的模拟考会话；与普通刷题断点分开，交卷/放弃后清空。
+  final PracticeExamSession? activeExam;
+
+  /// 最近完成的模拟考记录（本机保存，最多保留 [maxExamHistory] 条）。
+  final List<PracticeExamRecord> examHistory;
+
+  static const int maxExamHistory = 50;
 
   PracticeBank? bankById(String id) {
     for (final bank in banks) {
@@ -531,6 +790,9 @@ class PracticeData {
     String? aiReasoningEffort,
     PracticeActiveSession? activeSession,
     bool clearActiveSession = false,
+    PracticeExamSession? activeExam,
+    bool clearActiveExam = false,
+    List<PracticeExamRecord>? examHistory,
   }) => PracticeData(
     formatVersion: formatVersion,
     banks: banks ?? this.banks,
@@ -539,6 +801,8 @@ class PracticeData {
     activeSession: clearActiveSession
         ? null
         : (activeSession ?? this.activeSession),
+    activeExam: clearActiveExam ? null : (activeExam ?? this.activeExam),
+    examHistory: examHistory ?? this.examHistory,
   );
 
   Map<String, dynamic> toJson() => {
@@ -549,6 +813,8 @@ class PracticeData {
     },
     'aiReasoningEffort': aiReasoningEffort,
     'activeSession': activeSession?.toJson(),
+    'activeExam': activeExam?.toJson(),
+    'examHistory': [for (final record in examHistory) record.toJson()],
   };
 
   static PracticeData fromJson(Map<String, dynamic> json) {
@@ -572,7 +838,28 @@ class PracticeData {
               Map<String, dynamic>.from(json['activeSession'] as Map),
             )
           : null,
+      activeExam: json['activeExam'] is Map
+          ? PracticeExamSession.fromJson(
+              Map<String, dynamic>.from(json['activeExam'] as Map),
+            )
+          : null,
+      examHistory: _parseExamHistory(json['examHistory']),
     );
+  }
+
+  static List<PracticeExamRecord> _parseExamHistory(Object? raw) {
+    if (raw is! List) return const [];
+    final out = <PracticeExamRecord>[];
+    for (final item in raw) {
+      if (item is! Map) continue;
+      try {
+        out.add(PracticeExamRecord.fromJson(Map<String, dynamic>.from(item)));
+      } on Object {
+        // 单条历史损坏时跳过，不阻断整个题库加载。
+      }
+      if (out.length >= maxExamHistory) break;
+    }
+    return List.unmodifiable(out);
   }
 }
 

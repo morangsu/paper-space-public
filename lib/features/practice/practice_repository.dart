@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:uuid/uuid.dart';
 
+import 'practice_exam.dart';
 import 'practice_import.dart';
 import 'practice_models.dart';
 import 'practice_store.dart';
@@ -91,7 +92,13 @@ class PracticeRepository {
       }
       final banks = [...data.banks];
       banks[existingIndex] = updated;
-      await _saveCached(data.copyWith(banks: banks, stats: stats));
+      await _saveCached(
+        data.copyWith(
+          banks: banks,
+          stats: stats,
+          clearActiveExam: data.activeExam?.bankId == existing.id,
+        ),
+      );
       return updated;
     });
   }
@@ -116,6 +123,10 @@ class PracticeRepository {
           banks: banks,
           stats: stats,
           clearActiveSession: data.activeSession?.bankId == bankId,
+          clearActiveExam: data.activeExam?.bankId == bankId,
+          examHistory: data.examHistory
+              .where((record) => record.bankId != bankId)
+              .toList(growable: false),
         ),
       );
     });
@@ -213,6 +224,74 @@ class PracticeRepository {
     });
   }
 
+  Future<void> saveActiveExam(PracticeExamSession session) {
+    return _locked(() async {
+      final data = await _loadCached();
+      await _saveCached(data.copyWith(activeExam: session));
+    });
+  }
+
+  Future<void> clearActiveExam() {
+    return _locked(() async {
+      final data = await _loadCached();
+      if (data.activeExam == null) return;
+      await _saveCached(data.copyWith(clearActiveExam: true));
+    });
+  }
+
+  /// 交卷：一次保存内完成客观题统计更新、写入考试记录并清空未完成会话。
+  ///
+  /// 未作答也按一次错误尝试记录（`lastAnswer='未作答'`），与「重做错题」
+  /// 口径一致；返回值是最终落库的考试记录。
+  Future<PracticeExamRecord> submitExam({
+    required PracticeExamSession session,
+    required int submittedAt,
+    bool autoSubmitted = false,
+    String? recordId,
+  }) {
+    return _locked(() async {
+      final data = await _loadCached();
+      final bank = data.bankById(session.bankId);
+      if (bank == null) {
+        throw const PracticeStoreException('题库已不存在，无法交卷');
+      }
+      final record = gradePracticeExam(
+        bank: bank,
+        session: session,
+        submittedAt: submittedAt,
+        autoSubmitted: autoSubmitted,
+        id: recordId ?? const Uuid().v4(),
+      );
+      final stats = Map<String, PracticeQuestionStats>.from(data.stats);
+      for (final result in record.results) {
+        final key = statsKey(session.bankId, result.questionId);
+        final old = stats[key] ?? const PracticeQuestionStats();
+        final correct = result.correct;
+        stats[key] = old.copyWith(
+          attempts: old.attempts + 1,
+          correct: old.correct + (correct ? 1 : 0),
+          wrong: old.wrong + (correct ? 0 : 1),
+          lastWrongAt: correct ? old.lastWrongAt : submittedAt,
+          lastCorrect: correct,
+          lastAnswer: result.answered ? result.userAnswer : '未作答',
+          wrongCleared: correct ? old.wrongCleared : false,
+        );
+      }
+      final history = <PracticeExamRecord>[record, ...data.examHistory];
+      if (history.length > PracticeData.maxExamHistory) {
+        history.removeRange(PracticeData.maxExamHistory, history.length);
+      }
+      await _saveCached(
+        data.copyWith(
+          stats: stats,
+          examHistory: List.unmodifiable(history),
+          clearActiveExam: true,
+        ),
+      );
+      return record;
+    });
+  }
+
   Future<void> setReasoningEffort(String effort) {
     return _locked(() async {
       final data = await _loadCached();
@@ -236,6 +315,10 @@ class PracticeRepository {
         data.copyWith(
           stats: stats,
           clearActiveSession: data.activeSession?.bankId == bankId,
+          clearActiveExam: data.activeExam?.bankId == bankId,
+          examHistory: data.examHistory
+              .where((record) => record.bankId != bankId)
+              .toList(growable: false),
         ),
       );
     });

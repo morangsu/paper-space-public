@@ -7,8 +7,8 @@
 
 ## 功能概览（按版本分块）
 
-- 26 条路由（design/handoff 的 14 条 + `/import` + `/trash` + `/stats` + `/card/:id/history` + `/tags`
-  + `/onboarding` + `/error` + `/sync` + `/practice` 刷题模块 4 条）：复习、卡库、新建卡片、设置、科目管理、牌组详情、牌组参数、
+- 27 条路由（design/handoff 的 14 条 + `/import` + `/trash` + `/stats` + `/card/:id/history` + `/tags`
+  + `/onboarding` + `/error` + `/sync` + `/practice` 刷题模块 5 条）：复习、卡库、新建卡片、设置、科目管理、牌组详情、牌组参数、
   卡片详情、学习参数、外观、辅助功能、数据与隐私、关于、会话完成、导入、回收站、统计、复习历史、标签、
   首启引导、故障页、同步、刷题、刷题同步。
 - **刷题模块（v3.20.0 新增，独立于 FSRS）**：导入 AI 预处理好的题库 JSON（文件/剪贴板，同名可合并/替换），
@@ -39,6 +39,15 @@
   16 字节随机 salt → 32 字节密钥）派生 AES-256-GCM 密钥，信封版本 3；旧 PBKDF2 包仍可读取，
   旧版 App 无法解新包（两台设备需一起升级）。同步页/刷题同步页新增「生成随机口令」（128 位）
   与复制按钮，口令轮换对话框也可生成；复用已有 `cryptography` 2.9.0 Argon2id。
+- **刷题模拟考与薄弱分析（pending，未发布）**：题库页新增「模拟考（限时组卷）」——按当前章节
+  范围抽客观题，支持题量 10/20/30/50/全部、限时 10/20/30/45/60 分钟或「不限时」、随机抽题；
+  考试中不即时显示答案，支持答题卡、上一题/下一题、倒计时（≤60 秒变红）、到点自动交卷；
+  作答与题号自动保存（独立 `activeExam`，不覆盖普通刷题断点），退出保留进度且计时不暂停；
+  交卷二次确认后一次保存内判分、更新每题统计（未作答按答错）、写考试记录（最多 50 条）并清空会话；
+  成绩页显示得分率/答对/答错/未作答、章节表现与错题回顾，题库页显示未完成模拟考和最近 3 条记录。
+  另新增错题弱点分类（反复错/回生/易忘/新错/偶错，按本机作答统计确定性判断），题库页显示薄弱分布，
+  点类型胶囊按 `weak` 参数只练该类错题。模拟考会话与记录不进入刷题同步包 v3；规则与边界见
+  `docs/刷题模拟考与薄弱分析.md`。
 - 复习闭环：取卡（事务内预留 + 会话租约）→ 显示答案（题目不位移）→ 四档评分 → 计数器/日志/卡片同事务写入
   → 队列清空或主动结束 → 会话页。
 - FSRS-6 封装层 `FsrsV6Engine`：固定 `enableFuzzing: false`，并补「同日 Hard 不降低 stability」以对齐
@@ -123,7 +132,7 @@ lib/
 flutter pub get
 dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
 flutter analyze      # 目标：No issues found（本机 2026-12-15 实跑通过，建议带 --no-pub 避免改 pubspec.lock）
-flutter test --no-pub # 725 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee live 用例，需对应 SYNC_* 环境变量）
+flutter test --no-pub # 741 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee live 用例，需对应 SYNC_* 环境变量）
 flutter run                          # 需要已连接的设备/模拟器
 ```
 
@@ -145,14 +154,14 @@ flutter build apk --release --no-pub   # 产物 build/app/outputs/flutter-apk/ap
 签名材料都在仓库外（`../.secrets/paper_space/`）；`android/key.properties`、`*.jks` 已 gitignore，
 缺少它们时自动回退 debug 签名，保证 clone 下来即可 `flutter run`。
 CI 的 `build-release-apk` 使用 debug 签名回退，仅作编译校验；对外发布的 APK 必须使用正式 release keystore 签名并在发布前验证签名。
-发布清单与「已验证 / 未验证」见 `docs/交接-v3.22.md`；更早的版本级发布说明见 `docs/交接-v3.21.md`、`docs/V1-发布说明.md` 与 `CHANGELOG.md`。
+当前 `pending` 交接与未验证项见 `docs/交接-v3.23.md`；v3.22.0 发布清单见 `docs/交接-v3.22.md`，更早的版本级发布说明见 `docs/交接-v3.21.md`、`docs/V1-发布说明.md` 与 `CHANGELOG.md`。
 
 ## 分支与 CI
 
 - `main`：稳定支。**只接受来自 `pending` 的 PR 合并**，不直推。
 - `pending`：日常开发支。改动先提交到这里，CI 绿了再开 PR 合回 `main`。
 - `ci.yml`：
-   - push 到 `main`/`pending`（仅文档/说明改动不触发）：`analyze-and-test`（`flutter analyze` + 719 用例，约 5 分钟）；
+   - push 到 `main`/`pending`（仅文档/说明改动不触发）：`analyze-and-test`（`flutter analyze` + 741 用例，约 5 分钟）；
   - 向 `main` 发 PR 或手动 `workflow_dispatch`：额外运行 `build-release-apk`（release 构建校验，CI 内回退 debug 签名；不上传 artifact，避免占用 Actions 存储额度）。
 - `guard-main.yml`：推 `main` 时校验该提交必须关联一个源分支为 `pending` 的 PR，否则标红。
 
@@ -174,6 +183,7 @@ git switch main && git pull --ff-only
 > 下列带 `../` 的设计资料为作者本地文档，不随本仓库分发；本仓库内可读的实现与验收记录见 `docs/`。
 
 - 数据格式规范：[题库完整格式要求](docs/题库完整格式要求.md)、[复习库完整格式要求](docs/复习库完整格式要求.md)
+- 刷题功能：[刷题模拟考与薄弱分析](docs/刷题模拟考与薄弱分析.md)、[刷题同步与选项随机](docs/刷题同步与选项随机.md)
 - 设计文档：`../学习复习App-技术设计文档.md`（末尾「附录 A：M1a 落地记录」记录本轮落地差异）
 - 视觉真相源：`../design/prototypes/v1/index.html`（frozen-verified，14/14）
 - FSRS 实测与门禁：`../docs/spike/fsrs6-dart.md`、`../docs/spike/fixtures/`
@@ -202,4 +212,4 @@ git switch main && git pull --ff-only
 7. **发布与签名**：GitHub Release 的 APK 使用正式 release keystore（证书 SHA-256 `25b3dbfc…`）；CI 的 `build-release-apk` 仅以 debug 签名回退做编译校验，不产出对外发布包。v3.20.0 / v3.21.0 正式包曾覆盖安装到手机与平板；v3.22.0 发布验证见 `docs/交接-v3.22.md`。
 8. **用户明确排除**：跨时区/夏令时（中国统一 UTC+8）、小米 ROM（无设备）、TalkBack 全流程。
 9. **真机性能基线**：评分事务 P95 14.79 ms、取卡 P95 13.53 ms、日配额 P95 2.05 ms、引擎单次 <0.01 ms（2026-12-12 profile，`integration_test/perf_test.dart`）。
-10. **刷题模块**：AI 主观题真机调用与剪贴板导入真机路径未验证；题库/统计已迁移到独立 `practice.sqlite`（旧 JSON 保留作迁移来源）；打印/PDF 通过浏览器打印版 HTML 实现，未做原生 PDF；平板已完成刷题入口渲染验证，但未做完整 UI 走查。刷题同步 v3 只同步纯文本题目，图片等媒体始终留在本机；旧 v1/v2 包不兼容，两台设备须同版本；上一版留下的远端 `practice_asset.*.b64` 不自动回收，也不参与新协议；未完成断点 `active_session` 仍不同步。
+10. **刷题模块**：AI 主观题真机调用与剪贴板导入真机路径未验证；题库/统计已迁移到独立 `practice.sqlite`（旧 JSON 保留作迁移来源）；打印/PDF 通过浏览器打印版 HTML 实现，未做原生 PDF；平板已完成刷题入口渲染验证，但未做完整 UI 走查。刷题同步 v3 只同步纯文本题目，图片等媒体始终留在本机；旧 v1/v2 包不兼容，两台设备须同版本；上一版留下的远端 `practice_asset.*.b64` 不自动回收，也不参与新协议；未完成断点 `active_session` 仍不同步。2026-12-19 pending 的模拟考与薄弱分析通过主机单测/组件测试（741 通过 / 4 跳过）与本地 release 构建校验（83.0MB，未安装真机），未做真机布局/计时恢复；模拟考只收客观题，考试会话与记录为本机数据、不进入同步包，未实现分数预测、成绩导出与跨设备同步。

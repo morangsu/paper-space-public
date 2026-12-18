@@ -15,6 +15,7 @@ import '../ai/ai_secret_store.dart';
 import 'practice_ai_grader.dart';
 import 'practice_grade.dart';
 import 'practice_models.dart';
+import 'practice_weakness.dart';
 
 class PracticeSessionPage extends ConsumerStatefulWidget {
   const PracticeSessionPage({
@@ -26,6 +27,7 @@ class PracticeSessionPage extends ConsumerStatefulWidget {
     this.resume = false,
     this.shuffleOrder = false,
     this.unansweredOnly = false,
+    this.weakness,
   });
 
   final String bankId;
@@ -35,6 +37,7 @@ class PracticeSessionPage extends ConsumerStatefulWidget {
   final bool resume;
   final bool shuffleOrder;
   final bool unansweredOnly;
+  final PracticeWeaknessType? weakness;
 
   @override
   ConsumerState<PracticeSessionPage> createState() =>
@@ -140,6 +143,18 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
                       stats.wrong > 0 &&
                       !stats.wrongCleared;
                 })
+                .toList(growable: false);
+          }
+          if (widget.weakness != null) {
+            questions = questions
+                .where(
+                  (q) => matchesPracticeWeakness(
+                    q,
+                    data,
+                    bank.id,
+                    widget.weakness!,
+                  ),
+                )
                 .toList(growable: false);
           }
           if (widget.unansweredOnly) {
