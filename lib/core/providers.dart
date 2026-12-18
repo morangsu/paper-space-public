@@ -19,9 +19,15 @@ import '../features/decks/deck_repository_impl.dart';
 import '../features/decks/deck_tree.dart';
 import '../features/decks/models.dart';
 import '../features/import/import_service.dart';
+import 'option_shuffle_store.dart';
+import '../features/practice/practice_database.dart';
 import '../features/practice/practice_models.dart';
 import '../features/practice/practice_repository.dart';
+import '../features/practice/practice_sqlite_store.dart';
 import '../features/practice/practice_store.dart';
+import '../features/practice/practice_sync_secret_store.dart';
+import '../features/practice/practice_sync_service.dart';
+import '../features/practice/practice_sync_settings.dart';
 import '../features/review/review_repository.dart';
 import '../features/review/review_repository_impl.dart';
 import '../features/settings/export_service.dart';
@@ -108,9 +114,19 @@ final statsRepositoryProvider = Provider<StatsRepository>(
   (ref) => DriftStatsRepository(ref.watch(databaseProvider)),
 );
 
-/// 刷题模块：独立 JSON 文件，不进入 Drift 数据库，不使用 FSRS。
+/// 刷题模块：独立 SQLite（`practice.sqlite`），不进入主库 schema，不使用 FSRS。
+final practiceDatabaseProvider = Provider<PracticeDatabase>((ref) {
+  final db = PracticeDatabase(openPracticeDatabase());
+  ref.onDispose(db.close);
+  return db;
+});
+
+/// 首次读取时把旧的 `practice_v1.json` 幂等迁入刷题 SQLite。
 final practiceStoreProvider = Provider<PracticeStore>(
-  (ref) => FilePracticeStore(),
+  (ref) => DriftPracticeStore(
+    ref.watch(practiceDatabaseProvider),
+    legacyStore: FilePracticeStore(),
+  ),
 );
 
 final practiceRepositoryProvider = Provider<PracticeRepository>(
@@ -119,6 +135,26 @@ final practiceRepositoryProvider = Provider<PracticeRepository>(
 
 final practiceDataProvider = FutureProvider<PracticeData>(
   (ref) => ref.watch(practiceRepositoryProvider).load(),
+);
+
+/// 刷题同步：独立于 FSRS 的账号/Token、口令、包格式与配置。
+final practiceSyncSecretStoreProvider = Provider<PracticeSyncSecretStore>(
+  (ref) => SecurePracticeSyncSecretStore(),
+);
+
+final practiceSyncSettingsRepositoryProvider =
+    Provider<PracticeSyncSettingsRepository>(
+      (ref) => PracticeSyncSettingsRepository(
+        ref.watch(practiceDatabaseProvider),
+        secrets: ref.watch(practiceSyncSecretStoreProvider),
+      ),
+    );
+
+final practiceSyncServiceProvider = Provider<PracticeSyncService>(
+  (ref) => PracticeSyncService(
+    ref.watch(practiceDatabaseProvider),
+    ref.watch(practiceSyncSettingsRepositoryProvider),
+  ),
 );
 
 /// 阶段④：AI 数据层。
@@ -311,6 +347,32 @@ Future<T> _withTimeout<T>(Future<T> future, Duration limit, String message) {
 final settingsProvider = AsyncNotifierProvider<SettingsController, AppSettings>(
   SettingsController.new,
 );
+
+/// “选项随机”开关：默认开、跨重启记住，练习页与复习共用。
+final optionShuffleStoreProvider = Provider<OptionShuffleStore>(
+  (ref) => DriftOptionShuffleStore(ref.watch(databaseProvider)),
+);
+
+class OptionShuffleController extends AsyncNotifier<bool> {
+  @override
+  Future<bool> build() => ref.read(optionShuffleStoreProvider).load();
+
+  Future<void> setEnabled(bool value) async {
+    final previous = state.valueOrNull ?? true;
+    state = AsyncValue.data(value);
+    try {
+      await ref.read(optionShuffleStoreProvider).save(value);
+    } catch (_) {
+      state = AsyncValue.data(previous);
+      rethrow;
+    }
+  }
+}
+
+final optionShuffleProvider =
+    AsyncNotifierProvider<OptionShuffleController, bool>(
+      OptionShuffleController.new,
+    );
 
 class DecksController extends AsyncNotifier<List<Deck>> {
   @override

@@ -93,9 +93,8 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('导出题库失败：$e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('导出题库失败：$e')));
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -119,23 +118,18 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path, mimeType: 'text/html')],
-          subject: includeAnswers
-              ? '纸间 · 打印版（含答案解析）'
-              : '纸间 · 打印版练习卷',
+          subject: includeAnswers ? '纸间 · 打印版（含答案解析）' : '纸间 · 打印版练习卷',
           text: bank.title,
         ),
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('已生成 HTML 打印版：用浏览器打开后可打印或另存为 PDF'),
-        ),
+        const SnackBar(content: Text('已生成 HTML 打印版：用浏览器打开后可打印或另存为 PDF')),
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('导出打印版失败：$e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('导出打印版失败：$e')));
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -164,14 +158,12 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
       await ref.read(practiceRepositoryProvider).resetBankStats(bank.id);
       if (!mounted) return;
       ref.invalidate(practiceDataProvider);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已重置统计')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('已重置统计')));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('重置失败：$e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('重置失败：$e')));
     }
   }
 
@@ -197,9 +189,8 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('导出失败：$e')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('导出失败：$e')));
     } finally {
       if (mounted) setState(() => _exporting = false);
     }
@@ -246,8 +237,9 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
   ) {
     final overall = buildOverallSummary(bank, data);
     final chapters = bank.chapterList;
-    final effectiveChapter =
-        _chapter != null && chapters.contains(_chapter) ? _chapter : null;
+    final effectiveChapter = _chapter != null && chapters.contains(_chapter)
+        ? _chapter
+        : null;
     return ContentWidth(
       child: DefaultTabController(
         length: 4,
@@ -314,7 +306,14 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
               child: TabBarView(
                 children: [
                   _buildPracticeTab(context, t, bank, data, effectiveChapter),
-                  _buildWrongTab(context, t, bank, data, effectiveChapter, _wrongType),
+                  _buildWrongTab(
+                    context,
+                    t,
+                    bank,
+                    data,
+                    effectiveChapter,
+                    _wrongType,
+                  ),
                   _buildStatsTab(context, t, bank, data, overall),
                   _buildBrowseTab(context, t, bank, data),
                 ],
@@ -375,7 +374,10 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
                   const DropdownMenuItem(value: _allTypes, child: Text('全部题型')),
                   for (final type in PracticeQuestionType.values)
                     if (type.isObjective)
-                      DropdownMenuItem(value: type.wire, child: Text(type.label)),
+                      DropdownMenuItem(
+                        value: type.wire,
+                        child: Text(type.label),
+                      ),
                 ],
                 onChanged: (value) {
                   setState(() {
@@ -403,6 +405,7 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
     final filtered = effectiveChapter == null
         ? bank.questions
         : bank.questions.where((q) => q.chapter == effectiveChapter).toList();
+    final shuffleOptions = ref.watch(optionShuffleProvider).valueOrNull ?? true;
     final available = _unansweredOnly
         ? filtered.where((q) {
             final stats = data.statsFor(bank.id, q.id);
@@ -452,12 +455,18 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('题库进度', style: TextStyle(fontSize: 12, color: t.colors.text2)),
+              Text(
+                '题库进度',
+                style: TextStyle(fontSize: 12, color: t.colors.text2),
+              ),
               const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
-                    child: StatBlock(value: '${summary.questionCount}', label: '题目'),
+                    child: StatBlock(
+                      value: '${summary.questionCount}',
+                      label: '题目',
+                    ),
                   ),
                   Expanded(
                     child: StatBlock(
@@ -470,7 +479,9 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
                     child: StatBlock(
                       value: '${summary.wrongQuestions}',
                       label: '错题',
-                      color: summary.wrongQuestions > 0 ? t.colors.danger : null,
+                      color: summary.wrongQuestions > 0
+                          ? t.colors.danger
+                          : null,
                     ),
                   ),
                   Expanded(
@@ -494,6 +505,24 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
           spacing: 8,
           runSpacing: 4,
           children: [
+            FilterChip(
+              key: const ValueKey('practice-option-shuffle'),
+              label: const Text('选项随机'),
+              selected: shuffleOptions,
+              onSelected: (value) async {
+                final messenger = ScaffoldMessenger.of(context);
+                try {
+                  await ref
+                      .read(optionShuffleProvider.notifier)
+                      .setEnabled(value);
+                } catch (e) {
+                  if (!mounted) return;
+                  messenger.showSnackBar(
+                    SnackBar(content: Text('保存选项随机设置失败：$e')),
+                  );
+                }
+              },
+            ),
             FilterChip(
               label: const Text('随机顺序'),
               selected: _shuffle,
@@ -528,11 +557,8 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
         if (wrongCount > 0) ...[
           const SizedBox(height: 8),
           OutlinedButton.icon(
-            onPressed: () => _startSession(
-              bank,
-              chapter: effectiveChapter,
-              wrongOnly: true,
-            ),
+            onPressed: () =>
+                _startSession(bank, chapter: effectiveChapter, wrongOnly: true),
             icon: const Icon(Icons.replay_rounded),
             label: Text('重做错题（$wrongCount 道）'),
           ),
@@ -566,22 +592,22 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
     String? effectiveChapter,
     PracticeQuestionType? wrongType,
   ) {
-    final wrongQuestions = bank.questions.where((q) {
-      if (!q.isObjective) return false;
-      if (effectiveChapter != null && q.chapter != effectiveChapter) {
-        return false;
-      }
-      if (wrongType != null && q.type != wrongType) return false;
-      final stats = data.statsFor(bank.id, q.id);
-      return stats.wrong > 0 && !stats.wrongCleared;
-    }).toList()
-      ..sort((a, b) {
-        final sa = data.statsFor(bank.id, a.id);
-        final sb = data.statsFor(bank.id, b.id);
-        final byWrong = sb.wrong.compareTo(sa.wrong);
-        if (byWrong != 0) return byWrong;
-        return (sb.lastWrongAt ?? 0).compareTo(sa.lastWrongAt ?? 0);
-      });
+    final wrongQuestions =
+        bank.questions.where((q) {
+          if (!q.isObjective) return false;
+          if (effectiveChapter != null && q.chapter != effectiveChapter) {
+            return false;
+          }
+          if (wrongType != null && q.type != wrongType) return false;
+          final stats = data.statsFor(bank.id, q.id);
+          return stats.wrong > 0 && !stats.wrongCleared;
+        }).toList()..sort((a, b) {
+          final sa = data.statsFor(bank.id, a.id);
+          final sb = data.statsFor(bank.id, b.id);
+          final byWrong = sb.wrong.compareTo(sa.wrong);
+          if (byWrong != 0) return byWrong;
+          return (sb.lastWrongAt ?? 0).compareTo(sa.lastWrongAt ?? 0);
+        });
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
       children: [
@@ -593,16 +619,17 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
           PaperCard(
             child: Text(
               '当前筛选下还没有错题。错题只记录客观题；主观题不会进入这里。',
-              style: TextStyle(fontSize: 13, height: 1.6, color: t.colors.text2),
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.6,
+                color: t.colors.text2,
+              ),
             ),
           )
         else ...[
           FilledButton.icon(
-            onPressed: () => _startSession(
-              bank,
-              chapter: effectiveChapter,
-              wrongOnly: true,
-            ),
+            onPressed: () =>
+                _startSession(bank, chapter: effectiveChapter, wrongOnly: true),
             icon: const Icon(Icons.replay_rounded),
             label: Text('重做这些错题（${wrongQuestions.length} 道）'),
           ),
@@ -644,7 +671,10 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('总体统计', style: TextStyle(fontSize: 12, color: t.colors.text2)),
+              Text(
+                '总体统计',
+                style: TextStyle(fontSize: 12, color: t.colors.text2),
+              ),
               const SizedBox(height: 10),
               Row(
                 children: [
@@ -697,10 +727,10 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
               onPressed: _exporting
                   ? null
                   : () => _exportCsv(
-                        fileName: 'practice_chapter_stats',
-                        csv: buildChapterStatsCsv(bank, data),
-                        subject: '纸间 · 刷题章节统计',
-                      ),
+                      fileName: 'practice_chapter_stats',
+                      csv: buildChapterStatsCsv(bank, data),
+                      subject: '纸间 · 刷题章节统计',
+                    ),
               icon: const Icon(Icons.table_chart_outlined),
               label: const Text('导出章节统计 CSV'),
             ),
@@ -708,10 +738,10 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
               onPressed: _exporting
                   ? null
                   : () => _exportCsv(
-                        fileName: 'practice_wrong_questions',
-                        csv: buildWrongQuestionsCsv(bank, data),
-                        subject: '纸间 · 刷题错题清单',
-                      ),
+                      fileName: 'practice_wrong_questions',
+                      csv: buildWrongQuestionsCsv(bank, data),
+                      subject: '纸间 · 刷题错题清单',
+                    ),
               icon: const Icon(Icons.list_alt_outlined),
               label: const Text('导出错题 CSV'),
             ),
@@ -749,11 +779,12 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
     PracticeData data,
   ) {
     final chapters = bank.chapterList;
-    final effectiveChapter = _browseChapter != null &&
-            chapters.contains(_browseChapter)
+    final effectiveChapter =
+        _browseChapter != null && chapters.contains(_browseChapter)
         ? _browseChapter
         : null;
-    final effectiveLocate = _locateNumber != null &&
+    final effectiveLocate =
+        _locateNumber != null &&
             _locateNumber! >= 1 &&
             _locateNumber! <= bank.questions.length
         ? _locateNumber
@@ -847,8 +878,9 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
                         ],
                         onChanged: (value) {
                           setState(() {
-                            _browseChapter =
-                                value == _allChapters ? null : value;
+                            _browseChapter = value == _allChapters
+                                ? null
+                                : value;
                           });
                         },
                       ),
@@ -1004,10 +1036,7 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
                 style: TextStyle(fontSize: 12, color: t.colors.hint),
               ),
               const SizedBox(height: 8),
-              Text(
-                q.stem,
-                style: const TextStyle(fontSize: 15, height: 1.6),
-              ),
+              Text(q.stem, style: const TextStyle(fontSize: 15, height: 1.6)),
               if (q.options.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 for (var i = 0; i < q.options.length; i++)
@@ -1032,7 +1061,11 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
                 const SizedBox(height: 6),
                 Text(
                   '解析：${q.explanation}',
-                  style: TextStyle(fontSize: 13, height: 1.6, color: t.colors.text2),
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.6,
+                    color: t.colors.text2,
+                  ),
                 ),
               ],
               if (stats.attempts > 0 || stats.subjectiveAttempts > 0) ...[
@@ -1132,7 +1165,10 @@ class _WrongQuestionCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Text(question.stem, style: const TextStyle(fontSize: 14, height: 1.5)),
+          Text(
+            question.stem,
+            style: const TextStyle(fontSize: 14, height: 1.5),
+          ),
           const SizedBox(height: 8),
           Text(
             '正确答案：${question.correctAnswerDisplay}',
@@ -1194,7 +1230,10 @@ class _ChapterStatRow extends StatelessWidget {
                   summary.chapter,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
               Text(

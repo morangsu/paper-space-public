@@ -27,6 +27,7 @@ import '../features/practice/practice_bank_page.dart';
 import '../features/practice/practice_import.dart';
 import '../features/practice/practice_page.dart';
 import '../features/practice/practice_session_page.dart';
+import '../features/practice/practice_sync_page.dart';
 import '../features/review/mix_result_page.dart';
 import '../features/review/mix_session_page.dart';
 import '../features/review/review_page.dart';
@@ -104,9 +105,8 @@ final appRouter = GoRouter(
               routes: [
                 GoRoute(
                   path: 'result',
-                  builder: (context, state) => MixResultPage(
-                    sessionId: state.uri.queryParameters['s'],
-                  ),
+                  builder: (context, state) =>
+                      MixResultPage(sessionId: state.uri.queryParameters['s']),
                 ),
               ],
             ),
@@ -163,10 +163,7 @@ final appRouter = GoRouter(
           return const ShelledPage(child: ScanPage());
         }
         return ShelledPage(
-          child: ScanResultPage(
-            imagePath: extra.path,
-            result: extra.result,
-          ),
+          child: ScanResultPage(imagePath: extra.path, result: extra.result),
         );
       },
     ),
@@ -218,6 +215,10 @@ final appRouter = GoRouter(
           ),
         );
       },
+    ),
+    GoRoute(
+      path: '/practice/sync',
+      builder: (context, state) => const ShelledPage(child: PracticeSyncPage()),
     ),
     GoRoute(
       path: '/practice/bank/:id',

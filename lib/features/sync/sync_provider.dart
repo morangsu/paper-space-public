@@ -1,9 +1,22 @@
 import 'sync_models.dart';
 
-/// 同步介质抽象：只管「把一段文本读出来 / 写下去」，不碰加密与合并。
+/// 设备 ID 是否可安全拼进同步文件名。
 ///
-/// V1 只有文件夹实现（FolderSyncProvider）。WebDAV 以后实现同一接口即可，
-/// 上层 SyncService 不需要改一行——这是「先抽象后两者」的分界。
+/// 刷题口令轮换会按对端设备 ID 删除旧包；对端包里的 ID 属于外部输入，
+/// 必须在拼路径前限制字符集，避免路径穿越。
+bool isSafeSyncDeviceId(String deviceId) =>
+    RegExp(r'^[A-Za-z0-9._-]{1,128}$').hasMatch(deviceId);
+
+/// 可选能力：删除某台设备在介质里的同步包。
+///
+/// 刷题口令轮换会先合并旧包，再删除旧口令的包并写入新包；Folder / WebDAV /
+/// GitHub / Gitee 实现；SAF 不参与刷题同步。
+abstract interface class SyncPackageDeleter {
+  /// 删除该设备的同步包；不存在时视为成功。
+  Future<void> deletePackage(String deviceId);
+}
+
+/// 同步介质抽象：只管「把一段文本读出来 / 写下去」，不碰加密与合并。
 ///
 /// 目录里每个设备各写一份包（paper_space.设备ID.sync.json），互不覆盖：
 /// 这样两台设备轮流同步不会把对方那份冲掉。
@@ -54,19 +67,24 @@ class SyncRemoteInfo {
     final notes = rowCounts['notes'] ?? 0;
     final cards = rowCounts['cards'] ?? 0;
     if (scope == syncScopeProgress) return '仅进度 · $cards 张卡片';
+    if (scope == syncScopePractice) {
+      if ((rowCounts['incremental'] ?? 0) > 0) return '刷题增量同步';
+      final banks = rowCounts['banks'] ?? 0;
+      return '刷题同步 · $banks 个题库';
+    }
     return '$notes 篇笔记 · $cards 张卡片';
   }
 
   bool get isProgressOnly => scope == syncScopeProgress;
 
   static SyncRemoteInfo fromEnvelope(SyncEnvelope envelope) => SyncRemoteInfo(
-        deviceId: envelope.deviceId,
-        deviceName: envelope.deviceName,
-        exportedAt: envelope.exportedAt,
-        rowCounts: envelope.rowCounts,
-        schemaVersion: envelope.schemaVersion,
-        scope: envelope.scope,
-      );
+    deviceId: envelope.deviceId,
+    deviceName: envelope.deviceName,
+    exportedAt: envelope.exportedAt,
+    rowCounts: envelope.rowCounts,
+    schemaVersion: envelope.schemaVersion,
+    scope: envelope.scope,
+  );
 
   /// 读文本头；格式不对返回 null（摘要不该让整页失败）。
   static SyncRemoteInfo? tryParse(String text) {

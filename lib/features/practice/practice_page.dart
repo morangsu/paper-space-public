@@ -57,8 +57,10 @@ class _PracticePageState extends ConsumerState<PracticePage> {
         text = source.text ?? '';
       }
       if (!mounted) return;
-      final fallbackTitle =
-          (source.displayName ?? '分享题库').replaceFirst(RegExp(r'\.[^.]+$'), '');
+      final fallbackTitle = (source.displayName ?? '分享题库').replaceFirst(
+        RegExp(r'\.[^.]+$'),
+        '',
+      );
       await _importText(text, fallbackTitle: fallbackTitle);
     } catch (e) {
       if (!mounted) return;
@@ -118,10 +120,7 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     }
   }
 
-  Future<void> _importText(
-    String text, {
-    required String fallbackTitle,
-  }) async {
+  Future<void> _importText(String text, {required String fallbackTitle}) async {
     final parsed = parsePracticeBankJson(text, fallbackTitle: fallbackTitle);
     if (!mounted) return;
     final edited = await showDialog<PracticeImportResult>(
@@ -233,7 +232,8 @@ class _PracticePageState extends ConsumerState<PracticePage> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final data = ref.read(practiceDataProvider).valueOrNull ?? PracticeData.empty;
+      final data =
+          ref.read(practiceDataProvider).valueOrNull ?? PracticeData.empty;
       final dir = await getApplicationSupportDirectory();
       final stamp = DateTime.now().millisecondsSinceEpoch;
       final file = File(p.join(dir.path, 'practice_backup_$stamp.json'));
@@ -255,7 +255,8 @@ class _PracticePageState extends ConsumerState<PracticePage> {
   }
 
   Future<void> _showAiEffort() async {
-    final data = ref.read(practiceDataProvider).valueOrNull ?? PracticeData.empty;
+    final data =
+        ref.read(practiceDataProvider).valueOrNull ?? PracticeData.empty;
     final current = data.aiReasoningEffort;
     const options = <String, String>{
       '': '默认（不传，交给服务端）',
@@ -399,6 +400,8 @@ class _PracticePageState extends ConsumerState<PracticePage> {
                           switch (value) {
                             case 'paste':
                               await _pasteImport();
+                            case 'sync':
+                              await context.push('/practice/sync');
                             case 'backup_restore':
                               await _importBackup();
                             case 'backup_export':
@@ -415,6 +418,15 @@ class _PracticePageState extends ConsumerState<PracticePage> {
                             child: ListTile(
                               leading: Icon(Icons.content_paste),
                               title: Text('从剪贴板导入 JSON'),
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'sync',
+                            child: ListTile(
+                              leading: Icon(Icons.cloud_sync_outlined),
+                              title: Text('刷题同步'),
+                              subtitle: Text('独立账号/Token 与口令'),
                               contentPadding: EdgeInsets.zero,
                             ),
                           ),
@@ -456,9 +468,8 @@ class _PracticePageState extends ConsumerState<PracticePage> {
                   ),
                   Expanded(
                     child: dataAsync.when(
-                      loading: () => const Center(
-                        child: CircularProgressIndicator(),
-                      ),
+                      loading: () =>
+                          const Center(child: CircularProgressIndicator()),
                       error: (error, stack) => _ErrorBody(
                         message: '$error',
                         onRetry: () => ref.invalidate(practiceDataProvider),
@@ -490,7 +501,11 @@ class _PracticePageState extends ConsumerState<PracticePage> {
                   '先用 AI 工作台把 PDF/试卷预处理成题库 JSON，再在这里导入。\n'
                   '支持单选、多选、判断、填空、主观题；客观题自动判分，'
                   '主观题由 AI 评分且不计入错题统计。',
-                  style: TextStyle(fontSize: 13, height: 1.7, color: t.colors.text2),
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.7,
+                    color: t.colors.text2,
+                  ),
                 ),
                 const SizedBox(height: 16),
                 Wrap(
@@ -549,7 +564,10 @@ class _ErrorBody extends StatelessWidget {
             children: [
               Text('读取刷题数据失败', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 8),
-              Text(message, style: TextStyle(fontSize: 13, color: t.colors.danger)),
+              Text(
+                message,
+                style: TextStyle(fontSize: 13, color: t.colors.danger),
+              ),
               const SizedBox(height: 12),
               OutlinedButton(onPressed: onRetry, child: const Text('重试')),
             ],
@@ -594,7 +612,10 @@ class _BankCard extends StatelessWidget {
                       bank.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                     if (bank.source.trim().isNotEmpty) ...[
                       const SizedBox(height: 2),
@@ -612,10 +633,14 @@ class _BankCard extends StatelessWidget {
                       children: [
                         _Meta('${bank.questions.length} 题'),
                         _Meta('${bank.chapterList.length} 章节'),
-                        if (summary.attempts > 0) _Meta('已答 ${summary.attempts} 次'),
-                        if (summary.wrongQuestions > 0) _Meta('错题 ${summary.wrongQuestions} 道'),
+                        if (summary.attempts > 0)
+                          _Meta('已答 ${summary.attempts} 次'),
+                        if (summary.wrongQuestions > 0)
+                          _Meta('错题 ${summary.wrongQuestions} 道'),
                         if (summary.subjectiveAttempts > 0)
-                          _Meta('主观得分率 ${(summary.subjectiveScoreRate * 100).toStringAsFixed(0)}%'),
+                          _Meta(
+                            '主观得分率 ${(summary.subjectiveScoreRate * 100).toStringAsFixed(0)}%',
+                          ),
                       ],
                     ),
                   ],

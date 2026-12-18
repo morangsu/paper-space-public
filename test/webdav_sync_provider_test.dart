@@ -50,18 +50,24 @@ class FakeDav {
           return;
         }
         final depth = request.headers.value('depth') ?? '1';
-        final body = StringBuffer('<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">');
+        final body = StringBuffer(
+          '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">',
+        );
         body.write('<d:response><d:href>$dirPath</d:href></d:response>');
         if (depth != '0') {
           for (final file in files.keys) {
-            if (file.startsWith(dirPath) && !file.substring(dirPath.length).contains('/')) {
+            if (file.startsWith(dirPath) &&
+                !file.substring(dirPath.length).contains('/')) {
               body.write('<d:response><d:href>$file</d:href></d:response>');
             }
           }
         }
         body.write('</d:multistatus>');
         request.response.statusCode = 207;
-        request.response.headers.contentType = ContentType('application', 'xml');
+        request.response.headers.contentType = ContentType(
+          'application',
+          'xml',
+        );
         request.response.write(body.toString());
         await request.response.close();
       case 'MKCOL':
@@ -82,6 +88,13 @@ class FakeDav {
           request.response.write(text);
         }
         await request.response.close();
+      case 'DELETE':
+        if (files.remove(path) != null) {
+          request.response.statusCode = 204;
+        } else {
+          request.response.statusCode = 404;
+        }
+        await request.response.close();
       default:
         request.response.statusCode = 405;
         await request.response.close();
@@ -89,7 +102,8 @@ class FakeDav {
   }
 }
 
-SyncEnvelope envelope({String deviceId = 'dev-1', String name = '手机'}) => SyncEnvelope(
+SyncEnvelope envelope({String deviceId = 'dev-1', String name = '手机'}) =>
+    SyncEnvelope(
       deviceId: deviceId,
       deviceName: name,
       exportedAt: DateTime.utc(2026, 12, 12, 10),
@@ -106,11 +120,15 @@ void main() {
   late FakeDav dav;
   late WebDavSyncProvider provider;
 
-  WebDavConfig config({String url = '', String user = 'u', String password = 'p'}) => WebDavConfig(
-        baseUrl: url.isEmpty ? dav.base.toString() : url,
-        username: user,
-        password: password,
-      );
+  WebDavConfig config({
+    String url = '',
+    String user = 'u',
+    String password = 'p',
+  }) => WebDavConfig(
+    baseUrl: url.isEmpty ? dav.base.toString() : url,
+    username: user,
+    password: password,
+  );
 
   setUp(() async {
     dav = FakeDav();
@@ -125,7 +143,10 @@ void main() {
     await provider.writeLocal('dev-1', text);
 
     expect(dav.dirs.contains('/dav/paper_space/'), isTrue);
-    expect(dav.files.keys.single, '/dav/paper_space/paper_space.dev-1.sync.json');
+    expect(
+      dav.files.keys.single,
+      '/dav/paper_space/paper_space.dev-1.sync.json',
+    );
 
     final all = await provider.readAll();
     expect(all.length, 1);
@@ -164,7 +185,23 @@ void main() {
   });
 
   test('isReady 在地址不完整时为假', () async {
-    final empty = WebDavSyncProvider(config: config(user: '', password: ''));
+    final empty = WebDavSyncProvider(
+      config: config(user: '', password: ''),
+    );
     expect(await empty.isReady(), isFalse);
+  });
+
+  test('按设备 ID 删除旧包（不存在视为成功，非法 ID 拒绝）', () async {
+    await provider.writeLocal('dev-1', encodeSyncEnvelope(envelope()));
+    await provider.deletePackage('dev-1');
+    expect(
+      dav.files.containsKey('/dav/paper_space/paper_space.dev-1.sync.json'),
+      isFalse,
+    );
+    await provider.deletePackage('dev-1');
+    await expectLater(
+      provider.deletePackage('../escape'),
+      throwsA(isA<SyncFormatException>()),
+    );
   });
 }

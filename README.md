@@ -1,16 +1,16 @@
 # 纸间 · PaperSpace
 
-本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.21.0+30**（正式发布 v3.21.0；后续开发在 `pending`）。Android 单 module、单包名
+本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.22.0+31**（正式发布 v3.22.0；后续开发在 `pending`）。Android 单 module、单包名
 `io.github.morangsu.paperspace`、显示名「纸间」、minSdk 24。
 
-正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（当前发布 v3.21.0 / 3.21.0+30，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
+正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（当前发布 v3.22.0 / 3.22.0+31，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
 
 ## 功能概览（按版本分块）
 
-- 25 条路由（design/handoff 的 14 条 + `/import` + `/trash` + `/stats` + `/card/:id/history` + `/tags`
-  + `/onboarding` + `/error` + `/sync` + `/practice` 刷题模块 3 条）：复习、卡库、新建卡片、设置、科目管理、牌组详情、牌组参数、
+- 26 条路由（design/handoff 的 14 条 + `/import` + `/trash` + `/stats` + `/card/:id/history` + `/tags`
+  + `/onboarding` + `/error` + `/sync` + `/practice` 刷题模块 4 条）：复习、卡库、新建卡片、设置、科目管理、牌组详情、牌组参数、
   卡片详情、学习参数、外观、辅助功能、数据与隐私、关于、会话完成、导入、回收站、统计、复习历史、标签、
-  首启引导、故障页、同步、刷题。
+  首启引导、故障页、同步、刷题、刷题同步。
 - **刷题模块（v3.20.0 新增，独立于 FSRS）**：导入 AI 预处理好的题库 JSON（文件/剪贴板，同名可合并/替换），
   支持断点续刷、答题卡、随机顺序、只练未做、退出确认；单选/多选/判断/填空自动判分，
   主观题调用现有云端 AI 配置评分并显示得分率（不计入错题，可设 reasoning_effort）；
@@ -18,11 +18,23 @@
   题库页签支持全文搜索（题干/选项/解析/答案）、按章节与题型浏览、题号定位与单题练习；
   导入预览支持逐题编辑（五种题型）、移除、统一章节、去多余空白与题干去重；
   可导出浏览器打印版 HTML（练习卷/含答案解析，浏览器打印或另存为 PDF）；
-  支持导出题库 JSON、导出/恢复刷题备份（主数据文件带 `.bak` 回退）。数据存应用支持目录
-  `practice_v1.json`，不写入 `notes`/`cards`/`review_logs`，也不参与现有同步。题库格式见 `docs/刷题模块-题库格式.md`。
+  支持导出题库 JSON、导出/恢复刷题备份（主数据文件带 `.bak` 回退）。v3.20–v3.21 数据存应用支持目录
+  `practice_v1.json`；v3.22 起迁移到独立 `practice.sqlite`（旧 JSON 保留作迁移来源），
+  不写入 `notes`/`cards`/`review_logs`。题库格式见 `docs/刷题模块-题库格式.md` 与 `docs/题库完整格式要求.md`。
 - **刷题入口扩展（v3.21.0）**：总览无到期卡片、复习页空状态、单科/混合复习结算页新增「去刷题」；
   平板侧栏 / 宽屏 rail 新增「刷题」；支持从其他应用分享/打开 JSON 题库直接进导入预览；
   Android 桌面长按图标提供「打开刷题题库」「继续上次刷题练习」快捷方式。
+- **刷题 SQLite、选项随机与独立同步（v3.22.0）**：刷题数据迁到独立 `practice.sqlite`
+  （首次启动从旧 `practice_v1.json` 幂等迁移，旧文件保留）；选项随机默认开、跨重启记住，
+  练习页开关与复习选择题共用，跳过「以上都对/都不对」类选项，当前反馈按显示顺序而
+  历史/错题本/CSV/打印仍用原始字母；新增 `/practice/sync` 独立同步页与 `paper_space.practice` 包，
+  使用独立的 WebDAV/GitHub/Gitee/文件夹配置和独立口令，逐行 LWW + 墓碑合并且不触碰 FSRS。
+  同步协议 v3 只同步题目纯文本（**不同步图片等媒体**）与可选作答进度（统计/错题本，可在同步页关闭），
+  支持增量包（对端确认后才发差异，缺基线回退全量）、启动后自动同步一次（开关与口令独立保存，
+  失败不阻断首屏；未开自动同步时启动只做一次安全存储闸门，不打开刷题库）、同机调用串行化，
+  以及口令轮换（合并后清理远端旧口令刷题包并写入新包）。两台不同设备同时同步时按确定性合并收敛，
+  不会静默覆盖对方新增题库。真实 WebDAV / GitHub / Gitee 同步与轮换已用临时账号经桌面 harness 验证；
+  细节与未验证项见 `docs/刷题同步与选项随机.md`。
 - 复习闭环：取卡（事务内预留 + 会话租约）→ 显示答案（题目不位移）→ 四档评分 → 计数器/日志/卡片同事务写入
   → 队列清空或主动结束 → 会话页。
 - FSRS-6 封装层 `FsrsV6Engine`：固定 `enableFuzzing: false`，并补「同日 Hard 不降低 stability」以对齐
@@ -107,7 +119,7 @@ lib/
 flutter pub get
 dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
 flutter analyze      # 目标：No issues found（本机 2026-12-15 实跑通过，建议带 --no-pub 避免改 pubspec.lock）
-flutter test --no-pub # 674 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee live 用例，需对应 SYNC_* 环境变量）
+flutter test --no-pub # 719 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee live 用例，需对应 SYNC_* 环境变量）
 flutter run                          # 需要已连接的设备/模拟器
 ```
 
@@ -117,7 +129,7 @@ Gradle 仓库配置为「阿里云/腾讯镜像 → storage.googleapis.com/downl
 
 ## 发版（release）
 
-- 当前正式 APK：<https://github.com/morangsu/paper-space-public/releases/latest>（`v3.19.0` / `3.19.0+28`，arm64-v8a，release 签名证书 SHA-256 `25b3dbfc…`；校验和文件随 Release 附件发布）。
+- 当前正式 APK：<https://github.com/morangsu/paper-space-public/releases/latest>（`v3.22.0` / `3.22.0+31`，arm64-v8a，release 签名证书 SHA-256 `25b3dbfc…`；校验和文件随 Release 附件发布）。
 - 本地重新构建：
 
 ```bash
@@ -129,14 +141,14 @@ flutter build apk --release --no-pub   # 产物 build/app/outputs/flutter-apk/ap
 签名材料都在仓库外（`../.secrets/paper_space/`）；`android/key.properties`、`*.jks` 已 gitignore，
 缺少它们时自动回退 debug 签名，保证 clone 下来即可 `flutter run`。
 CI 的 `build-release-apk` 使用 debug 签名回退，仅作编译校验；对外发布的 APK 必须使用正式 release keystore 签名并在发布前验证签名。
-发布清单与「已验证 / 未验证」见 `docs/交接-v3.21.md`；更早的版本级发布说明见 `docs/V1-发布说明.md` 与 `CHANGELOG.md`。
+发布清单与「已验证 / 未验证」见 `docs/交接-v3.22.md`；更早的版本级发布说明见 `docs/交接-v3.21.md`、`docs/V1-发布说明.md` 与 `CHANGELOG.md`。
 
 ## 分支与 CI
 
 - `main`：稳定支。**只接受来自 `pending` 的 PR 合并**，不直推。
 - `pending`：日常开发支。改动先提交到这里，CI 绿了再开 PR 合回 `main`。
 - `ci.yml`：
-   - push 到 `main`/`pending`（仅文档/说明改动不触发）：`analyze-and-test`（`flutter analyze` + 674 用例，约 5 分钟）；
+   - push 到 `main`/`pending`（仅文档/说明改动不触发）：`analyze-and-test`（`flutter analyze` + 719 用例，约 5 分钟）；
   - 向 `main` 发 PR 或手动 `workflow_dispatch`：额外运行 `build-release-apk`（release 构建校验，CI 内回退 debug 签名；不上传 artifact，避免占用 Actions 存储额度）。
 - `guard-main.yml`：推 `main` 时校验该提交必须关联一个源分支为 `pending` 的 PR，否则标红。
 
@@ -157,6 +169,7 @@ git switch main && git pull --ff-only
 
 > 下列带 `../` 的设计资料为作者本地文档，不随本仓库分发；本仓库内可读的实现与验收记录见 `docs/`。
 
+- 数据格式规范：[题库完整格式要求](docs/题库完整格式要求.md)、[复习库完整格式要求](docs/复习库完整格式要求.md)
 - 设计文档：`../学习复习App-技术设计文档.md`（末尾「附录 A：M1a 落地记录」记录本轮落地差异）
 - 视觉真相源：`../design/prototypes/v1/index.html`（frozen-verified，14/14）
 - FSRS 实测与门禁：`../docs/spike/fsrs6-dart.md`、`../docs/spike/fixtures/`
@@ -174,15 +187,15 @@ git switch main && git pull --ff-only
 随应用分发的第三方模型、二进制与 Flutter/Dart 依赖的许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；
 不包含在仓库中的模型与第三方组件的免责声明以其上游许可证为准。
 
-## 当前已知未验证项 / 适用边界（2026-12-17）
+## 当前已知未验证项 / 适用边界（2026-12-18）
 
 1. **设备覆盖有限**：真机只验证过 vivo V2148A（Android 13）与华为 DBY-W09（Android 12），另有 AVD Pixel8_API36；未覆盖其他厂商 ROM 与 Android 14–16 的设备矩阵，未验证 predictive back、手势条安全区；API 24–25 的低版本启动图标回退未单独真机验证。
-2. **同步**：启动自动同步只在 AVD 验证，手机/平板真机未实际开启；4 个 live 同步测试默认跳过（需要 `SYNC_*` 凭据）。真实同步口令轮换已由用户手动在手机/平板验证。
+2. **同步**：主数据（FSRS）的启动自动同步只在 AVD 验证，手机/平板真机未实际开启。刷题 v3 已用真实 WebDAV/GitHub/Gitee 临时账号经桌面 harness 验证，并已用手机 vivo V2148A 与平板华为 DBY-W09 经 WebDAV 完成真实双机回归（纯文本题目、图片不跨设备、可选进度关闭/重开、口令轮换与旧口令失效后重新收敛）；手机端 v3 启动自动同步已通过文件夹介质真机复测（冷启动自动生成空题库包 892 B，COLD TotalTime 533 ms 单次观察）；启动耗时优化前后对照与两台设备真实云端同时启动自动同步仍未实测；4 个 live 同步测试默认跳过（需要 `SYNC_*` 凭据）。刷题口令轮换已实现，主数据口令轮换仍为原有手动流程。
 3. **OCR**：低置信度 partial 黄底分支只在单测覆盖，未用低置信度样本真机触发；OCR 冷/热耗时未单独量化；真实纸面拍照的识别质量未系统评测。
 4. **语义检索 / 大规模数据**：真实 bge 5000 卡真机 golden top1/top5 = 22/25，仍有固定漏召回；首次 5000 卡向量补齐约 66–116 秒；`probeClusters` 调参对语料敏感，回归下限为 18/25。统计在万级 `review_logs` 下的耗时尚未单独验证。
 5. **导入**：真实 Anki 导出的 cloze apkg 端到端导入目前只有合成 collection 测试，未做真实 apkg 回归。
 6. **依赖迁移**：`sqlite3_flutter_libs`（EOL）、`flutter_local_notifications`（22.x 停更）、`flutter_onnxruntime`、`rusto_flutter` 已由 `test/dependency_migration_warning_test.dart` 登记，迁移计划待定。
-7. **发布与签名**：GitHub Release 的 APK 使用正式 release keystore（证书 SHA-256 `25b3dbfc…`）；CI 的 `build-release-apk` 仅以 debug 签名回退做编译校验，不产出对外发布包。v3.20.0 APK 已覆盖安装到手机与平板；手机完成刷题 UI 冒烟，平板未做 UI 走查。
+7. **发布与签名**：GitHub Release 的 APK 使用正式 release keystore（证书 SHA-256 `25b3dbfc…`）；CI 的 `build-release-apk` 仅以 debug 签名回退做编译校验，不产出对外发布包。v3.20.0 / v3.21.0 正式包曾覆盖安装到手机与平板；v3.22.0 发布验证见 `docs/交接-v3.22.md`。
 8. **用户明确排除**：跨时区/夏令时（中国统一 UTC+8）、小米 ROM（无设备）、TalkBack 全流程。
 9. **真机性能基线**：评分事务 P95 14.79 ms、取卡 P95 13.53 ms、日配额 P95 2.05 ms、引擎单次 <0.01 ms（2026-12-12 profile，`integration_test/perf_test.dart`）。
-10. **刷题模块（v3.20.0）**：AI 主观题真机调用与剪贴板导入真机路径未验证；题库/统计仍为 JSON 文件（`.bak` 回退），未迁移 SQLite；打印/PDF 通过浏览器打印版 HTML 实现，未做原生 PDF；平板未做刷题 UI 走查。
+10. **刷题模块**：AI 主观题真机调用与剪贴板导入真机路径未验证；题库/统计已迁移到独立 `practice.sqlite`（旧 JSON 保留作迁移来源）；打印/PDF 通过浏览器打印版 HTML 实现，未做原生 PDF；平板已完成刷题入口渲染验证，但未做完整 UI 走查。刷题同步 v3 只同步纯文本题目，图片等媒体始终留在本机；旧 v1/v2 包不兼容，两台设备须同版本；上一版留下的远端 `practice_asset.*.b64` 不自动回收，也不参与新协议；未完成断点 `active_session` 仍不同步。

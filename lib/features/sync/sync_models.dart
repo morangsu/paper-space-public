@@ -4,19 +4,29 @@ import 'dart:convert';
 /// 不含内容的摘要，所以没口令也能在页面上显示对端概况。
 const String syncFormat = 'paper_space.sync';
 const int syncFormatVersion = 1;
+
 /// 仅进度包使用更高信封版本，旧版 App 会明确提示升级，
 /// 不会把缺少正文的包当内容包合并。
 const int progressEnvelopeVersion = 2;
 const String syncKdf = 'pbkdf2-hmac-sha256';
 const String syncCipher = 'aes-gcm-256';
 
-/// 同步范围：完整备份（默认）或只同步复习进度。
+/// 同步范围：完整备份（默认）、只同步复习进度，或独立刷题数据。
 const String syncScopeFull = 'full';
 const String syncScopeProgress = 'progress';
+const String syncScopePractice = 'practice';
 
 /// 仅进度包格式（与完整备份包分开，避免被旧合并逻辑当作内容包吃下）。
 const String progressFormat = 'paper_space.progress';
 const int progressFormatVersion = 1;
+
+/// 独立刷题同步包：只含刷题库、题目与每题统计，不含 FSRS 或 AI 会话。
+/// 与完整备份/进度包分开，旧版 App 会因 scope 不认识而拒绝合并。
+const String practiceFormat = 'paper_space.practice';
+
+/// v3：只同步题目纯文本（不携带 images 等媒体），作答统计为可选进度；
+/// 保留 v2 的增量基线（seq/base_seq）与对端确认。
+const int practiceFormatVersion = 3;
 
 /// 同步包的明文头（不含任何卡片/笔记正文）。
 class SyncEnvelope {
@@ -37,7 +47,8 @@ class SyncEnvelope {
   });
 
   final int version;
-  /// full / progress；旧包没有该字段，按 full 处理。
+
+  /// full / progress / practice；旧包没有该字段，按 full 处理。
   final String scope;
   final String deviceId;
   final String deviceName;
@@ -58,27 +69,23 @@ class SyncEnvelope {
   final Map<String, int> seen;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
-        'format': syncFormat,
-        'version': version,
-        'scope': scope,
-        'device_id': deviceId,
-        'device_name': deviceName,
-        'exported_at': exportedAt.toUtc().millisecondsSinceEpoch,
-        'schema_version': schemaVersion,
-        'rows': rowCounts,
-        'kdf': <String, dynamic>{
-          'alg': syncKdf,
-          'iterations': iterations,
-          'salt': salt,
-        },
-        'cipher': <String, dynamic>{
-          'alg': syncCipher,
-          'nonce': nonce,
-          'mac': mac,
-        },
-        'payload': payload,
-        if (seen.isNotEmpty) 'seen': seen,
-      };
+    'format': syncFormat,
+    'version': version,
+    'scope': scope,
+    'device_id': deviceId,
+    'device_name': deviceName,
+    'exported_at': exportedAt.toUtc().millisecondsSinceEpoch,
+    'schema_version': schemaVersion,
+    'rows': rowCounts,
+    'kdf': <String, dynamic>{
+      'alg': syncKdf,
+      'iterations': iterations,
+      'salt': salt,
+    },
+    'cipher': <String, dynamic>{'alg': syncCipher, 'nonce': nonce, 'mac': mac},
+    'payload': payload,
+    if (seen.isNotEmpty) 'seen': seen,
+  };
 
   /// 解析信封；格式不符 / 版本过新 / 字段缺失都抛 [SyncFormatException]。
   factory SyncEnvelope.parse(Map<String, dynamic> json) {
@@ -87,11 +94,15 @@ class SyncEnvelope {
     }
     final version = _int(json['version'], 'version');
     if (version > progressEnvelopeVersion) {
-      throw SyncFormatException('同步包版本 $version 高于本机支持（$progressEnvelopeVersion），请先升级 App');
+      throw SyncFormatException(
+        '同步包版本 $version 高于本机支持（$progressEnvelopeVersion），请先升级 App',
+      );
     }
     final rawScope = json['scope'];
     final scope = rawScope ?? syncScopeFull;
-    if (scope != syncScopeFull && scope != syncScopeProgress) {
+    if (scope != syncScopeFull &&
+        scope != syncScopeProgress &&
+        scope != syncScopePractice) {
       throw const SyncFormatException('同步包范围不受支持，请先升级 App');
     }
     final kdf = json['kdf'];

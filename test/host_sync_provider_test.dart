@@ -41,6 +41,7 @@ class FakeHost {
   final Map<String, String> files = {};
   final Map<String, String> shas = {};
   final List<Map<String, dynamic>> writes = [];
+  final List<String> deletes = [];
   int conflictOnceOnPut = 0;
   late HttpServer _server;
 
@@ -121,8 +122,12 @@ class FakeHost {
       return;
     }
     if (method == 'PUT' || method == 'POST') {
-      final body = jsonDecode(await utf8.decoder.bind(request).join()) as Map<String, dynamic>;
-      if (host == syncHostGitee && method == 'POST' && files.containsKey(path)) {
+      final body = jsonDecode(
+        await utf8.decoder.bind(request).join(),
+      ) as Map<String, dynamic>;
+      if (host == syncHostGitee &&
+          method == 'POST' &&
+          files.containsKey(path)) {
         _json(request.response, 422, {'message': 'already exists'});
         return;
       }
@@ -149,6 +154,29 @@ class FakeHost {
       });
       return;
     }
+    if (method == 'DELETE') {
+      Map<String, dynamic>? body;
+      if (request.headers.contentLength > 0) {
+        body = jsonDecode(
+          await utf8.decoder.bind(request).join(),
+        ) as Map<String, dynamic>;
+      }
+      final sha =
+          (body?['sha'] as String?) ?? request.uri.queryParameters['sha'];
+      if (!files.containsKey(path)) {
+        _json(request.response, 404, {'message': 'not found'});
+        return;
+      }
+      if (sha != null && sha != shas[path]) {
+        _json(request.response, 409, {'message': 'sha mismatch'});
+        return;
+      }
+      files.remove(path);
+      shas.remove(path);
+      deletes.add(path);
+      _json(request.response, 200, {'content': null});
+      return;
+    }
     _json(request.response, 405, {'message': 'method not allowed'});
   }
 }
@@ -169,7 +197,8 @@ void main() {
       await gitee.stop();
     });
 
-    HostSyncProvider githubProvider({String directory = ''}) => HostSyncProvider(
+    HostSyncProvider githubProvider({String directory = ''}) =>
+        HostSyncProvider(
           config: HostSyncConfig(
             host: syncHostGithub,
             repo: 'me/cards',
@@ -181,15 +210,15 @@ void main() {
         );
 
     HostSyncProvider giteeProvider() => HostSyncProvider(
-          config: HostSyncConfig(
-            host: syncHostGitee,
-            repo: 'me/cards',
-            branch: 'master',
-            directory: 'sync',
-            token: 'gitee-token',
-            apiBase: '${gitee.base}/v5',
-          ),
-        );
+      config: HostSyncConfig(
+        host: syncHostGitee,
+        repo: 'me/cards',
+        branch: 'master',
+        directory: 'sync',
+        token: 'gitee-token',
+        apiBase: '${gitee.base}/v5',
+      ),
+    );
 
     test('GitHub 新建文件用 PUT，内容 base64 写入，无 sha', () async {
       final provider = githubProvider(directory: 'sync');
@@ -200,7 +229,10 @@ void main() {
       expect(write['path'], 'sync/paper_space.dev-1.sync.json');
       expect((write['body'] as Map)['sha'], isNull);
       expect((write['body'] as Map)['branch'], 'main');
-      expect((write['body'] as Map)['content'], base64Encode(utf8.encode(_samplePackage())));
+      expect(
+        (write['body'] as Map)['content'],
+        base64Encode(utf8.encode(_samplePackage())),
+      );
     });
 
     test('GitHub 更新已存在文件会带上旧 blob SHA', () async {
@@ -230,7 +262,13 @@ void main() {
     test('GitHub 列目录 + raw 读取所有对端包，忽略无关文件', () async {
       final provider = githubProvider(directory: 'sync');
       await provider.writeLocal('dev-1', _samplePackage(deviceId: 'dev-1'));
-      await provider.writeLocal('dev-2', _samplePackage(deviceId: 'dev-2', exportedAt: DateTime.utc(2026, 12, 16, 9)));
+      await provider.writeLocal(
+        'dev-2',
+        _samplePackage(
+          deviceId: 'dev-2',
+          exportedAt: DateTime.utc(2026, 12, 16, 9),
+        ),
+      );
       // 干扰文件
       github.files['sync/notes.txt'] = 'hello';
       github.shas['sync/notes.txt'] = 'x';
@@ -243,7 +281,10 @@ void main() {
       await provider.writeLocal('dev-1', _samplePackage());
       expect(gitee.writes.single['method'], 'POST');
       expect(gitee.writes.single['path'], 'sync/paper_space.dev-1.sync.json');
-      await provider.writeLocal('dev-1', _samplePackage(exportedAt: DateTime.utc(2026, 12, 16, 9)));
+      await provider.writeLocal(
+        'dev-1',
+        _samplePackage(exportedAt: DateTime.utc(2026, 12, 16, 9)),
+      );
       expect(gitee.writes.last['method'], 'PUT');
       expect((gitee.writes.last['body'] as Map)['sha'], 'sha-1');
     });
@@ -271,6 +312,26 @@ void main() {
       final provider = githubProvider(directory: 'new-dir');
       expect(await provider.isReady(), isTrue);
     });
+
+    test('GitHub/Gitee 按设备 ID 删除旧包（更新后删除不存在的包视为成功）', () async {
+      final gh = githubProvider(directory: 'sync');
+      await gh.writeLocal('dev-1', _samplePackage(deviceId: 'dev-1'));
+      expect(github.files, contains('sync/paper_space.dev-1.sync.json'));
+      await gh.deletePackage('dev-1');
+      expect(github.files, isNot(contains('sync/paper_space.dev-1.sync.json')));
+      expect(github.deletes, ['sync/paper_space.dev-1.sync.json']);
+      await gh.deletePackage('dev-1');
+
+      final ge = giteeProvider();
+      await ge.writeLocal('dev-1', _samplePackage(deviceId: 'dev-1'));
+      await ge.deletePackage('dev-1');
+      expect(gitee.files, isNot(contains('sync/paper_space.dev-1.sync.json')));
+      expect(gitee.deletes, ['sync/paper_space.dev-1.sync.json']);
+      await expectLater(
+        gh.deletePackage('../escape'),
+        throwsA(isA<SyncFormatException>()),
+      );
+    });
   });
 
   group('设置与安全存储', () {
@@ -286,8 +347,18 @@ void main() {
     tearDown(() async => db.close());
 
     test('保存 GitHub/Gitee 配置：Token 只进安全存储，DB 不落明文', () async {
-      await repo.saveGithub(repo: 'me/cards', branch: 'main', directory: 'sync', token: 'gh-secret');
-      await repo.saveGitee(repo: 'me/cards', branch: 'master', directory: 'sync', token: 'gitee-secret');
+      await repo.saveGithub(
+        repo: 'me/cards',
+        branch: 'main',
+        directory: 'sync',
+        token: 'gh-secret',
+      );
+      await repo.saveGitee(
+        repo: 'me/cards',
+        branch: 'master',
+        directory: 'sync',
+        token: 'gitee-secret',
+      );
       expect(await secrets.readHostToken('github'), 'gh-secret');
       expect(await secrets.readHostToken('gitee'), 'gitee-secret');
       final settings = await repo.load();
@@ -299,14 +370,23 @@ void main() {
       expect(settings.giteeRepo, 'me/cards');
       expect(settings.giteeToken, 'gitee-secret');
       expect(settings.hasGitee, isTrue);
-      final rows = await db.customSelect('SELECT key, value FROM app_settings').get();
-      final dump = rows.map((r) => '${r.read<String>('key')}=${r.read<String>('value')}').join(';');
+      final rows = await db
+          .customSelect('SELECT key, value FROM app_settings')
+          .get();
+      final dump = rows
+          .map((r) => '${r.read<String>('key')}=${r.read<String>('value')}')
+          .join(';');
       expect(dump, isNot(contains('gh-secret')));
       expect(dump, isNot(contains('gitee-secret')));
     });
 
     test('清除 GitHub/Gitee：安全存储和设置一起清空', () async {
-      await repo.saveGithub(repo: 'me/cards', branch: 'main', directory: '', token: 'gh-secret');
+      await repo.saveGithub(
+        repo: 'me/cards',
+        branch: 'main',
+        directory: '',
+        token: 'gh-secret',
+      );
       await repo.clearGithub();
       expect(await secrets.readHostToken('github'), isNull);
       final s = await repo.load();
@@ -316,22 +396,26 @@ void main() {
     });
 
     test('providerFor 按设置返回 GitHub/Gitee 介质，默认分支可分别保存', () async {
-      final g = await providerFor(const SyncSettings(
-        deviceId: 'd1',
-        deviceName: '手机',
-        medium: mediumGithub,
-        githubRepo: 'me/cards',
-        githubToken: 't',
-      ));
+      final g = await providerFor(
+        const SyncSettings(
+          deviceId: 'd1',
+          deviceName: '手机',
+          medium: mediumGithub,
+          githubRepo: 'me/cards',
+          githubToken: 't',
+        ),
+      );
       expect(g, isA<HostSyncProvider>());
       expect(g.id, 'github');
-      final e = await providerFor(const SyncSettings(
-        deviceId: 'd1',
-        deviceName: '手机',
-        medium: mediumGitee,
-        giteeRepo: 'me/cards',
-        giteeToken: 't',
-      ));
+      final e = await providerFor(
+        const SyncSettings(
+          deviceId: 'd1',
+          deviceName: '手机',
+          medium: mediumGitee,
+          giteeRepo: 'me/cards',
+          giteeToken: 't',
+        ),
+      );
       expect(e, isA<HostSyncProvider>());
       expect(e.id, 'gitee');
       expect((e as HostSyncProvider).config.normalizedBranch, 'master');
