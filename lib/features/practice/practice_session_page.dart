@@ -698,8 +698,8 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
                           if (q.type == PracticeQuestionType.subjective)
                             _subjectiveBody(t, q),
                           const SizedBox(height: 12),
-                          if (_submitted) _resultCard(t, q),
-                          const SizedBox(height: 12),
+                          // 提交答案与下一题共用同一个按钮槽：结果卡必须放在它下方，
+                          // 避免提交后按钮被答案内容顶下去，手指位置发生跳动。
                           if (!_submitted)
                             FilledButton(
                               onPressed: _busy
@@ -719,6 +719,15 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
                                     : (q.type == PracticeQuestionType.subjective
                                           ? 'AI 判分'
                                           : '提交答案'),
+                              ),
+                            )
+                          else
+                            FilledButton(
+                              onPressed: _next,
+                              child: Text(
+                                _index >= _questions.length - 1
+                                    ? '查看本次结果'
+                                    : '下一题',
                               ),
                             ),
                           if (!_submitted &&
@@ -742,14 +751,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
                           ],
                           if (_submitted) ...[
                             const SizedBox(height: 12),
-                            FilledButton(
-                              onPressed: _next,
-                              child: Text(
-                                _index >= _questions.length - 1
-                                    ? '查看本次结果'
-                                    : '下一题',
-                              ),
-                            ),
+                            _resultCard(t, q),
                           ],
                         ],
                       ),

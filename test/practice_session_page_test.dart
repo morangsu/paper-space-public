@@ -62,6 +62,46 @@ void main() {
     expect(data.activeSession?.objectiveWrong, 1);
   });
 
+  testWidgets('提交答案与下一题占用同一个按钮位置，答案显示在下方', (tester) async {
+    tester.view.physicalSize = const Size(360, 800) * 2;
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final store = MemoryPracticeStore(_data());
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [practiceStoreProvider.overrideWithValue(store)],
+        child: MaterialApp(
+          theme: buildPaperTheme(c: paperLight, brightness: Brightness.light),
+          home: const PracticeSessionPage(bankId: 'b1'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1'));
+    await tester.pump();
+    final submit = find.widgetWithText(FilledButton, '提交答案');
+    expect(submit, findsOneWidget);
+    final before = tester.getRect(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    final next = find.widgetWithText(FilledButton, '下一题');
+    expect(next, findsOneWidget);
+    final after = tester.getRect(next);
+    expect(after.top, moreOrLessEquals(before.top, epsilon: 0.5));
+    expect(after.left, moreOrLessEquals(before.left, epsilon: 0.5));
+    final answer = find.textContaining('正确答案：');
+    expect(answer, findsOneWidget);
+    expect(
+      tester.getTopLeft(answer).dy,
+      greaterThan(after.bottom),
+      reason: '答案卡片应位于按钮下方',
+    );
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(find.text('2+2=?'), findsOneWidget);
+  });
+
   testWidgets('断点续刷跳过已答题目，显示下一题', (tester) async {
     final data = _data().copyWith(
       activeSession: const PracticeActiveSession(

@@ -87,7 +87,7 @@
 ## 5 测试与验证（2026-12-19）
 
 - `flutter analyze --no-pub` → No issues。
-- `flutter test --no-pub` → **802 通过 / 4 跳过**（4 个 live 用例默认跳过：真实 WebDAV / GitHub / Gitee / 主数据同步）；TTS 相关新增 43 条；旧 `tts_engine=edge` 回退测试 1 条；另有依赖/构建测试 2 条与 Bug 回归 2 条（TTS 音色竞态、模拟考交卷失败循环）。LGPL 专项测试已随 Edge 移除删除。
+- `flutter test --no-pub` → **803 通过 / 4 跳过**（4 个 live 用例默认跳过：真实 WebDAV / GitHub / Gitee / 主数据同步）；TTS 相关新增 43 条；旧 `tts_engine=edge` 回退测试 1 条；另有依赖/构建测试 2 条、Bug 回归 2 条（TTS 音色竞态、模拟考交卷失败循环）与刷题布局 1 条。LGPL 专项测试已随 Edge 移除删除。
 - 本地 release 构建（2026-12-19 晚，Edge 已移除并含 Bug 修复）：`flutter build apk --release --no-pub` 成功，APK **92.3MB / 96,762,927 字节**（SHA-256 `0564454a…`），版本仍为 `3.22.0+31`，正式 release 签名 `25b3dbfc…`，只含 arm64-v8a；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；APK 内已无 `LICENSES/` assets；构建已启用 AGP Built-in Kotlin，不再输出 KGP 警告。
 - vivo V2148A（Android 13）实测：
   - 最终包同签名覆盖安装，启动进入总览，无崩溃；
