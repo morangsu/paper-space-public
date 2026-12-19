@@ -2,6 +2,13 @@
 
 ## 未发布（pending）
 
+**Bug 检查与修复（2026-12-19 晚）**
+
+- 模拟考：修复限时到点自动交卷失败时的自动重试循环。原 catch 无条件 `_startTimer()`，剩余时间 ≤0 时会立即再次自动交卷；现仅在剩余 >0 时重启，已到点失败保留页面供手动重试。新增回归测试（一次性失败仓库，断言不会自动重试）。
+- TTS 设置：修复切换引擎时旧的音色列表请求晚到污染新引擎的问题。增加 `_voicesRequest` 代次，切换时递增并复位 loading，晚到结果丢弃；新增 Completer 延迟请求回归测试。
+- 其余审查项（KDF 参数上限可被远端放大、模型安装 fallback 非原子）暂列为风险观察，详见 `docs/Bug检查记录-v3.23.md`。
+- 验证：`dart analyze --fatal-infos` / `flutter analyze --no-pub` No issues；`flutter test --no-pub` **802 通过 / 4 跳过**；release APK **92.3MB / 96,762,927 字节**，SHA-256 `0564454a93312868174dc400817755f9fd0c642a4f1667862890d618b9b895c8`，版本 `3.22.0+31`，正式签名 `25b3dbfc…`，arm64-v8a。vivo V2148A 备份后以 root `pm install -r --skip-verification` 安装成功，冷启动 `TotalTime: 601 ms`，SQLite/WAL 保留。
+
 **移除 Edge 在线引擎（2026-12-19 晚）**
 
 - 决定：移除 `flutter_edge_tts` 与 Edge 在线朗读。原因是其 Edge v2 认证片段为 LGPL-3.0-or-later、Dart AOT 静态编入导致合规需长期维护，且 Edge 是非官方端点；保留系统语音（默认）、Azure（用户自带 Key）与 Kokoro 离线（模型按需下载/导入）三引擎。

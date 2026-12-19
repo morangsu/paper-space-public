@@ -477,7 +477,10 @@ class _PracticeExamPageState extends ConsumerState<PracticeExamPage> {
       setState(() => _submitting = false);
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('交卷失败：$e')));
-      _startTimer();
+      // 时间已到但交卷失败时不要立即重试，否则会自动交卷失败循环刷屏；
+      // 保留当前页面，用户可点「交卷」手动重试。
+      final session = _session;
+      if (session != null && _remainingMs(session) > 0) _startTimer();
     }
   }
 

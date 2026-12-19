@@ -33,6 +33,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
   SherpaModelStatus? _modelStatus;
   bool _voicesLoading = false;
   bool _sampleBusy = false;
+  int _voicesRequest = 0;
   List<TtsVoiceOption> _voices = const [];
 
   @override
@@ -120,7 +121,9 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
     }
     if (!mounted) return;
     setState(() {
+      _voicesRequest++;
       _voices = const [];
+      _voicesLoading = false;
       _modelMessage = null;
       _modelError = false;
     });
@@ -130,13 +133,14 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
     TtsEngineKind kind, {
     bool announceSuccess = false,
   }) async {
+    final request = ++_voicesRequest;
     setState(() {
       _voicesLoading = true;
       _voices = const [];
     });
     try {
       final voices = await ref.read(ttsServiceProvider).loadVoices(kind);
-      if (!mounted) return;
+      if (!mounted || request != _voicesRequest) return;
       setState(() {
         _voices = voices;
         _voicesLoading = false;
@@ -150,7 +154,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
         );
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || request != _voicesRequest) return;
       setState(() => _voicesLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
     }

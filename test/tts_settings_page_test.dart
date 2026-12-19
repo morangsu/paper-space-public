@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -75,11 +76,17 @@ class _FakeTtsService extends TtsService {
 
   int loadVoicesCalls = 0;
   TtsEngineKind? lastKind;
+  Completer<List<TtsVoiceOption>>? pendingVoices;
 
   @override
   Future<List<TtsVoiceOption>> loadVoices(TtsEngineKind kind) async {
     loadVoicesCalls++;
     lastKind = kind;
+    final pending = pendingVoices;
+    if (pending != null) {
+      pendingVoices = null;
+      return pending.future;
+    }
     return const [
       TtsVoiceOption(
         id: 'zh-CN-XiaoxiaoNeural',
@@ -214,6 +221,31 @@ void main() {
     loaded = await h.container.read(settingsRepositoryProvider).load();
     expect(loaded.ttsEngine, TtsEngineKind.azure);
     expect(loaded.ttsCloudConsent, isTrue);
+  });
+
+  testWidgets('切换引擎后，旧的音色读取结果不会污染新引擎', (tester) async {
+    final h = await _pump(tester);
+    final pending = Completer<List<TtsVoiceOption>>();
+    h.tts.pendingVoices = pending;
+    final refresh = find.byKey(const ValueKey('tts-system-voices-refresh'));
+    await _scrollTo(tester, refresh);
+    await tester.tap(refresh);
+    await tester.pump();
+    expect(h.tts.loadVoicesCalls, 1);
+
+    await _scrollToTop(tester);
+    await _selectEngine(tester, 'Azure 在线');
+    await tester.tap(find.text('同意并开启'));
+    await tester.pumpAndSettle();
+
+    pending.complete(const [
+      TtsVoiceOption(id: 'stale', label: 'Stale-System-Voice', locale: 'zh-CN'),
+    ]);
+    await tester.pumpAndSettle();
+    await _scrollTo(tester, find.text('自动（zh-CN-XiaoxiaoNeural）'));
+    await tester.tap(find.text('自动（zh-CN-XiaoxiaoNeural）').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Stale-System-Voice'), findsNothing);
   });
 
   testWidgets('切到 Kokoro 不会自动下载模型，按钮才下载', (tester) async {

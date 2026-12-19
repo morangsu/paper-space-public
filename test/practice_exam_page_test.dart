@@ -39,6 +39,23 @@ PracticeData _data() => const PracticeData(
   ],
 );
 
+class _FlakyMemoryStore extends MemoryPracticeStore {
+  _FlakyMemoryStore(super.initial);
+
+  bool failNextSave = false;
+  int saveAttempts = 0;
+
+  @override
+  Future<void> save(PracticeData data) async {
+    saveAttempts++;
+    if (failNextSave) {
+      failNextSave = false;
+      throw const PracticeStoreException('磁盘已满');
+    }
+    await super.save(data);
+  }
+}
+
 Widget _wrap(Widget child, MemoryPracticeStore store) => ProviderScope(
   overrides: [practiceStoreProvider.overrideWithValue(store)],
   child: MaterialApp(
@@ -186,6 +203,37 @@ void main() {
     expect(data.examHistory.single.autoSubmitted, isTrue);
     expect(data.examHistory.single.unanswered, 1);
     expect(data.statsFor('b1', 'q1').wrong, 1);
+  });
+
+  testWidgets('模拟考：到点自动交卷失败后不自动重试，保留页面可手动交卷', (tester) async {
+    var now = 1000000;
+    final store = _FlakyMemoryStore(_data());
+    await tester.pumpWidget(
+      _wrap(
+        PracticeExamPage(
+          bankId: 'b1',
+          count: 1,
+          shuffle: false,
+          timeLimitMinutes: 1,
+          now: () => now,
+        ),
+        store,
+      ),
+    );
+    await tester.pumpAndSettle();
+    store.failNextSave = true;
+    now += 61000;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('交卷失败'), findsOneWidget);
+    expect(find.text('模拟考成绩'), findsNothing);
+    final attemptsAfterFailure = store.saveAttempts;
+    now += 5000;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(store.saveAttempts, attemptsAfterFailure, reason: '不应自动重试');
+    expect(find.text('模拟考成绩'), findsNothing);
+    expect(find.text('交卷'), findsOneWidget, reason: '仍可手动交卷');
   });
 
   testWidgets('题库页显示模拟考入口、薄弱分布与最近记录', (tester) async {
