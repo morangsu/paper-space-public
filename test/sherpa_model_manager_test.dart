@@ -145,6 +145,94 @@ void main() {
     expect(progress.last, 1.0);
   });
 
+  test('断点续传：已有部分文件时发送 Range 并下载剩余字节', () async {
+    final supportDir = await support();
+    final tempDir = Directory(p.join(supportDir.path, 'tts', 'tmp'));
+    await tempDir.create(recursive: true);
+    final split = archiveBytes.length ~/ 2;
+    final part = File(p.join(tempDir.path, 'test-model.download.part'));
+    await part.writeAsBytes(archiveBytes.sublist(0, split), flush: true);
+    String? range;
+    final client = MockClient((request) async {
+      range = request.headers['range'];
+      return http.Response.bytes(
+        archiveBytes.sublist(split),
+        206,
+        headers: {
+          'content-range':
+              'bytes $split-${archiveBytes.length - 1}/${archiveBytes.length}',
+        },
+      );
+    });
+    final manager = SherpaModelManager(
+      spec: _spec(archiveBytes),
+      client: client,
+      supportDirectory: () async => supportDir,
+    );
+    await manager.download();
+    expect(range, 'bytes=$split-');
+    expect((await manager.status()).installed, isTrue);
+    expect(await manager.partialDownloadBytes(), 0);
+  });
+
+  test('取消下载会停止并将部分文件保留给续传', () async {
+    final supportDir = await support();
+    final split = archiveBytes.length ~/ 2;
+    final client = MockClient.streaming((request, body) async {
+      final stream = Stream<List<int>>.fromIterable([
+        archiveBytes.sublist(0, split),
+        archiveBytes.sublist(split),
+      ]);
+      return http.StreamedResponse(
+        stream,
+        200,
+        contentLength: archiveBytes.length,
+      );
+    });
+    final manager = SherpaModelManager(
+      spec: _spec(archiveBytes),
+      client: client,
+      supportDirectory: () async => supportDir,
+    );
+    final token = TtsDownloadCancelToken();
+    await expectLater(
+      manager.download(
+        cancelToken: token,
+        onProgress: (received, total) {
+          if (received >= split) token.cancel();
+        },
+      ),
+      throwsA(isA<TtsDownloadCancelled>()),
+    );
+    expect(await manager.partialDownloadBytes(), split);
+    expect((await manager.status()).installed, isFalse);
+  });
+
+  test('可用空间不足时不发起下载', () async {
+    var requested = false;
+    final client = MockClient((request) async {
+      requested = true;
+      return http.Response.bytes(archiveBytes, 200);
+    });
+    final manager = SherpaModelManager(
+      spec: _spec(archiveBytes),
+      client: client,
+      supportDirectory: support,
+      freeSpaceProvider: (_) async => 1024,
+    );
+    await expectLater(
+      manager.download(),
+      throwsA(
+        isA<TtsException>().having(
+          (e) => e.message,
+          'message',
+          contains('可用空间不足'),
+        ),
+      ),
+    );
+    expect(requested, isFalse);
+  });
+
   test('镜像失败时回退官方源，镜像必须 https', () async {
     final requests = <String>[];
     final client = MockClient((request) async {

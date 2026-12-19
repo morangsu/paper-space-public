@@ -251,6 +251,10 @@ final appRouter = GoRouter(
           chapter: state.uri.queryParameters['chapter'],
           wrongOnly: state.uri.queryParameters['wrong'] == '1',
           questionId: state.uri.queryParameters['questionId'],
+          questionIds: (state.uri.queryParameters['ids'] ?? '')
+              .split(',')
+              .where((id) => id.isNotEmpty)
+              .toList(growable: false),
           resume: state.uri.queryParameters['resume'] == '1',
           shuffleOrder: state.uri.queryParameters['shuffle'] == '1',
           unansweredOnly: state.uri.queryParameters['unanswered'] == '1',

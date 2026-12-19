@@ -28,6 +28,7 @@ class AppSettings {
     this.ttsMirrorUrl = '',
     this.ttsCloudConsent = false,
     this.reviewInputMode = ReviewInputMode.normal,
+    this.lastBackupAt,
   });
 
   final AppThemeMode themeMode;
@@ -69,6 +70,9 @@ class AppSettings {
   /// v3.24 默写/听写：复习页的输入方式，默认普通复习。
   final ReviewInputMode reviewInputMode;
 
+  /// 最近一次完整备份导出成功的时间（毫秒 Unix 时间戳）；用于总览备份提醒。
+  final int? lastBackupAt;
+
   /// 启动页对应的路由。
   String get startLocation => switch (startPage) {
     'review' => '/review',
@@ -102,6 +106,7 @@ class AppSettings {
     String? ttsMirrorUrl,
     bool? ttsCloudConsent,
     ReviewInputMode? reviewInputMode,
+    int? lastBackupAt,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     fontScale: fontScale ?? this.fontScale,
@@ -127,6 +132,7 @@ class AppSettings {
     ttsMirrorUrl: ttsMirrorUrl ?? this.ttsMirrorUrl,
     ttsCloudConsent: ttsCloudConsent ?? this.ttsCloudConsent,
     reviewInputMode: reviewInputMode ?? this.reviewInputMode,
+    lastBackupAt: lastBackupAt ?? this.lastBackupAt,
   );
 }
 
@@ -163,6 +169,7 @@ class DriftSettingsRepository implements SettingsRepository {
   static const _ttsMirrorUrlKey = 'tts_mirror_url';
   static const _ttsCloudConsentKey = 'tts_cloud_consent';
   static const _reviewInputModeKey = 'review_input_mode';
+  static const _lastBackupAtKey = 'last_backup_at';
 
   @override
   Future<AppSettings> load() async {
@@ -200,6 +207,7 @@ class DriftSettingsRepository implements SettingsRepository {
       ttsMirrorUrl: map[_ttsMirrorUrlKey] ?? '',
       ttsCloudConsent: map[_ttsCloudConsentKey] == 'true',
       reviewInputMode: ReviewInputMode.fromWire(map[_reviewInputModeKey]),
+      lastBackupAt: int.tryParse(map[_lastBackupAtKey] ?? ''),
     );
   }
 
@@ -243,6 +251,9 @@ class DriftSettingsRepository implements SettingsRepository {
         settings.ttsCloudConsent ? 'true' : 'false',
       );
       await _put(_reviewInputModeKey, settings.reviewInputMode.wire);
+      if (settings.lastBackupAt != null) {
+        await _put(_lastBackupAtKey, settings.lastBackupAt.toString());
+      }
     });
   }
 

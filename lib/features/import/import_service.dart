@@ -12,6 +12,7 @@ import '../cards/models.dart';
 import '../cards/templates.dart';
 import 'apkg_reader.dart';
 import 'csv_parser.dart';
+import 'markdown_parser.dart';
 import 'models.dart';
 
 /// §6.3 导入编排：解析在后台 isolate，写库在主 isolate 的事务里分批完成。
@@ -58,12 +59,17 @@ class ImportService {
     required int deckId,
   }) async {
     final extension = p.extension(fileName).toLowerCase();
-    if (extension != '.apkg' && extension != '.csv') {
-      throw const ApkgFailure('只支持 .apkg 与 .csv');
+    if (extension != '.apkg' &&
+        extension != '.csv' &&
+        extension != '.md' &&
+        extension != '.markdown') {
+      throw const ApkgFailure('只支持 .apkg、.csv 与 .md/.markdown');
     }
-    final parsed = await Isolate.run(
-      () => extension == '.apkg' ? parseApkgBytes(bytes) : parseCsvBytes(bytes),
-    );
+    final parsed = await Isolate.run(() {
+      if (extension == '.apkg') return parseApkgBytes(bytes);
+      if (extension == '.csv') return parseCsvBytes(bytes);
+      return parseMarkdownBytes(bytes);
+    });
 
     // 音频先落盘再算去重键：去重键里带的是 `media:<name>`，
     // 名字落定之后两条卡才算得出一致的键。

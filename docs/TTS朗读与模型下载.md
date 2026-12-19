@@ -44,6 +44,7 @@
 
 - Azure 设置区新增「保存并测试连接」：先保存当前 Region/Key（Key 仍只进安全存储），再读取 Azure 音色；成功提示「Azure 连接成功，读到 N 个音色」，失败显示可读错误。
 - Kokoro 模型下载在有进度时显示「下载中 N%」，下载/导入/删除失败统一用红色错误文字（不再靠错误文本是否包含「失败」判断）；「试听当前引擎」执行期间禁用，避免连点抢占播放。
+- 模型下载支持**取消**（保留 `.download.part` 部分文件，按钮改为「继续下载模型」）、**断点续传**（HTTP Range；服务端不支持 Range 时自动从头下载）与**空间预检**（约需 400MB，空间不足时在发请求前报错）。取消不是失败，不显示红色错误；下载/校验/删除失败仍保留现有错误处理。
 - 合成音频缓存上限 64 MB，每次写入后从最旧文件开始裁剪，刚写入的当前音频不删；仍可在设置页手动「清除朗读缓存」。缓存不进入备份/同步，也不含 Key。
 - Edge 在线引擎已移除，不再有 Edge 试听/live 测试；其余测试不依赖外网。
 - 人工听辨不在自动测试内，统一见 [`docs/发布前验证与人工听辨清单.md`](发布前验证与人工听辨清单.md) §3。
@@ -87,8 +88,8 @@
 ## 5 测试与验证（2026-12-19）
 
 - `flutter analyze --no-pub` → No issues。
-- `flutter test --no-pub` → **803 通过 / 4 跳过**（4 个 live 用例默认跳过：真实 WebDAV / GitHub / Gitee / 主数据同步）；TTS 相关新增 43 条；旧 `tts_engine=edge` 回退测试 1 条；另有依赖/构建测试 2 条、Bug 回归 2 条（TTS 音色竞态、模拟考交卷失败循环）与刷题布局 1 条。LGPL 专项测试已随 Edge 移除删除。
-- 本地 release 构建（2026-12-19 晚，Edge 已移除并含 Bug 修复）：`flutter build apk --release --no-pub` 成功，APK **92.3MB / 96,762,927 字节**（SHA-256 `0564454a…`），版本仍为 `3.22.0+31`，正式 release 签名 `25b3dbfc…`，只含 arm64-v8a；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；APK 内已无 `LICENSES/` assets；构建已启用 AGP Built-in Kotlin，不再输出 KGP 警告。
+- `flutter test --no-pub` → **817 通过 / 4 跳过**（4 个 live 用例默认跳过：真实 WebDAV / GitHub / Gitee / 主数据同步）；TTS 相关新增 43 条；模型下载取消/续传/空间预检 3 条 + 继续下载文案 1 条；旧 `tts_engine=edge` 回退 1 条；另有依赖/构建 2 条、Bug 回归 2 条、刷题布局 1 条、Markdown 5 条、模拟考 3 条、备份提醒 3 条。LGPL 专项测试已随 Edge 移除删除。
+- 本地 release 构建（2026-12-19 晚，含体验补全与设计冻结）：`flutter build apk --release --no-pub` 成功，APK **92.3MB / 96,828,559 字节**（SHA-256 `fdb2ff37…`），版本仍为 `3.22.0+31`，正式 release 签名 `25b3dbfc…`，只含 arm64-v8a；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；APK 内已无 `LICENSES/` assets；构建已启用 AGP Built-in Kotlin，不再输出 KGP 警告。
 - vivo V2148A（Android 13）实测：
   - 最终包同签名覆盖安装，启动进入总览，无崩溃；
   - 系统引擎试听按钮点击后无错误提示；

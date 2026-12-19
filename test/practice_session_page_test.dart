@@ -102,6 +102,23 @@ void main() {
     expect(find.text('2+2=?'), findsOneWidget);
   });
 
+  testWidgets('指定 questionIds 时只练这些题并保持给定顺序', (tester) async {
+    final store = MemoryPracticeStore(_data());
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [practiceStoreProvider.overrideWithValue(store)],
+        child: MaterialApp(
+          theme: buildPaperTheme(c: paperLight, brightness: Brightness.light),
+          home: const PracticeSessionPage(bankId: 'b1', questionIds: ['q2']),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('2+2=?'), findsOneWidget);
+    expect(find.text('1+1=?'), findsNothing);
+    expect(find.textContaining('第 1 / 1 题'), findsOneWidget);
+  });
+
   testWidgets('断点续刷跳过已答题目，显示下一题', (tester) async {
     final data = _data().copyWith(
       activeSession: const PracticeActiveSession(

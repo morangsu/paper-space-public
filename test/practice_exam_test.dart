@@ -6,6 +6,7 @@ import 'package:paper_space/features/practice/practice_exam.dart';
 import 'package:paper_space/features/practice/practice_models.dart';
 import 'package:paper_space/features/practice/practice_repository.dart';
 import 'package:paper_space/features/practice/practice_sqlite_store.dart';
+import 'package:paper_space/features/practice/practice_stats.dart';
 import 'package:paper_space/features/practice/practice_store.dart';
 
 PracticeBank practiceBank() => const PracticeBank(
@@ -258,6 +259,26 @@ void main() {
     expect(decoded.examHistory.single.id, 'r1');
     expect(decoded.examHistory.single.correct, 1);
     expect(decoded.examHistory.single.total, 4);
+  });
+
+  test('模拟考记录 CSV 导出摘要与错题 ID', () {
+    final record = gradePracticeExam(
+      bank: practiceBank(),
+      session: _session(
+        answers: const {
+          'q1': PracticeExamAnswer(selectedOptions: [1]),
+          'q2': PracticeExamAnswer(selectedOptions: [0, 2]),
+        },
+      ),
+      submittedAt: 2000,
+      autoSubmitted: false,
+      id: 'r1',
+    );
+    final csv = buildExamHistoryCsv(PracticeData(examHistory: [record]));
+    expect(csv, contains('模考测试'));
+    expect(csv, contains('50.0%'));
+    expect(csv, contains('q3 q4'));
+    expect(csv, contains('否'));
   });
 
   test('DriftPracticeStore 持久化模拟考 meta，旧 meta 损坏时忽略不阻断', () async {

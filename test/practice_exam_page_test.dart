@@ -140,6 +140,11 @@ void main() {
     expect(find.text('错题回顾（1）'), findsOneWidget);
     expect(find.text('第 2 题'), findsOneWidget);
     expect(find.text('未作答'), findsWidgets);
+    expect(
+      find.byKey(const ValueKey('practice-exam-redo-wrong')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('重练本次错题'), findsOneWidget);
     final data = await store.load();
     final q2 = data.statsFor('b1', 'q2');
     expect(q2.wrong, 1);
@@ -287,6 +292,17 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('最近模拟考'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('practice-export-exam-history')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('practice-exam-record-r1')));
+    await tester.pumpAndSettle();
+    expect(find.text('模拟考记录'), findsOneWidget);
+    expect(find.text('2+2=?'), findsOneWidget);
+    expect(find.byKey(const ValueKey('exam-record-redo')), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(
       find.text('模拟考（限时组卷）'),

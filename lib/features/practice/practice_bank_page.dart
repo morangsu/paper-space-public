@@ -54,6 +54,7 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
     String? chapter,
     bool wrongOnly = false,
     String? questionId,
+    List<String>? questionIds,
     bool resume = false,
     bool shuffle = false,
     bool unansweredOnly = false,
@@ -66,6 +67,9 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
       if (chapter != null) params['chapter'] = chapter;
       if (wrongOnly) params['wrong'] = '1';
       if (questionId != null) params['questionId'] = questionId;
+      if (questionIds != null && questionIds.isNotEmpty) {
+        params['ids'] = questionIds.join(',');
+      }
       if (shuffle) params['shuffle'] = '1';
       if (unansweredOnly) params['unanswered'] = '1';
       if (weakness != null) params['weak'] = weakness.wire;
@@ -370,6 +374,145 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('重置失败：$e')));
+    }
+  }
+
+  Future<void> _showExamRecord(
+    PracticeBank bank,
+    PracticeExamRecord record,
+  ) async {
+    final wrongIds = record.results
+        .where((result) => !result.correct)
+        .map((result) => result.questionId)
+        .toList(growable: false);
+    final redo = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        final t = PaperTheme.of(sheetContext);
+        return SafeArea(
+          child: ConstrainedBox(
+            key: const ValueKey('exam-record-sheet'),
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.85,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 8, 4),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          '模拟考记录',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '关闭',
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Text(
+                    '${record.bankTitle}${record.chapter == null ? '' : ' · ${record.chapter}'}'
+                    ' · 得分率 ${(record.scoreRate * 100).toStringAsFixed(0)}%'
+                    ' · 答对 ${record.correct}/${record.total} · 未作答 ${record.unanswered}'
+                    '${record.autoSubmitted ? ' · 自动交卷' : ''}\n'
+                    '交卷：${_formatExamTime(record.submittedAt)} · 用时 ${(record.durationMs / 1000).round()} 秒',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.6,
+                      color: t.colors.hint,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                    itemCount: record.results.length,
+                    itemBuilder: (context, index) {
+                      final result = record.results[index];
+                      final question = bank.questionById(result.questionId);
+                      final label = result.correct
+                          ? '正确'
+                          : (result.answered ? '错误' : '未作答');
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '第 ${index + 1} 题 · $label · ${result.chapter}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: result.correct
+                                    ? t.colors.success
+                                    : t.colors.danger,
+                              ),
+                            ),
+                            if (question != null) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                question.stem,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  height: 1.5,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 2),
+                            Text(
+                              result.answered
+                                  ? '你的答案：${result.userAnswer}'
+                                  : '未作答',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: t.colors.text2,
+                              ),
+                            ),
+                            if (question != null)
+                              Text(
+                                '正确答案：${question.correctAnswerDisplay}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: t.colors.success,
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                if (wrongIds.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('exam-record-redo'),
+                      onPressed: () => Navigator.of(sheetContext).pop(true),
+                      icon: const Icon(Icons.replay_rounded, size: 18),
+                      label: Text('重练本次错题（${wrongIds.length}）'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (redo == true && mounted) {
+      await _startSession(bank, questionIds: wrongIds);
     }
   }
 
@@ -888,24 +1031,53 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
                 ),
                 const SizedBox(height: 6),
                 for (final record in examHistory)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${record.correct}/${record.total} 题 · '
-                            '${(record.scoreRate * 100).toStringAsFixed(0)}%',
-                            style: const TextStyle(fontSize: 13),
+                  InkWell(
+                    key: ValueKey('practice-exam-record-${record.id}'),
+                    onTap: () => _showExamRecord(bank, record),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${record.correct}/${record.total} 题 · '
+                              '${(record.scoreRate * 100).toStringAsFixed(0)}%',
+                              style: const TextStyle(fontSize: 13),
+                            ),
                           ),
-                        ),
-                        Text(
-                          _formatExamTime(record.submittedAt),
-                          style: TextStyle(fontSize: 12, color: t.colors.hint),
-                        ),
-                      ],
+                          Text(
+                            _formatExamTime(record.submittedAt),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: t.colors.hint,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.chevron_right,
+                            size: 18,
+                            color: t.colors.hint,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
+                const SizedBox(height: 4),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    key: const ValueKey('practice-export-exam-history'),
+                    onPressed: _exporting
+                        ? null
+                        : () => _exportCsv(
+                            fileName: 'practice_exam_history',
+                            csv: buildExamHistoryCsv(data, bankId: bank.id),
+                            subject: '纸间 · 模拟考记录',
+                          ),
+                    icon: const Icon(Icons.table_chart_outlined, size: 18),
+                    label: const Text('导出模拟考记录 CSV'),
+                  ),
+                ),
               ],
             ),
           ),

@@ -24,6 +24,7 @@ class PracticeSessionPage extends ConsumerStatefulWidget {
     this.chapter,
     this.wrongOnly = false,
     this.questionId,
+    this.questionIds = const [],
     this.resume = false,
     this.shuffleOrder = false,
     this.unansweredOnly = false,
@@ -34,6 +35,9 @@ class PracticeSessionPage extends ConsumerStatefulWidget {
   final String? chapter;
   final bool wrongOnly;
   final String? questionId;
+
+  /// 指定题目顺序（模拟考错题重练）；为空时按常规筛选。
+  final List<String> questionIds;
   final bool resume;
   final bool shuffleOrder;
   final bool unansweredOnly;
@@ -125,7 +129,13 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
       }
       if (active == null) {
         questions = bank.questions.toList(growable: false);
-        if (widget.questionId != null) {
+        if (widget.questionIds.isNotEmpty) {
+          final byId = {for (final q in bank.questions) q.id: q};
+          questions = [
+            for (final id in widget.questionIds)
+              if (byId[id] != null) byId[id]!,
+          ];
+        } else if (widget.questionId != null) {
           questions = questions
               .where((q) => q.id == widget.questionId)
               .toList(growable: false);

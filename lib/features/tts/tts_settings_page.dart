@@ -30,6 +30,8 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
   bool _modelError = false;
   double _modelProgress = 0;
   String? _modelMessage;
+  int _modelPartialBytes = 0;
+  TtsDownloadCancelToken? _downloadCancel;
   SherpaModelStatus? _modelStatus;
   bool _voicesLoading = false;
   bool _sampleBusy = false;
@@ -71,9 +73,14 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
 
   Future<void> _refreshModelStatus() async {
     try {
-      final status = await ref.read(sherpaModelManagerProvider).status();
+      final manager = ref.read(sherpaModelManagerProvider);
+      final status = await manager.status();
+      final partial = await manager.partialDownloadBytes();
       if (!mounted) return;
-      setState(() => _modelStatus = status);
+      setState(() {
+        _modelStatus = status;
+        _modelPartialBytes = partial;
+      });
     } catch (e) {
       if (!mounted) return;
       setState(
@@ -201,22 +208,26 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
   }
 
   Future<void> _downloadModel() async {
+    if (_modelBusy) return;
     final mirror = _mirrorController.text.trim();
     await ref
         .read(settingsProvider.notifier)
         .mutate((s) => s.copyWith(ttsMirrorUrl: mirror));
     if (!mounted) return;
+    final cancelToken = TtsDownloadCancelToken();
     setState(() {
       _modelBusy = true;
       _modelProgress = 0;
       _modelError = false;
       _modelMessage = null;
+      _downloadCancel = cancelToken;
     });
     try {
       await ref
           .read(sherpaModelManagerProvider)
           .download(
             mirrorUrl: mirror,
+            cancelToken: cancelToken,
             onProgress: (received, total) {
               if (!mounted || total <= 0) return;
               final progress = (received / total).clamp(0.0, 1.0);
@@ -233,6 +244,14 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
         _modelMessage = '模型已下载并通过 SHA-256 校验';
       });
       await _refreshModelStatus();
+    } on TtsDownloadCancelled {
+      if (!mounted) return;
+      setState(() {
+        _modelBusy = false;
+        _modelError = false;
+        _modelMessage = '已暂停下载；已保留进度，可点「继续下载」恢复';
+      });
+      await _refreshModelStatus();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -240,7 +259,20 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
         _modelError = true;
         _modelMessage = '$e';
       });
+      await _refreshModelStatus();
+    } finally {
+      _downloadCancel = null;
     }
+  }
+
+  void _cancelDownload() {
+    final token = _downloadCancel;
+    token?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _downloadCancel = null;
+      _modelMessage = '正在取消下载…';
+    });
   }
 
   Future<void> _importModel() async {
@@ -912,6 +944,16 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
                                 spacing: 8,
                                 runSpacing: 8,
                                 children: [
+                                  if (_modelBusy && _downloadCancel != null)
+                                    OutlinedButton.icon(
+                                      key: const ValueKey('tts-sherpa-cancel'),
+                                      onPressed: _cancelDownload,
+                                      icon: const Icon(
+                                        Icons.stop_circle_outlined,
+                                        size: 18,
+                                      ),
+                                      label: const Text('取消下载'),
+                                    ),
                                   FilledButton.icon(
                                     key: const ValueKey('tts-sherpa-download'),
                                     onPressed: _modelBusy
@@ -922,7 +964,11 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
                                       size: 18,
                                     ),
                                     label: Text(
-                                      modelInstalled ? '重新下载模型' : '下载模型',
+                                      modelInstalled
+                                          ? '重新下载模型'
+                                          : (_modelPartialBytes > 0
+                                                ? '继续下载模型'
+                                                : '下载模型'),
                                     ),
                                   ),
                                   OutlinedButton.icon(

@@ -947,11 +947,27 @@ class _PracticeExamPageState extends ConsumerState<PracticeExamPage> {
                           ),
                         ),
                         const SizedBox(height: 8),
-                        if (wrongResults.isNotEmpty)
+                        if (wrongResults.isNotEmpty) ...[
                           for (final result in wrongResults) ...[
                             _buildWrongReview(context, t, result),
                             const SizedBox(height: 8),
                           ],
+                          OutlinedButton.icon(
+                            key: const ValueKey('practice-exam-redo-wrong'),
+                            onPressed: () {
+                              final ids = wrongResults
+                                  .map((result) => result.questionId)
+                                  .join(',');
+                              final query = Uri(queryParameters: {'ids': ids})
+                                  .query;
+                              context.push(
+                                '/practice/session/${record.bankId}?$query',
+                              );
+                            },
+                            icon: const Icon(Icons.replay_rounded, size: 18),
+                            label: Text('重练本次错题（${wrongResults.length}）'),
+                          ),
+                        ],
                         const SizedBox(height: 12),
                         FilledButton(
                           onPressed: () => context.pop(),

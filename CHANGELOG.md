@@ -2,6 +2,16 @@
 
 ## 未发布（pending）
 
+**体验补全与设计冻结（2026-12-19 晚）**
+
+- Markdown / Obsidian 导入：`.md`/`.markdown` 支持单行 `问题::答案` 与 `Q:/A:`、`问题：/答案：` 块；忽略 frontmatter/标题/code fence/`#flashcard` 标签；媒体/空答案跳过并报告。说明见 `docs/Markdown导入说明.md`。
+- 同步页新增版本兼容提醒卡：当前 App 版本、Argon2id 信封 v3、两端需同版本、schema 3 旧版回退默认、旧 PBKDF2 包仍可读取。
+- Kokoro 模型下载：取消（保留 `.part`，按钮改「继续下载模型」）、HTTP Range 断点续传（服务端不支持则从头）、约 400MB 空间预检；取消不算错误。
+- 模拟考结果：成绩页/记录详情新增「重练本次错题」；题库页最近记录可点开逐题详情；新增当前题库模拟考记录 CSV 导出；刷题会话支持指定 `questionIds`。
+- 数据安全：记录 `last_backup_at`；总览在有卡片且从未备份或超过 14 天时显示备份提醒，可一键进入数据页导出。
+- **设计冻结**：新增 `docs/设计冻结-v3.23.md`；v3.23 发布前只做 Bug/安全/兼容/文档与发布收口，不新增功能/页面/引擎/导入格式/同步协议；新功能需用户明确解冻并放 v3.24+。
+- 测试：`flutter analyze --no-pub` No issues；`flutter test --no-pub` **817 通过 / 4 跳过**；release APK **92.3MB / 96,828,559 字节**，SHA-256 `fdb2ff3788159443cce825d370a4b412a87ed003073780e6f3afee5fde1589f4`，`3.22.0+31`，正式签名 `25b3dbfc…`。vivo V2148A 备份到 `build/backup_phone_enhancements_20261219/data.tar` 后以 root `pm install -r --skip-verification` 安装成功，冷启动 `TotalTime: 586 ms`。
+
 **刷题页按钮固定槽位（2026-12-19 晚）**
 
 - 普通刷题页（`PracticeSessionPage`）的「提交答案 / AI 判分」与提交后的「下一题 / 查看本次结果」占用同一个按钮槽位；提交后按钮不位移。

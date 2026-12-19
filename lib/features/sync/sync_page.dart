@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/app_version.dart';
 import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
@@ -398,6 +399,8 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                       padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
                       children: [
                         _statusCard(t, settings),
+                        const SizedBox(height: 16),
+                        _compatCard(t),
                         const SizedBox(height: 16),
                         _mediumCard(t, settings),
                         const SizedBox(height: 16),
@@ -986,6 +989,42 @@ class _SyncPageState extends ConsumerState<SyncPage> {
                 : '${result.totalRows} 行数据，已用口令加密',
           ),
           _line(t, '时间', formatStamp(result.at.toLocal())),
+        ],
+      ),
+    );
+  }
+
+  Widget _compatCard(PaperTheme t) {
+    return PaperCard(
+      key: const ValueKey('sync-compat-card'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, size: 18, color: t.colors.warning),
+              const SizedBox(width: 6),
+              const Text(
+                '版本兼容提醒',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '当前 App $appVersionString · 同步信封 v$argon2EnvelopeVersion（Argon2id）。',
+            style: TextStyle(fontSize: 11, color: t.colors.text2),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '升级后请把所有参与同步的设备都更新到同版本再推送/合并：旧版 App 无法解开 Argon2id 新包；旧 PBKDF2 包仍可读取。'
+            'FSRS 自定义权重使用 schema 3，旧版读取会回退默认权重。同步不会自动探测对端 App 版本；遇到「版本高于本机支持」时请先升级对端或本机。',
+            style: TextStyle(
+              fontSize: 11,
+              height: 1.6,
+              color: t.colors.hint,
+            ),
+          ),
         ],
       ),
     );

@@ -27,15 +27,22 @@ class _FakeModelManager extends SherpaModelManager {
   Future<SherpaModelStatus> status() async =>
       SherpaModelStatus(installed: installed, directory: '/tmp/test-kokoro');
 
+  int partialBytes = 0;
+
+  @override
+  Future<int> partialDownloadBytes() async => partialBytes;
+
   @override
   Future<void> download({
     String? mirrorUrl,
     void Function(int received, int total)? onProgress,
+    TtsDownloadCancelToken? cancelToken,
   }) async {
     downloadCalls++;
     onProgress?.call(1, 2);
     onProgress?.call(2, 2);
     installed = true;
+    partialBytes = 0;
   }
 
   @override
@@ -97,10 +104,10 @@ class _FakeTtsService extends TtsService {
   }
 }
 
-Future<_Harness> _pump(WidgetTester tester) async {
+Future<_Harness> _pump(WidgetTester tester, {int initialPartial = 0}) async {
   final db = AppDatabase.inMemory();
   final secrets = InMemoryTtsSecretStore();
-  final manager = _FakeModelManager();
+  final manager = _FakeModelManager()..partialBytes = initialPartial;
   final tts = _FakeTtsService(
     settings: () => const AppSettings(),
     secrets: secrets,
@@ -264,6 +271,13 @@ void main() {
     expect(await h.manager.status().then((s) => s.installed), isTrue);
   });
 
+  testWidgets('已有部分下载文件时按钮显示继续下载模型', (tester) async {
+    await _pump(tester, initialPartial: 4096);
+    await _selectEngine(tester, 'Kokoro 离线');
+    final download = find.byKey(const ValueKey('tts-sherpa-download'));
+    await _scrollTo(tester, download);
+    expect(find.text('继续下载模型'), findsOneWidget);
+  });
   testWidgets('Azure Key 只写安全存储，不进入 app_settings', (tester) async {
     final h = await _pump(tester);
     await _selectEngine(tester, 'Azure 在线');

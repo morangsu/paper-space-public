@@ -11,6 +11,20 @@ import 'package:path_provider/path_provider.dart';
 
 import 'tts_models.dart';
 
+/// 下载取消令牌：UI 取消后，下载循环在下一个 chunk 边界停止并保留部分文件。
+class TtsDownloadCancelToken {
+  bool _cancelled = false;
+
+  bool get isCancelled => _cancelled;
+
+  void cancel() => _cancelled = true;
+}
+
+/// 用户主动取消下载（区别于网络/校验失败；不按错误红字处理）。
+class TtsDownloadCancelled extends TtsException {
+  const TtsDownloadCancelled() : super('已取消模型下载');
+}
+
 /// 一个离线模型包的强校验清单。
 ///
 /// 只接受清单里这一份官方包；镜像或用户导入的文件必须字节一致（SHA-256），
@@ -91,14 +105,22 @@ class SherpaModelManager {
     this.spec = kKokoroInt8ModelSpec,
     http.Client? client,
     Future<Directory> Function()? supportDirectory,
+    Future<int?> Function(Directory)? freeSpaceProvider,
   }) : _client = client,
-       _supportDirectory = supportDirectory;
+       _supportDirectory = supportDirectory,
+       _freeSpaceProvider = freeSpaceProvider;
 
   final SherpaModelSpec spec;
   final http.Client? _client;
   final Future<Directory> Function()? _supportDirectory;
 
+  /// 测试注入；生产默认用 `df -Pk`，失败时返回 null 并跳过空间预检。
+  final Future<int?> Function(Directory)? _freeSpaceProvider;
+
   static const _maxExtractedBytes = 400 * 1024 * 1024;
+
+  /// 下载压缩包 + 解压 + 安全余量：约 400MB。
+  static const _minimumDownloadFreeBytes = 400 * 1024 * 1024;
 
   Future<Directory> _support() async =>
       _supportDirectory?.call() ?? getApplicationSupportDirectory();
@@ -111,6 +133,39 @@ class SherpaModelManager {
   Future<Directory> _tempDirectory() async {
     final support = await _support();
     return Directory(p.join(support.path, 'tts', 'tmp'));
+  }
+
+  Future<File> _partialFile() async {
+    final tempDir = await _tempDirectory();
+    return File(p.join(tempDir.path, '${spec.id}.download.part'));
+  }
+
+  /// 尚未完成的下载字节数（用于「继续下载」文案与断点续传）。
+  Future<int> partialDownloadBytes() async {
+    final file = await _partialFile();
+    return await file.exists() ? file.length() : 0;
+  }
+
+  Future<int?> _freeSpace(Directory directory) async {
+    final provider = _freeSpaceProvider;
+    if (provider != null) return provider(directory);
+    if (!(Platform.isAndroid || Platform.isLinux || Platform.isMacOS)) {
+      return null;
+    }
+    try {
+      final result = await Process.run('df', ['-Pk', directory.path]);
+      if (result.exitCode != 0) return null;
+      final output = '${result.stdout}';
+      final matches = RegExp(
+        r'^\S+\s+\d+\s+\d+\s+(\d+)\s+\d+%',
+        multiLine: true,
+      ).allMatches(output).toList(growable: false);
+      if (matches.isEmpty) return null;
+      return int.parse(matches.last.group(1)!) * 1024;
+    } catch (_) {
+      // 有意降级：df 不可用/输出异常时不做空间预检，仍由下载/解压失败报错兜底。
+      return null;
+    }
   }
 
   Future<SherpaModelStatus> status() async {
@@ -152,6 +207,7 @@ class SherpaModelManager {
   Future<void> download({
     String? mirrorUrl,
     void Function(int received, int total)? onProgress,
+    TtsDownloadCancelToken? cancelToken,
   }) async {
     final urls = <Uri>[];
     void addCandidate(Uri? uri) {
@@ -165,17 +221,36 @@ class SherpaModelManager {
     addCandidate(Uri.parse(spec.downloadUrl));
     final tempDir = await _tempDirectory();
     await tempDir.create(recursive: true);
-    final tempFile = File(p.join(tempDir.path, '${spec.id}.download.tar.bz2'));
+    final free = await _freeSpace(tempDir);
+    if (free != null && free < _minimumDownloadFreeBytes) {
+      final mb = (free / (1024 * 1024)).round();
+      throw TtsException('设备可用空间不足：下载并解压约需 400MB，当前仅约 ${mb}MB');
+    }
+    final partFile = await _partialFile();
     Object? lastError;
     for (final uri in urls) {
+      if (cancelToken?.isCancelled == true) throw const TtsDownloadCancelled();
       try {
-        await _downloadOne(uri, tempFile, onProgress);
-        await _installArchive(tempFile);
-        await _deleteIfExists(tempFile);
+        await _downloadOne(uri, partFile, onProgress, cancelToken);
+        if (cancelToken?.isCancelled == true) {
+          throw const TtsDownloadCancelled();
+        }
+        await _installArchive(partFile);
+        await _deleteIfExists(partFile);
         return;
+      } on TtsDownloadCancelled {
+        // 用户主动取消：保留 .part，下次继续下载可断点续传。
+        rethrow;
       } catch (e) {
         lastError = e;
-        await _deleteIfExists(tempFile);
+        // 大小/SHA 不符说明这份数据不可信，删除后再换下一条线路；
+        // 网络中断则保留部分文件，供下一次续传。
+        if (e is TtsException &&
+            (e.message.contains('大小不符') ||
+                e.message.contains('SHA-256') ||
+                e.message.contains('断点'))) {
+          await _deleteIfExists(partFile);
+        }
       }
     }
     if (lastError is TtsException) throw lastError;
@@ -186,43 +261,73 @@ class SherpaModelManager {
     Uri uri,
     File target,
     void Function(int received, int total)? onProgress,
+    TtsDownloadCancelToken? cancelToken,
   ) async {
     final client = _client ?? http.Client();
     final ownClient = _client == null;
     try {
+      var existing = await target.exists() ? await target.length() : 0;
+      if (existing >= spec.sizeBytes) {
+        // 上一轮已下完但安装失败：重新下载，避免对已完成文件发非法 Range。
+        await target.delete();
+        existing = 0;
+      }
+      final offset = existing;
       final request = http.Request('GET', uri);
+      if (offset > 0) request.headers['range'] = 'bytes=$offset-';
       final response = await client
           .send(request)
           .timeout(const Duration(seconds: 60));
-      if (response.statusCode != 200) {
+      final int start;
+      if (response.statusCode == 206) {
+        final contentRange = response.headers['content-range'] ?? '';
+        final match = RegExp(r'bytes\s+(\d+)-(\d+)/(\d+)')
+            .firstMatch(contentRange);
+        if (match == null ||
+            int.parse(match.group(1)!) != offset ||
+            int.parse(match.group(3)!) != spec.sizeBytes) {
+          await response.stream.drain<void>();
+          throw const TtsException('服务器返回的断点范围不正确');
+        }
+        start = offset;
+      } else if (response.statusCode == 200) {
+        // 服务端不支持 Range 时退回从头下载。
+        start = 0;
+      } else {
         await response.stream.drain<void>();
         throw TtsException('模型下载失败：HTTP ${response.statusCode}');
       }
-      final total = response.contentLength ?? spec.sizeBytes;
-      final sink = target.openWrite();
-      var received = 0;
-      final digestSink = _DigestSink();
-      final hashSink = sha256.startChunkedConversion(digestSink);
+      final sink = target.openWrite(
+        mode: start > 0 ? FileMode.append : FileMode.write,
+      );
+      var received = start;
       try {
         await for (final chunk in response.stream.timeout(
           const Duration(seconds: 60),
         )) {
+          if (cancelToken?.isCancelled == true) {
+            throw const TtsDownloadCancelled();
+          }
           received += chunk.length;
+          if (received > spec.sizeBytes) {
+            throw TtsException('模型文件大小不符（收到超过 ${spec.sizeBytes} 字节）');
+          }
           sink.add(chunk);
-          hashSink.add(chunk);
-          onProgress?.call(received, total);
+          onProgress?.call(received, spec.sizeBytes);
         }
         await sink.flush();
         await sink.close();
-        hashSink.close();
       } catch (_) {
         await sink.close();
         rethrow;
       }
+      if (cancelToken?.isCancelled == true) throw const TtsDownloadCancelled();
       if (received != spec.sizeBytes) {
-        throw TtsException('模型文件大小不符（收到 $received 字节，应为 ${spec.sizeBytes}）');
+        throw TtsException(
+          '模型下载中断（已收到 $received / ${spec.sizeBytes} 字节），可继续下载',
+        );
       }
-      final digest = digestSink.value?.toString();
+      final digest = await _sha256File(target);
       if (digest != spec.sha256) {
         throw const TtsException('模型文件 SHA-256 校验失败，已拒绝安装');
       }
@@ -250,6 +355,7 @@ class SherpaModelManager {
       throw const TtsException('模型包 SHA-256 校验失败，已拒绝导入');
     }
     await _installArchive(archive);
+    await _deleteIfExists(await _partialFile());
   }
 
   Future<void> _installArchive(File archive) async {
