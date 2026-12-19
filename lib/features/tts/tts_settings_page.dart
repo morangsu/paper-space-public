@@ -876,8 +876,8 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
                                 key: const ValueKey('tts-mirror-field'),
                                 controller: _mirrorController,
                                 decoration: const InputDecoration(
-                                  labelText: '镜像下载 URL（可选，必须是 https）',
-                                  hintText: '留空使用官方 GitHub Release',
+                                  labelText: '自定义镜像 URL（可选，必须是 https）',
+                                  hintText: '留空：内置镜像优先，最后回退官方 GitHub',
                                 ),
                               ),
                               const SizedBox(height: 8),
@@ -919,7 +919,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
                               ),
                               const SizedBox(height: 6),
                               Text(
-                                '官方包：kokoro-int8-multi-lang-v1_1.tar.bz2；镜像或导入文件必须与官方 SHA-256 完全一致才会被接受。模型不会自动下载。',
+                                '官方包：kokoro-int8-multi-lang-v1_1.tar.bz2；下载优先尝试内置镜像再回退官方 GitHub，自定义镜像与导入文件同样必须通过官方 SHA-256 校验。模型不会自动下载。',
                                 style: TextStyle(
                                   fontSize: 11,
                                   height: 1.6,

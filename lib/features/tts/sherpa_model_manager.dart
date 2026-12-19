@@ -28,6 +28,7 @@ class SherpaModelSpec {
     required this.tokensFile,
     required this.lexiconFiles,
     required this.espeakDataDirectory,
+    this.mirrorUrls = const [],
   });
 
   final String id;
@@ -41,6 +42,10 @@ class SherpaModelSpec {
   final String tokensFile;
   final List<String> lexiconFiles;
   final String espeakDataDirectory;
+
+  /// 内置镜像（按优先级）；都失败后才回退 [downloadUrl] 官方源。
+  /// 所有候选都受同一份大小与 SHA-256 校验约束。
+  final List<String> mirrorUrls;
 }
 
 /// Kokoro v1.1-zh int8：中文 + 英文，103 个音色，Apache-2.0。
@@ -59,6 +64,11 @@ const kKokoroInt8ModelSpec = SherpaModelSpec(
   tokensFile: 'tokens.txt',
   lexiconFiles: ['lexicon-us-en.txt', 'lexicon-zh.txt'],
   espeakDataDirectory: 'espeak-ng-data',
+  mirrorUrls: [
+    'https://gh-proxy.com/https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2',
+    'https://ghproxy.net/https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2',
+    'https://gh-proxy.org/https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2',
+  ],
 );
 
 class SherpaModelStatus {
@@ -135,15 +145,24 @@ class SherpaModelManager {
     return uri;
   }
 
-  /// 下载官方模型；可选镜像地址必须返回字节一致的官方包。
+  /// 下载官方模型：显式镜像 → 内置镜像 → 官方源；每个候选都必须返回
+  /// 字节一致的官方包（大小与 SHA-256 校验）。
   ///
   /// 只有用户触发调用；不会在 App 启动、切换页面或选引擎时自动执行。
   Future<void> download({
     String? mirrorUrl,
     void Function(int received, int total)? onProgress,
   }) async {
-    final mirror = _mirrorUri(mirrorUrl);
-    final urls = <Uri>[?mirror, Uri.parse(spec.downloadUrl)];
+    final urls = <Uri>[];
+    void addCandidate(Uri? uri) {
+      if (uri != null && !urls.contains(uri)) urls.add(uri);
+    }
+
+    addCandidate(_mirrorUri(mirrorUrl));
+    for (final mirror in spec.mirrorUrls) {
+      addCandidate(_mirrorUri(mirror));
+    }
+    addCandidate(Uri.parse(spec.downloadUrl));
     final tempDir = await _tempDirectory();
     await tempDir.create(recursive: true);
     final tempFile = File(p.join(tempDir.path, '${spec.id}.download.tar.bz2'));

@@ -29,7 +29,11 @@ Uint8List _buildArchive() {
   );
 }
 
-SherpaModelSpec _spec(Uint8List bytes, {String? digest}) => SherpaModelSpec(
+SherpaModelSpec _spec(
+  Uint8List bytes, {
+  String? digest,
+  List<String> mirrorUrls = const [],
+}) => SherpaModelSpec(
   id: 'test-model',
   archiveName: 'test-model.tar.bz2',
   downloadUrl: 'https://example.com/test-model.tar.bz2',
@@ -41,6 +45,7 @@ SherpaModelSpec _spec(Uint8List bytes, {String? digest}) => SherpaModelSpec(
   tokensFile: 'tokens.txt',
   lexiconFiles: const ['lexicon-us-en.txt', 'lexicon-zh.txt'],
   espeakDataDirectory: 'espeak-ng-data',
+  mirrorUrls: mirrorUrls,
 );
 
 void main() {
@@ -73,6 +78,13 @@ void main() {
       '259c9c8bc906d6078e4e0570421885dabb68b539c2f970fcbb890a58eeaf3e9c',
     );
     expect(kKokoroInt8ModelSpec.lexiconFiles, contains('lexicon-zh.txt'));
+    expect(kKokoroInt8ModelSpec.mirrorUrls, isNotEmpty);
+    expect(
+      kKokoroInt8ModelSpec.mirrorUrls.every(
+        (url) => Uri.parse(url).scheme == 'https',
+      ),
+      isTrue,
+    );
   });
 
   test('导入官方字节：校验后解压到应用支持目录并可删除', () async {
@@ -160,6 +172,55 @@ void main() {
     );
     expect(requests, [
       'https://mirror.example/test-model.tar.bz2',
+      'https://example.com/test-model.tar.bz2',
+    ]);
+    expect((await manager.status()).installed, isTrue);
+  });
+
+  test('内置镜像按优先级优先，第一个成功时不访问官方源', () async {
+    final requests = <String>[];
+    final client = MockClient((request) async {
+      requests.add(request.url.toString());
+      return http.Response.bytes(archiveBytes, 200);
+    });
+    final manager = SherpaModelManager(
+      spec: _spec(
+        archiveBytes,
+        mirrorUrls: const [
+          'https://mirror1.example/test-model.tar.bz2',
+          'https://mirror2.example/test-model.tar.bz2',
+        ],
+      ),
+      client: client,
+      supportDirectory: support,
+    );
+    await manager.download();
+    expect(requests, ['https://mirror1.example/test-model.tar.bz2']);
+    expect((await manager.status()).installed, isTrue);
+  });
+
+  test('内置镜像全部失败后才回退官方源', () async {
+    final requests = <String>[];
+    final client = MockClient((request) async {
+      requests.add(request.url.toString());
+      if (requests.length <= 2) return http.Response('bad gateway', 502);
+      return http.Response.bytes(archiveBytes, 200);
+    });
+    final manager = SherpaModelManager(
+      spec: _spec(
+        archiveBytes,
+        mirrorUrls: const [
+          'https://mirror1.example/test-model.tar.bz2',
+          'https://mirror2.example/test-model.tar.bz2',
+        ],
+      ),
+      client: client,
+      supportDirectory: support,
+    );
+    await manager.download();
+    expect(requests, [
+      'https://mirror1.example/test-model.tar.bz2',
+      'https://mirror2.example/test-model.tar.bz2',
       'https://example.com/test-model.tar.bz2',
     ]);
     expect((await manager.status()).installed, isTrue);
