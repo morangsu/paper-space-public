@@ -15,6 +15,8 @@ import '../features/cards/library_page.dart';
 import '../features/decks/deck_detail_page.dart';
 import '../features/decks/deck_settings_page.dart';
 import '../features/decks/decks_page.dart';
+import '../features/decks/models.dart';
+import '../features/review/fsrs_optimizer_page.dart';
 import '../core/onboarding_gate.dart';
 import '../features/error/error_page.dart';
 import '../features/import/import_page.dart';
@@ -24,10 +26,12 @@ import '../features/ocr/scan_result_page.dart';
 import '../features/onboarding/onboarding_page.dart';
 import '../features/overview/overview_page.dart';
 import '../features/practice/practice_bank_page.dart';
+import '../features/practice/practice_exam_page.dart';
 import '../features/practice/practice_import.dart';
 import '../features/practice/practice_page.dart';
 import '../features/practice/practice_session_page.dart';
 import '../features/practice/practice_sync_page.dart';
+import '../features/practice/practice_weakness.dart';
 import '../features/review/mix_result_page.dart';
 import '../features/review/mix_session_page.dart';
 import '../features/review/review_page.dart';
@@ -35,6 +39,7 @@ import '../features/review/session_page.dart';
 import '../features/settings/reminder_page.dart';
 import '../features/settings/settings_detail_pages.dart';
 import '../features/settings/settings_page.dart';
+import '../features/tts/tts_settings_page.dart';
 import '../features/stats/stats_page.dart';
 import '../features/sync/sync_page.dart';
 import '../features/tags/tags_page.dart';
@@ -190,6 +195,18 @@ final appRouter = GoRouter(
       ),
     ),
     GoRoute(
+      path: '/deck/:id/fsrs',
+      builder: (context, state) {
+        final extra = state.extra;
+        return ShelledPage(
+          child: FsrsOptimizerPage(
+            deckId: int.parse(state.pathParameters['id']!),
+            initialConfig: extra is DeckConfig ? extra : null,
+          ),
+        );
+      },
+    ),
+    GoRoute(
       path: '/card/:id',
       builder: (context, state) => ShelledPage(
         child: CardDetailPage(cardId: int.parse(state.pathParameters['id']!)),
@@ -234,9 +251,30 @@ final appRouter = GoRouter(
           chapter: state.uri.queryParameters['chapter'],
           wrongOnly: state.uri.queryParameters['wrong'] == '1',
           questionId: state.uri.queryParameters['questionId'],
+          questionIds: (state.uri.queryParameters['ids'] ?? '')
+              .split(',')
+              .where((id) => id.isNotEmpty)
+              .toList(growable: false),
           resume: state.uri.queryParameters['resume'] == '1',
           shuffleOrder: state.uri.queryParameters['shuffle'] == '1',
           unansweredOnly: state.uri.queryParameters['unanswered'] == '1',
+          weakness: PracticeWeaknessType.fromWire(
+            state.uri.queryParameters['weak'],
+          ),
+        ),
+      ),
+    ),
+    GoRoute(
+      path: '/practice/exam/:id',
+      builder: (context, state) => ShelledPage(
+        child: PracticeExamPage(
+          bankId: state.pathParameters['id']!,
+          chapter: state.uri.queryParameters['chapter'],
+          count: int.tryParse(state.uri.queryParameters['count'] ?? '') ?? 20,
+          timeLimitMinutes:
+              int.tryParse(state.uri.queryParameters['minutes'] ?? '') ?? 20,
+          shuffle: state.uri.queryParameters['shuffle'] != '0',
+          resume: state.uri.queryParameters['resume'] == '1',
         ),
       ),
     ),
@@ -327,6 +365,10 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/settings/reminder',
       builder: (context, state) => const ShelledPage(child: ReminderPage()),
+    ),
+    GoRoute(
+      path: '/settings/tts',
+      builder: (context, state) => const ShelledPage(child: TtsSettingsPage()),
     ),
     GoRoute(
       path: '/settings/appearance',

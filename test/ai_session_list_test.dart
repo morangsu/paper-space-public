@@ -94,6 +94,16 @@ void main() {
     expect(await store.loadWideSessionList(), isFalse);
   });
 
+  testWidgets('设置·AI 本地模型显示 OCR 已就绪，不再显示 v3 开放', (tester) async {
+    await tester.pumpWidget(wrap(const AiSettingsPage()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('PP-OCRv6_small'), findsOneWidget);
+    expect(find.text('已就绪'), findsNWidgets(2));
+    expect(find.text('本地 OCR 已启用（PP-OCRv6 small int8，不联网）。'), findsOneWidget);
+    expect(find.text('v3 开放'), findsNothing);
+  });
+
   testWidgets('宽屏出现常驻列，窄屏没有（窄屏留抽屉入口）', (tester) async {
     final session = await repo.createSession(title: '线粒体是什么');
     sizeTo(tester, 1400, 900);

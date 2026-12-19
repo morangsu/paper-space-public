@@ -58,12 +58,11 @@ packages:
     source: hosted
     version: "6.8.1"
   audioplayers_android:
-    dependency: transitive
+    dependency: "direct overridden"
     description:
-      name: audioplayers_android
-      sha256: f5ff5b15620fbab8cb0849e9636c48e2b96c3f0f71723bbbe2ad3c761b205f05
-      url: "https://pub.flutter-io.cn"
-    source: hosted
+      path: "third_party/audioplayers_android"
+      relative: true
+    source: path
     version: "5.3.0"
   audioplayers_darwin:
     dependency: transitive
@@ -365,10 +364,10 @@ packages:
     dependency: transitive
     description:
       name: equatable
-      sha256: ea36e500cbf0ec18361deabca755434f73e42fe53c5130021c7e2d6b5ebe1702
+      sha256: "3bce007a596ff8b3119c45d68aaef631272537c03d30e5d4534dd24bf4c5eaa2"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "3.0.0"
+    version: "2.1.0"
   fake_async:
     dependency: transitive
     description:
@@ -486,6 +485,14 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  flutter_azure_tts:
+    dependency: "direct main"
+    description:
+      name: flutter_azure_tts
+      sha256: "130b1bb36de0ef5e090d76d172920b63e7381fd85eb6acf76a2cbbc6de2859ea"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "1.0.0"
   flutter_driver:
     dependency: transitive
     description: flutter
@@ -503,42 +510,42 @@ packages:
     dependency: "direct main"
     description:
       name: flutter_local_notifications
-      sha256: fd5fc8966a8b34337ac182dc394f3506139b69d8138d4e9e174a13d6468adcd4
+      sha256: cc29d7a6fd2487ae9e62f8f8bfe1a57a38cf7fa929b15bcbf6caed760c07829f
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "22.3.3"
+    version: "23.2.0"
   flutter_local_notifications_linux:
     dependency: transitive
     description:
       name: flutter_local_notifications_linux
-      sha256: "3b89a4bf095fa5f8a99beeabf982c5bd506c3ad25e7b9e61da945e994dc5b615"
+      sha256: bcbcf3c15e33b6866805092308f5f6ef27e1191874f6a92ef59213a0812a79a2
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "8.0.2"
+    version: "9.0.0"
   flutter_local_notifications_platform_interface:
     dependency: transitive
     description:
       name: flutter_local_notifications_platform_interface
-      sha256: "43c3761d916c9bd3d5c7ebbc44d82f4990329840c0c5d62ad5260cc1b5d399bd"
+      sha256: "4a49db4ce3d633ebc85c85b5fa959572600ec10bd097419c454579444308a0a0"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "12.2.0"
+    version: "13.0.0"
   flutter_local_notifications_web:
     dependency: transitive
     description:
       name: flutter_local_notifications_web
-      sha256: "516afaf97a2d1e67a036c6617321b00d205d72f7a67b6eccf936cd565f985878"
+      sha256: "6643bc279ad092f27e1cbb036efd38de7e836709a679cbd876f7dda65ab9f278"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "1.0.0"
+    version: "2.1.1"
   flutter_local_notifications_windows:
     dependency: transitive
     description:
       name: flutter_local_notifications_windows
-      sha256: "6f43bdd03b171b7a90f22647506fea33e2bb12294b7c7c7a3d690e960a382945"
+      sha256: b020302f4163596b3896284e9b92832bb18b3cf66d38f18d563a9c341c9e7e55
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "3.1.1"
+    version: "4.1.0"
   flutter_localizations:
     dependency: "direct main"
     description: flutter
@@ -547,10 +554,9 @@ packages:
   flutter_onnxruntime:
     dependency: "direct main"
     description:
-      name: flutter_onnxruntime
-      sha256: "90559bd5bfb8c45164dd23a2df92eea2577b6df27385a2046032b44d17be4a8b"
-      url: "https://pub.flutter-io.cn"
-    source: hosted
+      path: "third_party/flutter_onnxruntime"
+      relative: true
+    source: path
     version: "1.10.0"
   flutter_plugin_android_lifecycle:
     dependency: transitive
@@ -629,6 +635,13 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "5.1.1"
+  flutter_tts:
+    dependency: "direct main"
+    description:
+      path: "third_party/flutter_tts"
+      relative: true
+    source: path
+    version: "4.2.5"
   flutter_web_plugins:
     dependency: transitive
     description: flutter
@@ -642,6 +655,14 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "2.0.1"
+  fsrs_dart:
+    dependency: "direct main"
+    description:
+      name: fsrs_dart
+      sha256: "9781cc4fb9b3b0fe5433e3c42dd7796c4e15b079f41356a1439ceddd8f56a9a5"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "0.3.0"
   fuchsia_remote_debug_protocol:
     dependency: transitive
     description: flutter
@@ -659,10 +680,10 @@ packages:
     dependency: "direct main"
     description:
       name: go_router
-      sha256: b86ef3b76bdc2d22b8080d8e09218d22f636150b55eacf45dd203a94113b190a
+      sha256: e6a22be350fee0b36b17cbb9f786fec804d314b9187149353877a575ef25ef2c
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "18.2.0"
+    version: "18.2.1"
   graphs:
     dependency: transitive
     description:
@@ -904,10 +925,10 @@ packages:
     dependency: "direct main"
     description:
       name: material_ui
-      sha256: a18af9f26adffed477925df0217e9a34e0ec932c5a67cc5588a7fa1e21e1cad7
+      sha256: "78e38fa3f51c5210da9f4880a5ced6104286d03bec9852bc36339f204e80c626"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "1.13.0"
+    version: "1.14.0"
   meta:
     dependency: transitive
     description:
@@ -932,6 +953,14 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "0.19.6"
+  native_toolchain_rust:
+    dependency: transitive
+    description:
+      name: native_toolchain_rust
+      sha256: "4ebc247bc86c687e7f1a3eaff359cba9d9f9e6fcb9305da04c0c51dd2c751064"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "1.1.2"
   objective_c:
     dependency: transitive
     description:
@@ -960,10 +989,10 @@ packages:
     dependency: "direct main"
     description:
       name: path_provider
-      sha256: a7f4874f987173da295a61c181b8ee71dab59b332a486b391babf26a1b884825
+      sha256: "0c96a414722bb63f2aa059adef62ff675bb019630b02d45813aedd09669fd413"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "2.1.6"
+    version: "2.1.7"
   path_provider_android:
     dependency: transitive
     description:
@@ -1103,10 +1132,9 @@ packages:
   rusto_flutter:
     dependency: "direct main"
     description:
-      name: rusto_flutter
-      sha256: c5114833982418d47ba1fe184331e250810755d137378dd4c57eb8115ecca747
-      url: "https://pub.flutter-io.cn"
-    source: hosted
+      path: "third_party/rusto_flutter"
+      relative: true
+    source: path
     version: "0.4.1"
   share_plus:
     dependency: "direct main"
@@ -1140,6 +1168,86 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "3.0.0"
+  sherpa_onnx:
+    dependency: "direct main"
+    description:
+      name: sherpa_onnx
+      sha256: d890890e71eb3d3f32f40871df1b412e457bf82f1fd27094f7fdab0e285d8536
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "2.0.4"
+  sherpa_onnx_android_arm64:
+    dependency: transitive
+    description:
+      name: sherpa_onnx_android_arm64
+      sha256: "8aab5f9db91711210e61eb059ac9f15d674101f595136a96aa07fc9feab84e92"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "2.0.4"
+  sherpa_onnx_android_armeabi:
+    dependency: transitive
+    description:
+      name: sherpa_onnx_android_armeabi
+      sha256: bd7750930cfa8248eae0249ef360b93e4ca59f1f783ebb08d11205078ea9f12c
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "2.0.4"
+  sherpa_onnx_android_x86:
+    dependency: transitive
+    description:
+      name: sherpa_onnx_android_x86
+      sha256: "74559bcf881a3643e05c36043f48de6a329a3c061d1e1935c622129b019db3a0"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "2.0.4"
+  sherpa_onnx_android_x86_64:
+    dependency: transitive
+    description:
+      name: sherpa_onnx_android_x86_64
+      sha256: "9492bc2c14f1ad28bc338786371312ab852e0ddf9cea5f0bd21744f6d1dcca8e"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "2.0.4"
+  sherpa_onnx_ios:
+    dependency: transitive
+    description:
+      name: sherpa_onnx_ios
+      sha256: "80e6a595155acdcf12fa5027668b697979e97ae2b9cda05de640fa5b4e386a07"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "2.0.4"
+  sherpa_onnx_linux:
+    dependency: transitive
+    description:
+      name: sherpa_onnx_linux
+      sha256: "7f35e104b32975f61bb29a812d97fba4544c3de9ea82eb0403ba10299eeabe49"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "2.0.4"
+  sherpa_onnx_macos:
+    dependency: transitive
+    description:
+      name: sherpa_onnx_macos
+      sha256: "2ac069adc9a24f51c09d81b3fbb9dd0def250ee4d756f735b07cd8b31a97f5c7"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "2.0.4"
+  sherpa_onnx_web:
+    dependency: transitive
+    description:
+      name: sherpa_onnx_web
+      sha256: "428dfe500214efcdbac22cb449f1e77f52bd0907bedecba91fc2cb1a7a4196c5"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "2.0.4"
+  sherpa_onnx_windows:
+    dependency: transitive
+    description:
+      name: sherpa_onnx_windows
+      sha256: "775ce795b307bec27889e7776f4394fb3a89a11175e470e82be4c7aecf634683"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "2.0.4"
   sky_engine:
     dependency: transitive
     description: flutter
@@ -1169,14 +1277,6 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "3.9.3"
-  sqlite3_flutter_libs:
-    dependency: "direct main"
-    description:
-      name: sqlite3_flutter_libs
-      sha256: "3ed7553eee7bb368f8950f58ba29f634e06e813c029aff6a0d60862b96de8454"
-      url: "https://pub.flutter-io.cn"
-    source: hosted
-    version: "0.6.0+eol"
   sqlparser:
     dependency: transitive
     description:
@@ -1265,6 +1365,14 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "0.11.2"
+  toml:
+    dependency: transitive
+    description:
+      name: toml
+      sha256: "35a35f782228656a2af31e8c73d1353cc4ef3d683fd68af1111b44631879c05e"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "0.18.0"
   typed_data:
     dependency: transitive
     description:

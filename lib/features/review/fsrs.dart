@@ -5,6 +5,7 @@ import 'package:fsrs/fsrs.dart' as fsrs;
 import '../../core/format.dart';
 import '../cards/models.dart';
 import '../decks/models.dart';
+import 'fsrs_parameters.dart';
 
 /// 四档评分（§6.2.3）。
 enum Grade {
@@ -112,11 +113,18 @@ abstract interface class FsrsEngine {
 /// ① enableFuzzing 固定 false；② 同日 Hard 不降低 stability（对齐 py-fsrs 6.3.4 / fsrs-rs 7.0.0）。
 class FsrsV6Engine implements FsrsEngine {
   FsrsV6Engine(this.config)
-    : _scheduler = fsrs.Scheduler(
-        parameters: fsrs.defaultParameters,
+    : _parameters = List<double>.unmodifiable(
+        effectiveFsrsParameters(config.fsrsParameters),
+      ),
+      _scheduler = fsrs.Scheduler(
+        parameters: effectiveFsrsParameters(config.fsrsParameters),
         desiredRetention: config.desiredRetention,
-        learningSteps: [for (final m in config.learningStepsMin) Duration(minutes: m)],
-        relearningSteps: [for (final m in config.relearnStepsMin) Duration(minutes: m)],
+        learningSteps: [
+          for (final m in config.learningStepsMin) Duration(minutes: m),
+        ],
+        relearningSteps: [
+          for (final m in config.relearnStepsMin) Duration(minutes: m),
+        ],
         maximumInterval: maximumInterval,
         enableFuzzing: false,
       );
@@ -124,13 +132,14 @@ class FsrsV6Engine implements FsrsEngine {
   static const int maximumInterval = 36500;
 
   final DeckConfig config;
+  final List<double> _parameters;
   final fsrs.Scheduler _scheduler;
 
   @override
   String get version => '6';
 
   @override
-  double get decay => -fsrs.defaultParameters[20];
+  double get decay => -_parameters[20];
 
   @override
   ({double stability, double difficulty}) initial(Grade grade) {
@@ -156,7 +165,8 @@ class FsrsV6Engine implements FsrsEngine {
   @override
   double intervalFor(double stability) {
     final factor = math.pow(0.9, 1 / decay).toDouble() - 1;
-    final raw = stability / factor * (math.pow(config.desiredRetention, 1 / decay) - 1);
+    final raw =
+        stability / factor * (math.pow(config.desiredRetention, 1 / decay) - 1);
     final days = raw.round();
     return days.clamp(1, maximumInterval).toDouble();
   }
@@ -170,7 +180,11 @@ class FsrsV6Engine implements FsrsEngine {
     final prevStability = current.stability;
     final prevLastReview = current.lastReview;
     final card = _toFsrsCard(current);
-    final result = _scheduler.reviewCard(card, grade.rating, reviewDateTime: at);
+    final result = _scheduler.reviewCard(
+      card,
+      grade.rating,
+      reviewDateTime: at,
+    );
     var out = result.card;
 
     final sameDay =
@@ -237,7 +251,11 @@ class GradePreview {
   }
 }
 
-List<GradePreview> previewGrades(FsrsEngine engine, FsrsCardSnapshot snapshot, DateTime at) {
+List<GradePreview> previewGrades(
+  FsrsEngine engine,
+  FsrsCardSnapshot snapshot,
+  DateTime at,
+) {
   return [
     for (final grade in Grade.values)
       () {

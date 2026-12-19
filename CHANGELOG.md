@@ -1,5 +1,195 @@
 # 更新记录
 
+## 3.23.0 — 2026-12-19（待发布）
+
+**发布收口与 3.23.0 候选包**
+
+- 版本升至 `3.23.0+32`；`flutter analyze --no-pub` No issues；`flutter test --no-pub` **820 通过 / 4 跳过**。
+- release APK **96,828,487 字节 / 92.3MB**，SHA-256 `f327a7c8591a5109767b6de0a3b9f430c93184e315bc78a78c0f9fc95540cf0c`，`3.23.0` / `32`，正式签名 `25b3dbfc…`，arm64-v8a；APK Signature Scheme v2 验证通过；`allowBackup=false`，含 `INTERNET`、`POST_NOTIFICATIONS`；APK 内无 `assets/flutter_assets/LICENSES/` assets。
+- vivo V2148A：备份到 `build/backup_phone_v323_20261219/data.tar`（159,744 字节）后以 root 执行 `pm install -r --skip-verification` 覆盖安装成功；冷启动 `TotalTime: 487 ms`；SQLite `integrity_check=ok`、`user_version=8`，数据保留（测试机为空库）。
+- 升级路径：vivo 上从已发布正式包 v3.22.0（`versionCode=31`）覆盖安装到 3.23.0+32 成功；旧包冷启动 671 ms，新包覆盖后冷启动 594 ms，测试机为空库。
+- **Kokoro 模型安装闪退修复**：用户真机测试反馈「模型下载完成后导入前闪退」。根因是 `archive` 的 bzip2 解压 147MB→约 215MB 在 UI isolate 执行，阻塞主线程触发 ANR；同时 `.download.part` 已完整时仍会删除重下。修复：解压移到 `Isolate.run` 后台 isolate，启动时清理上次残留的 `extract_*` 目录，完整且 SHA-256 通过的 `.part` 直接安装。新增 2 条回归测试（完整 .part 直接安装、校验失败重新下载）；vivo 真机重新安装修复包后模型安装成功、中文/英文试听生成 WAV、无崩溃。
+- **设置·AI 的 OCR 状态修正**：本地模型卡片里 `PP-OCRv6_small` 仍显示「v3 开放」和禁用图标，实际 OCR 已在 v3.4 提供；改为「已就绪」+ 成功图标，并补「本地 OCR 已启用（PP-OCRv6 small int8，不联网）」说明。新增 1 条组件回归测试。
+- 4 个 live 同步测试已用临时私有仓库/WebDAV 实测通过：GitHub `morangsu/paper-space-sync-live-20261219`、Gitee `morangsu/paper-space-sync-live-20261219`（测试包已清理，仓库待用户删除）、坚果云 WebDAV 单端与三端（测试文件已清理，空目录因服务端拒绝 DELETE 保留）。
+- 用户人工听辨：系统语音、Azure、复习自动朗读（Azure）、听写（Azure）通过；Kokoro 中文/英文原为「下载后闪退」，修复后真机安装与合成通过，音质听辨待用户确认。
+- 华为 DBY-W09（Android 12）：备份到 `build/backup_tablet_v323_20261219/data.tar`（2,194,944 字节）后 root 覆盖安装 3.23.0+32 成功；冷启动 `TotalTime: 347 ms`；SQLite `integrity_check=ok`、`user_version=8`。
+- Argon2id 真机计时：华为 DBY-W09 生产参数（64 MiB / 3 次 / 4 并行）封包 **4458 ms** / 解封 **3533 ms**（1000 字节 JSON 载荷）；临时 integration_test 已删除，`pubspec.lock` 已还原。
+- App 层双机同步（WebDAV，vivo + 华为）：手机保存本机包 35,484 KB；平板合并新增 1024 篇笔记/1024 张卡；手机复习 1 张卡后冷启动自动同步，平板冷启动自动同步合并到 1 条复习日志（reps=1），双方均上传包。平板启动日志出现一次 `SyncIoException`，但数据已合并并上传；测试包已删除，设备已恢复「同步文件」并关闭自动同步。
+- 旧版互通：尝试 v3.22.0（PBKDF2）与新版包互通未完成（旧版启动自动同步报 `SyncIoException`，UI 自动化无法触发手动合并）；按用户指示放弃旧版互通，不再作为发布门槛。
+- 新增 `docs/v3.24-待办.md`：记录 Azure TTS 默认语速省略 `<prosody>` 的计费优化（每次约省 30 个计费字符），留待 v3.24 解冻后处理。
+- 待用户执行：人工听辨、Azure 真实 Key 实测、Argon2id 真机耗时/旧版互通、双机真实云端自动同步等，见 `docs/发布前验证与人工听辨清单.md`。
+- CI：AI 显示修正后 workflow_dispatch run `50502908317`（head `0e5c0ea`）`analyze-and-test` success（3 分 48 秒）、`build-release-apk` success（9 分 45 秒）；此前 Kokoro 修复 run `50500182405`（head `447748b`）两个 job 也 success。
+
+**体验补全与设计冻结（2026-12-19 晚）**
+
+- Markdown / Obsidian 导入：`.md`/`.markdown` 支持单行 `问题::答案` 与 `Q:/A:`、`问题：/答案：` 块；忽略 frontmatter/标题/code fence/`#flashcard` 标签；媒体/空答案跳过并报告。说明见 `docs/Markdown导入说明.md`。
+- 同步页新增版本兼容提醒卡：当前 App 版本、Argon2id 信封 v3、两端需同版本、schema 3 旧版回退默认、旧 PBKDF2 包仍可读取。
+- Kokoro 模型下载：取消（保留 `.part`，按钮改「继续下载模型」）、HTTP Range 断点续传（服务端不支持则从头）、约 400MB 空间预检；取消不算错误。
+- 模拟考结果：成绩页/记录详情新增「重练本次错题」；题库页最近记录可点开逐题详情；新增当前题库模拟考记录 CSV 导出；刷题会话支持指定 `questionIds`。
+- 数据安全：记录 `last_backup_at`；总览在有卡片且从未备份或超过 14 天时显示备份提醒，可一键进入数据页导出。
+- **设计冻结**：新增 `docs/设计冻结-v3.23.md`；v3.23 发布前只做 Bug/安全/兼容/文档与发布收口，不新增功能/页面/引擎/导入格式/同步协议；新功能需用户明确解冻并放 v3.24+。
+- 测试：`flutter analyze --no-pub` No issues；`flutter test --no-pub` **817 通过 / 4 跳过**；release APK **92.3MB / 96,828,559 字节**，SHA-256 `fdb2ff3788159443cce825d370a4b412a87ed003073780e6f3afee5fde1589f4`，`3.22.0+31`，正式签名 `25b3dbfc…`。vivo V2148A 备份到 `build/backup_phone_enhancements_20261219/data.tar` 后以 root `pm install -r --skip-verification` 安装成功，冷启动 `TotalTime: 586 ms`。
+
+**刷题页按钮固定槽位（2026-12-19 晚）**
+
+- 普通刷题页（`PracticeSessionPage`）的「提交答案 / AI 判分」与提交后的「下一题 / 查看本次结果」占用同一个按钮槽位；提交后按钮不位移。
+- 客观题结果卡（你的答案/正确答案/解析）与主观题评分/参考答案统一移到按钮下方；模拟考页、判分与数据逻辑不变；手动评分保留。
+- 新增 360×800 布局回归测试（提交前后主按钮 left/top 不变、正确答案在按钮下方、点下一题仍前进）。
+- 验证：`flutter analyze --no-pub` No issues；`flutter test --no-pub` **803 通过 / 4 跳过**；release APK **92.3MB / 96,762,927 字节**，SHA-256 `0922c64932ed78eec7fc4bee41b16569e1cd360f971d9be517d5fda7d73b593e`，`3.22.0+31`，正式签名 `25b3dbfc…`，arm64-v8a。vivo V2148A 备份后以 root `pm install -r --skip-verification` 安装成功，冷启动 `TotalTime: 682 ms`。
+
+**Bug 检查与修复（2026-12-19 晚）**
+
+- 模拟考：修复限时到点自动交卷失败时的自动重试循环。原 catch 无条件 `_startTimer()`，剩余时间 ≤0 时会立即再次自动交卷；现仅在剩余 >0 时重启，已到点失败保留页面供手动重试。新增回归测试（一次性失败仓库，断言不会自动重试）。
+- TTS 设置：修复切换引擎时旧的音色列表请求晚到污染新引擎的问题。增加 `_voicesRequest` 代次，切换时递增并复位 loading，晚到结果丢弃；新增 Completer 延迟请求回归测试。
+- 其余审查项（KDF 参数上限可被远端放大、模型安装 fallback 非原子）暂列为风险观察，详见 `docs/Bug检查记录-v3.23.md`。
+- 验证：`dart analyze --fatal-infos` / `flutter analyze --no-pub` No issues；`flutter test --no-pub` **802 通过 / 4 跳过**；release APK **92.3MB / 96,762,927 字节**，SHA-256 `0564454a93312868174dc400817755f9fd0c642a4f1667862890d618b9b895c8`，版本 `3.22.0+31`，正式签名 `25b3dbfc…`，arm64-v8a。vivo V2148A 备份后以 root `pm install -r --skip-verification` 安装成功，冷启动 `TotalTime: 601 ms`，SQLite/WAL 保留。
+
+**移除 Edge 在线引擎（2026-12-19 晚）**
+
+- 决定：移除 `flutter_edge_tts` 与 Edge 在线朗读。原因是其 Edge v2 认证片段为 LGPL-3.0-or-later、Dart AOT 静态编入导致合规需长期维护，且 Edge 是非官方端点；保留系统语音（默认）、Azure（用户自带 Key）与 Kokoro 离线（模型按需下载/导入）三引擎。
+- 依赖：移除 `flutter_edge_tts` 及其 `dependency_overrides`；`flutter pub get --offline` 同时移除仅由它引入的 `audio_decode`。`pubspec.lock` 现在不含这两个包。
+- 代码：删除 `edge_tts_engine.dart`、`license_notices.dart`；`TtsEngineKind`、`TtsService`、设置页云端同意文案、`AppSettings.ttsEdgeVoice` 与相关测试移除 Edge 分支。旧 `tts_engine=edge` 设置由 `fromWire` 回退系统语音（新增测试）；关于页保留通用“开源许可”入口（Flutter `LicensePage`）。
+- 合规材料：删除 `third_party/flutter_edge_tts/`、`LICENSES/`、Edge live 测试与 LGPL 专用测试；`docs/LGPL合规复核.md` 改为历史决策记录并列出重新引入须重做事项；`THIRD_PARTY_NOTICES.md` 移除 Edge/LGPL 声明。当前无 LGPL/AGPL 依赖。
+- 文档：README、`docs/TTS朗读与模型下载.md`、`docs/发布前验证与人工听辨清单.md`（删除 Edge 人工听辨小节）、`docs/交接-v3.23.md` 同步为三引擎口径。
+- 验证：`flutter analyze --no-pub` No issues；`flutter test --no-pub` **800 通过 / 4 跳过**；release APK **92.3MB / 96,762,927 字节**（SHA-256 `9b9fa34c007a72d0de89b82c21b93bdfb990e3b56bf148ff96eca499f7a96ee5`，`3.22.0+31`，正式签名 `25b3dbfc…`，arm64-v8a），APK 内无 `LICENSES/` assets（此前 97,024,023 字节 → 减少 261,096 字节）。
+- vivo V2148A：先备份 app 数据到 `build/backup_phone_noedge_20261219/data.tar`（147,456 字节），按用户要求以 root 执行 `pm install -r --skip-verification` 安装成功；唤醒后冷启动 `Status: ok`、TotalTime 458 ms，SQLite/WAL 保留。未升版本、未合并 main、未发布。
+
+**LGPL-3.0-or-later 合规复核（flutter_edge_tts，历史记录）**
+
+- 组件事实：`flutter_edge_tts 0.0.3` 的 Edge v2 认证片段（`lib/src/utils/edge_tts_utils.dart`）为 LGPL-3.0-or-later，Copyright (C) 2025 rany；包其余为 MIT；Flutter/Dart AOT 将其静态编入 `libapp.so`，按 LGPLv3 §4(d)(0) 准备对应源码与完整应用源码/重建说明。
+- 仓库：新增 `LICENSES/GPL-3.0.txt`，将 `LICENSES/LGPL-3.0-or-later.txt` 改为 GNU 官方文本；新增 `third_party/flutter_edge_tts/`（未修改库源码，lib/pubspec/LICENSE/NOTICE/README/CHANGELOG/包内 LICENSES）；`dependency_overrides` 指向该目录，`pubspec.lock` 改为 `source: path`，构建直接使用仓库内源码。
+- 应用内：新增 `lib/core/license_notices.dart`，在 `main()` 注册 LGPL 条目（版权、对应源码、GPL/LGPL 全文）；设置 → 关于新增“开源许可与 LGPL 声明”卡片与“查看开源许可与对应源码”按钮；两份许可证作为 assets 打进 APK 并可离线阅读。
+- 文档/测试：新增 `docs/LGPL合规复核.md`（§4(a)–(e) 逐条核对、重建/替换/安装步骤、发布 tag 要求、非法律意见声明）；更新 `THIRD_PARTY_NOTICES.md`、`README.md`、`third_party/README.md`；新增 `test/license_compliance_test.dart`（3 条）与关于页许可页测试（1 条）。
+- 验证：`flutter analyze --no-pub` No issues；`flutter test --no-pub` **803 通过 / 5 跳过**；release APK **92.5MB / 97,024,023 字节**（SHA-256 `cf3b56d5…`，`3.22.0+31`，正式签名 `25b3dbfc…`，arm64-v8a）；APK 内两份许可 assets 已核对。
+- vivo V2148A：先备份 app 数据，按用户要求以 root 执行 `pm install -r --skip-verification` 安装成功；冷启动 `Status: ok`、TotalTime 751 ms，SQLite/WAL 保留。
+- **仍未关闭**：对外发布前需要律师意见；Release tag 必须指向实际构建 APK 的提交并在 Release 页面链接 LGPL 声明/对应源码；商业发行前复核 LGPL §4(e) 的 User Product/Installation Information 是否触发。未升版本、未合并 main、未发布。
+
+**TTS 体验优化与发布前验证（2026-12-19 晚）**
+
+- TTS 设置页：Azure 新增「保存并测试连接」（保存当前 Region/Key 后读取音色，成功/失败提示）；
+  Kokoro 下载显示进度百分比，下载/导入/删除失败统一用红色错误文字；试听执行期间禁用按钮防连点。
+- 合成音频缓存上限 **64 MB**：每次写入后从最旧文件裁剪，保留刚写入的当前音频；仍可在设置页手动清除，缓存不进入备份/同步。
+- 发布前验证：新增默认跳过的真实 Edge 合成 live 用例 `test/edge_tts_live_test.dart`（`EDGE_TTS_LIVE=1`）；
+  主机上通过应用 `EdgeTtsEngine` 封装返回非空 MP3（探针 25,920 字节）；Argon2id 生产参数主机计时约 295/225 ms，旧 PBKDF2 约 678/655 ms。
+- Edge 许可证：新增 `LICENSES/LGPL-3.0-or-later.txt` 与第三方声明，并加许可证守卫测试；该轮尚未完成 LGPL 合规复核（后续见上一条 LGPL 合规复核）。
+- 范围决定：设备矩阵扩展（其他厂商 ROM / Android 14–16）现在和以后都不再排期、不作为发布门槛；
+  需要人工听辨的步骤保留在 `docs/发布前验证与人工听辨清单.md` §3，由用户之后执行。
+- 测试：`flutter analyze --no-pub` No issues；`flutter test --no-pub` **799 通过 / 5 跳过**
+  （新增 3 条通过：缓存裁剪、Azure 测试连接、Edge 许可证守卫；新增 1 个默认跳过的 Edge live 用例）。
+- 本地 release 构建通过：**92.4MB / 96,877,837 字节**（SHA-256 `5ebb8435…`，版本仍为 `3.22.0+31`，正式 release 签名 `25b3dbfc…`，arm64-v8a）；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；无 KGP 警告。
+- vivo V2148A 备份后以 root 权限覆盖安装（绕过安装包验证）成功；冷启动 `Status: ok`、TotalTime 656 ms，SQLite/WAL 数据保留。未升版本、未合并 main、未发布。
+
+**依赖与构建技术债清理（Built-in Kotlin / compileSdk 37 / ONNX 固定）**
+
+- 移除 EOL 且已为空包的 `sqlite3_flutter_libs`（`sqlite3 3.9.3` 通过 hooks 自带原生库）；升级
+  `go_router 18.2.1`、`material_ui 1.14.0`、`path_provider 2.1.7`。
+- 设置 `compileSdk 37` 并升级 `flutter_local_notifications 23.2.0`（只用于权限/渠道查询，排程仍走
+  `AlarmClockPlugin`）；23.x 已迁移 Built-in Kotlin。
+- 启用 AGP 9 Built-in Kotlin 与新 DSL（`android.builtInKotlin=true`、`android.newDsl=true`）；
+  `flutter_tts 4.2.5`、`rusto_flutter 0.4.1`、`flutter_onnxruntime 1.10.0` 使用 `third_party/` 本地补丁移除 KGP 应用；
+  `audioplayers_android 5.3.0` 使用本地补丁移除仅用于上游单测的旧 `android-junit5` Gradle 插件，见 `third_party/README.md`。构建输出不再出现 KGP 警告。
+- 固定 `flutter_onnxruntime 1.10.0` / `sherpa_onnx 2.0.4` / `onnxruntime-android 1.28.0`；
+  `patchSherpaNativeLibs` 增加补丁后旧符号版本残留检查。
+- 测试：`flutter analyze --no-pub` 无问题；`flutter test --no-pub` **796 通过 / 4 跳过**；
+  本地 release 构建 92.3MB（96,812,277 字节），无 KGP 警告；
+  vivo V2148A 真机插件冒烟通过（系统 TTS 语言列表、BGE ONNX 推理、RustO OCR）。
+  Argon2id 生产参数用例的超时从默认 30 秒放宽到 2 分钟，避免 CI 并发下的偶发超时。
+  详见 `docs/技术债清理.md`。
+
+**TTS 朗读引擎（系统 / Edge / Azure / Kokoro 离线）与模型按需下载**
+
+- 设置新增「朗读与听写」页（`/settings/tts`）：总开关（默认关）、引擎（系统语音 / Edge 在线 / Azure 在线 / Kokoro 离线）、
+  首选语言、语速、正面/答案自动朗读、系统音色、Edge/Azure 音色、Azure Key/Region、Kokoro speaker 与镜像地址。
+  设置全部存 `app_settings`，不新增 schema；Azure Key 只存 `flutter_secure_storage`，不进数据库/备份/同步。
+- 新增朗读协调器：系统语音走 `flutter_tts 4.2.5`；Edge 走 `flutter_edge_tts 0.0.3`；Azure 走
+  `flutter_azure_tts 1.0.0`；Kokoro 走 `sherpa_onnx 2.0.4`。云端/离线合成结果按文本+音色+语速缓存为本地音频，
+  系统语音不缓存。TTS 与现有 AudioPlayback 共用 owner，同一时刻只发一种声音，离开复习页/销毁时停止。
+- 复习页/混合复习页顶部新增朗读按钮：未揭示读题目、揭示后读答案；选择题读题干/正确项；填空未揭示把空读作「空白」；
+  朗读前清理 HTML、LaTeX、代码块、URL 与 media 引用。自动朗读由总开关和正面/答案开关共同控制。
+- 云端引擎需要用户先打开「我了解文本会发送到 Microsoft」；首次切换引擎会弹确认。Edge 非官方公开 API，可能随上游变化；
+  系统语音/本地 Kokoro 不联网。复习页与混合复习页新增普通/默写/听写输入模式：默写看题面输入答案，
+  听写听语音输入（需先启用朗读，支持重播与慢速），核对后仍由用户在四档里评分；没有文字答案的卡退回普通模式。
+  复习页底部改为「全局/普通/默写/听写」快速切换胶囊；全局默认存 `app_settings.review_input_mode`，
+  各科目可在「学习参数」覆盖并写入 `decks.config_json.review_input_mode`（省略=跟随全局；`DeckConfig` schema 仍为 3），
+  混合复习按当前卡所属科目生效。
+- Kokoro 模型 **不随 APK 打包**，只在用户点击「下载模型」或「导入模型包」后安装：
+  `kokoro-int8-multi-lang-v1_1.tar.bz2`（147,052,523 字节，解压约 215MB，SHA-256
+  `259c9c8bc906d6078e4e0570421885dabb68b539c2f970fcbb890a58eeaf3e9c`），下载按「自定义 https 镜像 → 内置镜像
+  （gh-proxy.com / ghproxy.net / gh-proxy.org）→ 官方 GitHub 最后回退」，也支持本地导入；不把境外站点直连视为可靠路径；
+  下载/导入前都校验大小与 SHA-256，失败不改动已有模型；不自动下载。模型安装到应用支持目录 `tts/models/`。
+- 构建：`flutter_onnxruntime` 的 ONNX Runtime 1.28.0 与 `sherpa_onnx` 的 1.28.2 符号版本冲突；
+  `android/app/build.gradle.kts` 构建期从 AAR 取 1.28.0 的 `libonnxruntime.so`，并把 sherpa c-api 的
+  `VERS_1.28.2` 版本需求和 ELF hash 对齐到 1.28.0（生成物不进仓库）；同时补充 Android 11+ 的 TTS_SERVICE query。
+  升级 `flutter_onnxruntime` / `sherpa_onnx` 时必须重新验证该补丁。
+- 测试：`flutter analyze --no-pub` 无问题；`flutter test --no-pub` **796 通过 / 4 跳过**（TTS 相关新增 39 条：默写/听写 12 条 + 镜像优先/回退 2 条 + 按科目覆盖/快速切换 3 条）。
+  本地 release 构建约 92.3MB（96,812,277 字节，版本仍为 3.22.0+31，正式 release 签名）。
+- vivo V2148A 实测：同签名覆盖安装启动正常；系统语音试听无错误；手动放置 Kokoro 模型后离线试听成功生成
+  79,376 字节 WAV（测试后已删除手动模型/缓存并恢复为未启用/系统语音）。真实模型下载集成测试通过：仅官方源首次 60s 超时，内置镜像优先后进度 1%→100%、SHA-256 通过并安装，模型目录 215,227,172 字节。Edge/Azure 未实测，模型导入 UI 未做真机走查，未人工听辨音质。
+  详见 `docs/TTS朗读与模型下载.md`。未升版本、未合并 main、未发布。
+
+**同步口令抗离线暴力破解：Argon2id + 高熵随机口令**
+
+- 新同步包改用 Argon2id（m=64 MiB、t=3、p=4、16 字节随机 salt → 32 字节密钥）派生 AES-256-GCM 密钥；
+  信封版本 3，`kdf.alg=argon2id`，携带 `memory_kib`/`iterations`/`parallelism`。旧 PBKDF2-HMAC-SHA256
+  （210000 次）包仍可读取合并；旧版 App 会因版本/KDF 不支持拒绝新包，两台设备需同时升级。
+- 同步页、刷题同步页新增「生成随机口令」（32 位小写十六进制，128 位 CSPRNG）与「复制口令」；
+  口令轮换对话框也可生成随机新口令并自动填入两次；原有至少 6 位校验保留，旧口令仍可用。
+- 复用已有 `cryptography` 2.9.0 的 Argon2id，不新增密码库、不自写密码算法。
+- 测试：`flutter analyze --no-pub` 无问题；`flutter test --no-pub` **725 通过 / 4 跳过**。
+  新增 Argon2id 默认参数/往返、旧 PBKDF2 兼容、参数校验、随机口令生成与同步页按钮测试。
+  主机 benchmark：Argon2id 64 MiB / 3 次 / 4 并行约 0.19–0.29 秒；真机耗时与旧版互通尚未实测。
+  单测通过 `test/flutter_test_config.dart` 注入低成本 Argon2id 避免并发超时；生产默认与 `sync_crypto_test` 显式用例仍为 64 MiB / 3 / 4。
+
+**刷题模拟考与错题弱点分析**
+
+- 题库页新增「模拟考（限时组卷）」：按当前章节范围抽客观题（单选/多选/判断/填空），
+  支持 10/20/30/50/全部题量，限时 10/20/30/45/60 分钟或「不限时」，可选随机抽题；
+  已有未完成模拟考时可「继续考试 / 重新组卷 / 放弃」。
+- 考试中不即时显示对错与解析；支持答题卡、上一题/下一题、倒计时（剩余 ≤60 秒变红）、
+  到点自动交卷；作答与题号自动保存，退出保留进度且计时不暂停；模拟考会话独立保存，
+  不覆盖普通刷题的 `activeSession` 断点。
+- 交卷（手动二次确认）时通过 `PracticeRepository.submitExam` 在单次保存内统一判分、
+  更新每题统计（未作答按答错、`lastAnswer='未作答'`）、写入考试记录（最多 50 条，最新在前）
+  并清空未完成会话；成绩页显示得分率/答对/答错/未作答、章节表现与错题回顾；
+  题库页显示未完成模拟考卡片与最近 3 条记录。
+- 新增错题弱点分析（确定性统计规则）：反复错（答错 ≥3 次）、回生（曾答对 ≥2 次但最近答错）、
+  易忘（作答 ≥2 次且错误率 ≥50%）、新错（仅作答 1 次且答错）、偶错（其余错题）；
+  排除主观题、未答错题与已手动标记掌握题；题库页显示薄弱分布，点类型胶囊按 `weak=<wire>`
+  只练该类错题；练习筛选与统计共用同一分类函数。
+- 持久化：`PracticeData` 新增 `activeExam`/`examHistory`，Drift 存储使用 meta 键
+  `active_exam_v1`/`exam_history_v1`（不新增表、不改 schema v1）；文件 JSON 与刷题备份自动携带；
+  模拟考会话与记录不进入刷题同步包 v3（本机数据）。删除题库、重置统计、重新导入同名题库会清理相关模拟考数据。
+- 新增路由 `/practice/exam/:id`；`/practice/session/:id` 支持 `weak` 参数。文档见
+  `docs/刷题模拟考与薄弱分析.md` 与 `docs/交接-v3.23.md`。
+- 测试：`flutter analyze --no-pub` 无问题；`flutter test --no-pub` **741 通过 / 4 跳过**。
+  新增弱点分类/汇总/筛选（3 条）、模拟考判分/仓储原子交卷/历史上限/清理/JSON 与 Drift meta（6 条）、
+  模拟考页面流程/题库入口/设置/窄屏（6 条）、弱点筛选页面（1 条）。本地 `flutter build apk --release --no-pub` 校验通过（83.0MB，pending 代码/版本仍 3.22.0+31）；未做真机 UI/计时恢复；未升版本/未发布。
+
+**FSRS 自定义权重与实验性参数优化器**
+
+- 学习参数页新增「FSRS 参数（高级）」：导入 21 个权重（JSON 数组或逗号/空格/分号/换行分隔，按 `fsrs` 2.0.1 上下界校验）、
+  复制当前权重、恢复默认；`DeckConfig.fsrsParameters` 写入 `config_json.fsrs_parameters`，
+  `DeckConfig.currentSchemaVersion` 升为 3（旧 schema 1/2 可读，保存写 3；旧版 App 解析 schema 3 会回退默认）。
+  `FsrsV6Engine` 使用自定义权重（含 `initial`/`review`/`decay`/`intervalFor`），默认仍保持 `fsrs` 2.0.1 默认权重。
+- 新增实验性优化器页 `/deck/:id/fsrs`：引入 `fsrs_dart 0.3.0`（官方 `fsrs-rs 7.0.0` FFI，仅用于参数优化/评估，
+  实际调度仍由 `fsrs 2.0.1` 负责）。按当前牌组（含子科目、未删除卡片）的 `review_logs` 映射训练样本：
+  过滤 `card_id IS NULL`/已删除卡，`elapsed` 用相邻 `reviewed_at` 真实时间差（不用 `elapsed_ms`/`elapsed_days`），
+  `state_before` 0→新卡起点、1/2/3→learning/review/relearning，`numRelearningSteps = relearnStepsMin.length`。
+- 门槛与安全：训练样本至少 300 个才调用优化器；`FsrsNotEnoughDataException` 转为「数据不足」提示；
+  训练后 log loss 需比当前参数至少降低 0.001 且 21 个训练参数通过现有调度器边界校验才允许应用；
+  页面展示日志/卡片/样本数、当前/训练后 log loss 与 RMSE bins、训练耗时、训练参数与
+  「S=7天、D=5」已复习卡片四档间隔预览；未达门槛按钮禁用；确认后才写入牌组配置，
+  返回学习参数页后可「撤销上次应用」；离开页面后可用「恢复默认」或重新导入。
+- 依赖与构建：新增 `fsrs_dart 0.3.0`（MIT）、`native_toolchain_rust 1.1.2`、`toml 0.18.0`；
+  原生库来自 `fsrs-rs 7.0.0`（BSD-3-Clause），构建 hook 从 GitHub Release 下载预编译库并做 SHA-256 校验，
+  失败回退 Rust 编译；已登记 `THIRD_PARTY_NOTICES.md`。APK 增加 `lib/arm64-v8a/libfsrs_dart.so`（539,744 字节），
+  本地 release 构建约 83.6MB（87,695,349 字节；pending 代码、版本仍 3.22.0+31）。
+- 测试：`flutter analyze --no-pub` 无问题；`flutter test --no-pub` **755 通过 / 4 跳过**。
+  新增自定义权重解析/校验/schema/引擎/持久化 6 条、优化器服务 2 条、优化器页面 4 条、
+  学习参数页导入/复制/保存/恢复默认与优化器应用/撤销流程 2 条。vivo V2148A 真机覆盖安装本轮 pending release 包
+  （同签名/同 versionCode，数据保留），启动正常；手机当前无科目/日志，未走真机 UI 全流程；真机优化器运行证据来自独立 arm64 探针（1800 item 训练 21ms）。
+  详见 `docs/FSRS参数优化.md`、`docs/FSRS参数优化-spike报告.md` 与 `docs/交接-v3.23.md`。未升版本、未合并 main、未发布。
+
 ## 3.22.0 — 2026-12-18
 
 **刷题 SQLite、选项随机、独立同步（纯文本 + 可选进度）与口令轮换**

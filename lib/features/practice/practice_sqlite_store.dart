@@ -22,6 +22,8 @@ class DriftPracticeStore implements PracticeStore {
 
   static const _legacyMarker = 'legacy_json_migrated_v1';
   static const _activeSessionKey = 'active_session';
+  static const _activeExamKey = 'active_exam_v1';
+  static const _examHistoryKey = 'exam_history_v1';
   static const _aiReasoningKey = 'ai_reasoning_effort';
 
   Future<void> _ensureMigrated() {
@@ -57,6 +59,8 @@ class DriftPracticeStore implements PracticeStore {
       data.banks.isEmpty &&
       data.stats.isEmpty &&
       data.activeSession == null &&
+      data.activeExam == null &&
+      data.examHistory.isEmpty &&
       data.aiReasoningEffort.isEmpty;
 
   Future<bool> _hasBusinessRows() async {
@@ -157,11 +161,44 @@ class DriftPracticeStore implements PracticeStore {
         active = PracticeActiveSession.fromJson(_decodeMap(rawActive, '断点续刷'));
       }
 
+      PracticeExamSession? activeExam;
+      final rawActiveExam = meta[_activeExamKey] ?? '';
+      if (rawActiveExam.isNotEmpty) {
+        try {
+          activeExam = PracticeExamSession.fromJson(
+            _decodeMap(rawActiveExam, '模拟考断点'),
+          );
+        } on PracticeStoreException {
+          // 模拟考断点是本机辅助数据，损坏时忽略，不阻断题库加载。
+        }
+      }
+
+      final examHistory = <PracticeExamRecord>[];
+      final rawHistory = meta[_examHistoryKey] ?? '';
+      if (rawHistory.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(rawHistory);
+          if (decoded is List) {
+            for (final item in decoded) {
+              if (item is! Map) continue;
+              examHistory.add(
+                PracticeExamRecord.fromJson(Map<String, dynamic>.from(item)),
+              );
+              if (examHistory.length >= PracticeData.maxExamHistory) break;
+            }
+          }
+        } on Object {
+          // 历史记录损坏时忽略，不影响题库与统计。
+        }
+      }
+
       return PracticeData(
         banks: List.unmodifiable(banks),
         stats: Map.unmodifiable(stats),
         aiReasoningEffort: meta[_aiReasoningKey] ?? '',
         activeSession: active,
+        activeExam: activeExam,
+        examHistory: List.unmodifiable(examHistory),
       );
     } on PracticeStoreException {
       rethrow;
@@ -352,6 +389,20 @@ class DriftPracticeStore implements PracticeStore {
       }
       if ((meta[_aiReasoningKey] ?? '') != data.aiReasoningEffort) {
         await _putMeta(_aiReasoningKey, data.aiReasoningEffort);
+      }
+      final activeExamJson = data.activeExam == null
+          ? ''
+          : jsonEncode(data.activeExam!.toJson());
+      if ((meta[_activeExamKey] ?? '') != activeExamJson) {
+        await _putMeta(_activeExamKey, activeExamJson);
+      }
+      final examHistoryJson = data.examHistory.isEmpty
+          ? ''
+          : jsonEncode([
+              for (final record in data.examHistory) record.toJson(),
+            ]);
+      if ((meta[_examHistoryKey] ?? '') != examHistoryJson) {
+        await _putMeta(_examHistoryKey, examHistoryJson);
       }
     });
   }

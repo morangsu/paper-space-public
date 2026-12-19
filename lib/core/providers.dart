@@ -30,6 +30,7 @@ import '../features/practice/practice_sync_service.dart';
 import '../features/practice/practice_sync_settings.dart';
 import '../features/review/review_repository.dart';
 import '../features/review/review_repository_impl.dart';
+import '../features/review/fsrs_optimizer.dart';
 import '../features/settings/export_service.dart';
 import '../features/settings/reminder_service.dart';
 import '../features/settings/reminder_settings.dart';
@@ -42,6 +43,9 @@ import '../features/sync/sync_settings.dart';
 import '../features/sync/sync_secret_store.dart';
 import '../features/trash/trash_repository.dart';
 import '../features/settings/settings_repository.dart';
+import '../features/tts/sherpa_model_manager.dart';
+import '../features/tts/tts_secret_store.dart';
+import '../features/tts/tts_service.dart';
 import 'db/database.dart';
 
 /// Riverpod 3 移除了 AsyncValue.valueOrNull，这里保留旧名以便页面代码简洁。
@@ -73,9 +77,34 @@ final reviewRepositoryProvider = Provider<ReviewRepository>(
   (ref) => DriftReviewRepository(ref.watch(databaseProvider)),
 );
 
+/// FSRS 参数优化器网关（只读分析；应用由页面确认后写回牌组配置）。
+final fsrsOptimizerGatewayProvider = Provider<FsrsOptimizerGateway>(
+  (ref) => FsrsOptimizerService(ref.watch(databaseProvider)),
+);
+
 final settingsRepositoryProvider = Provider<SettingsRepository>(
   (ref) => DriftSettingsRepository(ref.watch(databaseProvider)),
 );
+
+/// v3.24 TTS：Azure Key 只进 secure storage，模型只由用户触发下载/导入。
+final ttsSecretStoreProvider = Provider<TtsSecretStore>(
+  (ref) => SecureTtsSecretStore(),
+);
+
+final sherpaModelManagerProvider = Provider<SherpaModelManager>(
+  (ref) => SherpaModelManager(),
+);
+
+final ttsServiceProvider = Provider<TtsService>((ref) {
+  final service = TtsService(
+    settings: () =>
+        ref.read(settingsProvider).valueOrNull ?? const AppSettings(),
+    secrets: ref.watch(ttsSecretStoreProvider),
+    modelManager: ref.watch(sherpaModelManagerProvider),
+  );
+  ref.onDispose(service.dispose);
+  return service;
+});
 
 final seedServiceProvider = Provider<SeedService>(
   (ref) => SeedService(ref.watch(databaseProvider)),

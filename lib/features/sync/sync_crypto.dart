@@ -6,11 +6,19 @@ import 'package:cryptography/cryptography.dart';
 
 import 'sync_models.dart';
 
-/// PBKDF2 迭代次数：手机上约 0.2–0.4s，足以让离线爆破变贵。
-const int syncKdfIterations = 210000;
+/// 旧 PBKDF2 包兼容用的默认迭代次数。
+const int syncKdfIterations = syncPbkdf2Iterations;
 
 const int _saltBytes = 16;
 const int _nonceBytes = 12;
+
+SyncKdfParams _defaultSyncKdf = const SyncKdfParams.argon2id();
+
+/// 仅测试使用：把未显式指定 [kdf] 的封装切到低成本参数，避免并发测试
+/// 同时跑多份 64 MiB Argon2id 导致超时。生产代码不要调用。
+void debugSetDefaultSyncKdf(SyncKdfParams value) {
+  _defaultSyncKdf = value;
+}
 
 final Random _random = Random.secure();
 
@@ -34,15 +42,17 @@ Future<SyncEnvelope> sealSyncPayload({
   required Map<String, int> rowCounts,
   required int schemaVersion,
   String scope = syncScopeFull,
-  int iterations = syncKdfIterations,
+  SyncKdfParams? kdf,
   Map<String, int> seen = const {},
 }) async {
   if (passphrase.isEmpty) {
     throw ArgumentError('passphrase must not be empty');
   }
+  final effectiveKdf = kdf ?? _defaultSyncKdf;
+  _validateKdf(effectiveKdf);
   final salt = _randomBytes(_saltBytes);
   final nonce = _randomBytes(_nonceBytes);
-  final key = await _deriveKey(passphrase, salt, iterations);
+  final key = await _deriveKey(passphrase, salt, effectiveKdf);
   final box = await AesGcm.with256bits().encrypt(
     payload,
     secretKey: key,
@@ -54,11 +64,16 @@ Future<SyncEnvelope> sealSyncPayload({
     exportedAt: exportedAt.toUtc(),
     rowCounts: rowCounts,
     schemaVersion: schemaVersion,
-    version: scope == syncScopeProgress || scope == syncScopePractice
-        ? progressEnvelopeVersion
-        : syncFormatVersion,
+    version: effectiveKdf.isArgon2id
+        ? argon2EnvelopeVersion
+        : (scope == syncScopeProgress || scope == syncScopePractice
+            ? progressEnvelopeVersion
+            : syncFormatVersion),
     scope: scope,
-    iterations: iterations,
+    kdfAlgorithm: effectiveKdf.algorithm,
+    iterations: effectiveKdf.iterations,
+    memoryKiB: effectiveKdf.memoryKiB,
+    parallelism: effectiveKdf.parallelism,
     salt: base64Encode(salt),
     nonce: base64Encode(nonce),
     mac: base64Encode(box.mac.bytes),
@@ -76,7 +91,7 @@ Future<Uint8List> openSyncPayload({
   final nonce = _decodeBase64(envelope.nonce, 'nonce');
   final mac = _decodeBase64(envelope.mac, 'mac');
   final cipherText = _decodeBase64(envelope.payload, 'payload');
-  final key = await _deriveKey(passphrase, salt, envelope.iterations);
+  final key = await _deriveKey(passphrase, salt, envelope.kdfParams);
   try {
     final clear = await AesGcm.with256bits().decrypt(
       SecretBox(cipherText, nonce: nonce, mac: Mac(mac)),
@@ -91,17 +106,55 @@ Future<Uint8List> openSyncPayload({
 Future<SecretKey> _deriveKey(
   String passphrase,
   Uint8List salt,
-  int iterations,
-) {
-  final pbkdf2 = Pbkdf2(
-    macAlgorithm: Hmac.sha256(),
-    iterations: iterations,
-    bits: 256,
-  );
-  return pbkdf2.deriveKey(
-    secretKey: SecretKey(utf8.encode(passphrase)),
-    nonce: salt,
-  );
+  SyncKdfParams kdf,
+) async {
+  final secretKey = SecretKey(utf8.encode(passphrase));
+  if (kdf.algorithm == syncKdfPbkdf2) {
+    final pbkdf2 = Pbkdf2(
+      macAlgorithm: Hmac.sha256(),
+      iterations: kdf.iterations,
+      bits: 256,
+    );
+    return pbkdf2.deriveKey(secretKey: secretKey, nonce: salt);
+  }
+  if (kdf.algorithm == syncKdfArgon2id) {
+    final memory = kdf.memoryKiB;
+    final parallelism = kdf.parallelism;
+    if (memory == null || parallelism == null) {
+      throw const SyncFormatException('同步包缺少 Argon2id 参数');
+    }
+    final argon2id = Argon2id(
+      memory: memory,
+      iterations: kdf.iterations,
+      parallelism: parallelism,
+      hashLength: 32,
+    );
+    return argon2id.deriveKey(secretKey: secretKey, nonce: salt);
+  }
+  throw const SyncFormatException('同步包使用了不支持的密钥派生算法');
+}
+
+void _validateKdf(SyncKdfParams kdf) {
+  if (kdf.algorithm == syncKdfArgon2id) {
+    final memory = kdf.memoryKiB;
+    final parallelism = kdf.parallelism;
+    if (memory == null ||
+        parallelism == null ||
+        parallelism < 1 ||
+        parallelism > syncArgon2MaxParallelism ||
+        memory < 8 * parallelism ||
+        memory > syncArgon2MaxMemoryKiB ||
+        kdf.iterations < 1 ||
+        kdf.iterations > syncArgon2MaxIterations) {
+      throw ArgumentError('invalid Argon2id parameters');
+    }
+    return;
+  }
+  if (kdf.algorithm != syncKdfPbkdf2 ||
+      kdf.iterations < 1 ||
+      kdf.iterations > syncPbkdf2MaxIterations) {
+    throw ArgumentError('invalid PBKDF2 parameters');
+  }
 }
 
 Uint8List _decodeBase64(String value, String field) {

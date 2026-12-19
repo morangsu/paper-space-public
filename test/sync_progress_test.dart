@@ -257,7 +257,7 @@ void main() {
       rowCounts: const {'cards': 1},
       schemaVersion: 8,
       scope: syncScopeProgress,
-      iterations: 1000,
+      kdf: const SyncKdfParams.pbkdf2(iterations: 1000),
     );
     final restored = decodeSyncEnvelope(encodeSyncEnvelope(env));
     expect(restored.scope, syncScopeProgress);

@@ -24,7 +24,12 @@ class SettingsPage extends ConsumerWidget {
             bottom: false,
             child: ContentWidth(
               child: ListView(
-                padding: EdgeInsets.fromLTRB(20, 12, 20, navContentBottomInset(context)),
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  12,
+                  20,
+                  navContentBottomInset(context),
+                ),
                 children: [
                   Text(
                     AppStrings.settingsTitle,
@@ -69,6 +74,11 @@ class SettingsPage extends ConsumerWidget {
                           icon: Icons.notifications_none,
                           title: '复习提醒',
                           onTap: () => context.push('/settings/reminder'),
+                        ),
+                        _Tile(
+                          icon: Icons.record_voice_over_outlined,
+                          title: '朗读与听写',
+                          onTap: () => context.push('/settings/tts'),
                         ),
                         _Tile(
                           icon: Icons.accessibility_new_outlined,

@@ -10,6 +10,7 @@ import '../../core/theme/tokens.dart';
 import '../ai/ai_suggestion.dart';
 import '../review/mix_entry.dart';
 import '../decks/deck_picker.dart';
+import '../settings/settings_repository.dart';
 import '../decks/models.dart';
 import '../stats/stats_repository.dart';
 import '../sync/sync_settings.dart';
@@ -43,12 +44,14 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
   void _reload() {
     final deck = ref.read(currentDeckProvider);
     setState(() {
-      _future = ref.read(statsRepositoryProvider).load(
-        deckId: deck?.id,
-        // v3.3：总览的今日进度同样按当前节点（含子科目）算。
-        scopeIds: deck == null ? null : ref.read(cardScopeIdsProvider),
-        now: DateTime.now(),
-      );
+      _future = ref
+          .read(statsRepositoryProvider)
+          .load(
+            deckId: deck?.id,
+            // v3.3：总览的今日进度同样按当前节点（含子科目）算。
+            scopeIds: deck == null ? null : ref.read(cardScopeIdsProvider),
+            now: DateTime.now(),
+          );
     });
   }
 
@@ -56,6 +59,8 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
   Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
     final deck = ref.watch(currentDeckProvider);
+    final settings =
+        ref.watch(settingsProvider).valueOrNull ?? const AppSettings();
     final decksAsync = ref.watch(decksProvider);
     if (!decksAsync.isLoading && !_kicked) {
       _kicked = true;
@@ -81,7 +86,7 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
                   if (!snapshot.hasData) {
                     return const Center(child: CircularProgressIndicator());
                   }
-                  return _content(context, t, deck, snapshot.data!);
+                  return _content(context, t, deck, snapshot.data!, settings);
                 },
               ),
             ),
@@ -96,6 +101,7 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
     PaperTheme t,
     Deck? deck,
     StatsSnapshot data,
+    AppSettings settings,
   ) {
     final dueToday = data.dueNext7.isEmpty ? 0 : data.dueNext7.first.count;
     return ListView(
@@ -113,6 +119,10 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
         _mainAction(context, t, dueToday),
         const SizedBox(height: 12),
         _todoGrid(context, t, data, dueToday),
+        if (data.total > 0 && _backupOverdue(settings.lastBackupAt)) ...[
+          const SizedBox(height: 12),
+          _backupReminder(context, t, settings.lastBackupAt),
+        ],
         const SizedBox(height: 12),
         LayoutBuilder(
           builder: (context, constraints) {
@@ -142,6 +152,68 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
         const SizedBox(height: 12),
         _quickLinks(context, t),
       ],
+    );
+  }
+
+  bool _backupOverdue(int? lastBackupAt) {
+    if (lastBackupAt == null) return true;
+    final age = DateTime.now().millisecondsSinceEpoch - lastBackupAt;
+    return age > const Duration(days: 14).inMilliseconds;
+  }
+
+  String _formatBackupTime(int milliseconds) {
+    final d = DateTime.fromMillisecondsSinceEpoch(milliseconds).toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+  }
+
+  Widget _backupReminder(
+    BuildContext context,
+    PaperTheme t,
+    int? lastBackupAt,
+  ) {
+    final title = lastBackupAt == null ? '还没有导出过数据备份' : '距离上次备份已超过 14 天';
+    final detail = lastBackupAt == null
+        ? '卸载应用、换机或数据库损坏前，建议先导出 .paperbak 备份包。'
+        : '上次导出：${_formatBackupTime(lastBackupAt)}。建议每 14 天导出一次。';
+    return PaperCard(
+      key: const ValueKey('overview-backup-reminder'),
+      color: t.colors.warning.withValues(alpha: 0.08),
+      padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+      child: Row(
+        children: [
+          Icon(Icons.backup_outlined, size: 20, color: t.colors.warning),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  detail,
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.5,
+                    color: t.colors.text2,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            key: const ValueKey('overview-backup-action'),
+            onPressed: () => _openFromOverview(context, '/settings/data'),
+            child: const Text('去备份'),
+          ),
+        ],
+      ),
     );
   }
 

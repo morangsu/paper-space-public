@@ -5,6 +5,7 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../cards/models.dart';
 import 'fsrs.dart';
+import 'review_input_mode.dart';
 
 /// 复习页底部的操作区（v3.8）。
 ///
@@ -23,8 +24,16 @@ class ReviewControls extends StatelessWidget {
     required this.reduceMotion,
     required this.onGrade,
     required this.onShowAnswer,
+    required this.globalMode,
+    required this.deckOverride,
+    required this.onModeSelected,
+    required this.onFollowGlobal,
+    this.listeningEnabled = true,
     this.onUndo,
     this.keyPrefix = '',
+    this.revealLabel = AppStrings.showAnswer,
+    this.choiceSelectionEnabled = true,
+    this.suggestedGrade,
   });
 
   /// 当前卡（决定要不要先选选项、以及建议评分）。
@@ -45,6 +54,21 @@ class ReviewControls extends StatelessWidget {
   /// 点了「显示答案」。
   final VoidCallback onShowAnswer;
 
+  /// 全局默认模式（设置 → 朗读与听写）。
+  final ReviewInputMode globalMode;
+
+  /// 当前科目覆盖的模式；null = 跟随 [globalMode]。
+  final ReviewInputMode? deckOverride;
+
+  /// 快速切换当前科目的模式。
+  final ValueChanged<ReviewInputMode> onModeSelected;
+
+  /// 清除当前科目覆盖，恢复跟随全局。
+  final VoidCallback onFollowGlobal;
+
+  /// 未启用朗读时禁用听写入口。
+  final bool listeningEnabled;
+
   /// 点了右上角的「撤销」（v3.17）。
   ///
   /// 为空则不画。做成「显示答案按钮右上角的一小行字」，而不是原来的
@@ -56,6 +80,15 @@ class ReviewControls extends StatelessWidget {
   /// 单科空串 → `show-answer`；混合传 `mix-` → `mix-show-answer`。
   final String keyPrefix;
 
+  /// 「显示答案」按钮文案；默写/听写为「核对答案」。
+  final String revealLabel;
+
+  /// 是否要求先选选项（选择题的旧流程）；默写/听写关闭。
+  final bool choiceSelectionEnabled;
+
+  /// 外部建议档位（默写/听写按核对结果提示）；为空时沿用选择题建议。
+  final Grade? suggestedGrade;
+
   @override
   Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
@@ -64,7 +97,9 @@ class ReviewControls extends StatelessWidget {
     // v3.17：这一支也要带上撤销按钮——上一张刚评完、下一张恰好是选择题时，
     // 提前 return 会让撤销凭空消失（用户还没来得及撤）。
     final Widget? noSelectionHint =
-        card.modelType == NoteModelType.choice && selectedOption == null
+        choiceSelectionEnabled &&
+            card.modelType == NoteModelType.choice &&
+            selectedOption == null
         ? Center(
             child: Text(
               '选一个选项后评分',
@@ -73,10 +108,13 @@ class ReviewControls extends StatelessWidget {
           )
         : null;
 
-    final suggested = card.modelType == NoteModelType.choice &&
-            selectedOption != null
-        ? (selectedOption == card.choiceAnswer ? Grade.good : Grade.again)
-        : null;
+    final suggested =
+        suggestedGrade ??
+        (choiceSelectionEnabled &&
+                card.modelType == NoteModelType.choice &&
+                selectedOption != null
+            ? (selectedOption == card.choiceAnswer ? Grade.good : Grade.again)
+            : null);
 
     final panel =
         noSelectionHint ??
@@ -102,29 +140,61 @@ class ReviewControls extends StatelessWidget {
       children: [
         SizedBox(
           height: 28,
-          child: onUndo == null
-              ? null
-              : Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    key: ValueKey('${keyPrefix}undo'),
-                    onPressed: onUndo,
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 28),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
+          child: Row(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _ModeChip(
+                        key: ValueKey('${keyPrefix}mode-global'),
+                        label: deckOverride == null
+                            ? '全局·${globalMode.label}'
+                            : '全局',
+                        selected: deckOverride == null,
+                        onTap: deckOverride == null ? null : onFollowGlobal,
                       ),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      foregroundColor: t.colors.text3,
-                      textStyle: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    child: const Text('撤销'),
+                      const SizedBox(width: 4),
+                      for (final mode in ReviewInputMode.values) ...[
+                        _ModeChip(
+                          key: ValueKey('${keyPrefix}mode-${mode.wire}'),
+                          label: mode.label,
+                          selected: deckOverride == mode,
+                          onTap:
+                              mode == ReviewInputMode.listening &&
+                                  !listeningEnabled
+                              ? null
+                              : () => onModeSelected(mode),
+                        ),
+                        if (mode != ReviewInputMode.values.last)
+                          const SizedBox(width: 4),
+                      ],
+                    ],
                   ),
                 ),
+              ),
+              if (onUndo != null)
+                TextButton(
+                  key: ValueKey('${keyPrefix}undo'),
+                  onPressed: onUndo,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 28),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    foregroundColor: t.colors.text3,
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  child: const Text('撤销'),
+                ),
+            ],
+          ),
         ),
         body,
       ],
@@ -148,7 +218,7 @@ class ReviewControls extends StatelessWidget {
           minimumSize: const Size.fromHeight(56),
           textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
-        child: const Text(AppStrings.showAnswer),
+        child: Text(revealLabel),
       ),
     ),
   );
@@ -174,6 +244,56 @@ class ReviewControls extends StatelessWidget {
             onPressed: () => onGrade(grade),
           ),
       ],
+    );
+  }
+}
+
+/// 复习页底部的一键模式胶囊：全局 / 普通 / 默写 / 听写。
+class _ModeChip extends StatelessWidget {
+  const _ModeChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    final enabled = onTap != null;
+    return Opacity(
+      opacity: enabled || selected ? 1 : 0.45,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: Ink(
+            decoration: BoxDecoration(
+              color: selected ? t.colors.accentSoft : Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: selected
+                    ? t.colors.accent.withValues(alpha: 0.45)
+                    : t.colors.border,
+              ),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: selected ? t.colors.accentStrong : t.colors.text3,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

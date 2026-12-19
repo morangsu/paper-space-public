@@ -66,6 +66,40 @@ class AboutPage extends StatelessWidget {
         const SizedBox(height: 16),
         PaperCard(
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                '开源许可',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '本应用以 MIT 许可发布。第三方依赖的许可全文可在应用内查看；'
+                '完整第三方声明见仓库 THIRD_PARTY_NOTICES.md。',
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.6,
+                  color: t.colors.hint,
+                ),
+              ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                key: const ValueKey('about-licenses-button'),
+                onPressed: () => showLicensePage(
+                  context: context,
+                  applicationName: AppStrings.appName,
+                  applicationVersion: appVersionString,
+                  applicationLegalese: 'MIT License',
+                ),
+                icon: const Icon(Icons.description_outlined, size: 18),
+                label: const Text('查看开源许可'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        PaperCard(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(

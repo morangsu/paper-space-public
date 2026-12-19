@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_space/features/decks/models.dart';
+import 'package:paper_space/features/review/review_input_mode.dart';
 
 void main() {
   group('DeckConfig 解析与校验（§5.7）', () {
@@ -44,7 +45,11 @@ void main() {
     });
 
     test('步骤含非法值 → 回退默认并报告', () {
-      final parsed = DeckConfig.parse(jsonEncode({'learning_steps_min': [1, -3]}));
+      final parsed = DeckConfig.parse(
+        jsonEncode({
+          'learning_steps_min': [1, -3],
+        }),
+      );
       expect(parsed.problems, isNotEmpty);
       expect(parsed.config.learningStepsMin, [1, 10]);
     });
@@ -62,12 +67,41 @@ void main() {
     });
 
     test('toJson/parse 往返一致', () {
-      const config = DeckConfig(desiredRetention: 0.87, newPerDay: 12, sessionCap: 15);
+      const config = DeckConfig(
+        desiredRetention: 0.87,
+        newPerDay: 12,
+        sessionCap: 15,
+      );
       final parsed = DeckConfig.parse(jsonEncode(config.toJson()));
       expect(parsed.problems, isEmpty);
       expect(parsed.config.desiredRetention, 0.87);
       expect(parsed.config.newPerDay, 12);
       expect(parsed.config.sessionCap, 15);
+    });
+
+    test('review_input_mode 可选：缺省跟随全局，未知值忽略', () {
+      expect(DeckConfig.defaults.reviewInputMode, isNull);
+      final cfg = DeckConfig.defaults.copyWith(
+        reviewInputMode: ReviewInputMode.dictation,
+      );
+      final json = cfg.toJson();
+      expect(json['review_input_mode'], 'dictation');
+      expect(
+        DeckConfig.parse(jsonEncode(json)).config.reviewInputMode,
+        ReviewInputMode.dictation,
+      );
+      final cleared = cfg.copyWith(clearReviewInputMode: true);
+      expect(cleared.toJson().containsKey('review_input_mode'), isFalse);
+      expect(
+        DeckConfig.parse(jsonEncode(cleared.toJson())).config.reviewInputMode,
+        isNull,
+      );
+      expect(
+        DeckConfig.parse('{"review_input_mode":"not-a-mode"}')
+            .config
+            .reviewInputMode,
+        isNull,
+      );
     });
   });
 }

@@ -8,8 +8,48 @@ const int syncFormatVersion = 1;
 /// 仅进度包使用更高信封版本，旧版 App 会明确提示升级，
 /// 不会把缺少正文的包当内容包合并。
 const int progressEnvelopeVersion = 2;
-const String syncKdf = 'pbkdf2-hmac-sha256';
+
+/// 新同步包（Argon2id）使用的信封版本；旧版 App 会提示先升级。
+const int argon2EnvelopeVersion = 3;
+const String syncKdfPbkdf2 = 'pbkdf2-hmac-sha256';
+const String syncKdfArgon2id = 'argon2id';
+
+/// 旧 PBKDF2 算法名（兼容旧包与旧代码引用）。
+const String syncKdf = syncKdfPbkdf2;
 const String syncCipher = 'aes-gcm-256';
+
+/// 旧 PBKDF2 包默认迭代次数。
+const int syncPbkdf2Iterations = 210000;
+const int syncPbkdf2MaxIterations = 10000000;
+
+/// 新同步包的 Argon2id 默认参数（memory 单位 KiB）：64 MiB / 3 次 / 4 并行。
+const int syncArgon2MemoryKiB = 65536;
+const int syncArgon2Iterations = 3;
+const int syncArgon2Parallelism = 4;
+const int syncArgon2MaxMemoryKiB = 262144;
+const int syncArgon2MaxIterations = 10;
+const int syncArgon2MaxParallelism = 16;
+
+/// 同步包 KDF 参数。新包默认 Argon2id；旧包仍以 PBKDF2 读取。
+class SyncKdfParams {
+  const SyncKdfParams.pbkdf2({this.iterations = syncPbkdf2Iterations})
+      : algorithm = syncKdfPbkdf2,
+        memoryKiB = null,
+        parallelism = null;
+
+  const SyncKdfParams.argon2id({
+    this.memoryKiB = syncArgon2MemoryKiB,
+    this.iterations = syncArgon2Iterations,
+    this.parallelism = syncArgon2Parallelism,
+  }) : algorithm = syncKdfArgon2id;
+
+  final String algorithm;
+  final int iterations;
+  final int? memoryKiB;
+  final int? parallelism;
+
+  bool get isArgon2id => algorithm == syncKdfArgon2id;
+}
 
 /// 同步范围：完整备份（默认）、只同步复习进度，或独立刷题数据。
 const String syncScopeFull = 'full';
@@ -44,6 +84,9 @@ class SyncEnvelope {
     this.version = syncFormatVersion,
     this.scope = syncScopeFull,
     this.seen = const <String, int>{},
+    this.kdfAlgorithm = syncKdfPbkdf2,
+    this.memoryKiB,
+    this.parallelism,
   });
 
   final int version;
@@ -58,7 +101,10 @@ class SyncEnvelope {
   final Map<String, int> rowCounts;
 
   final int schemaVersion;
+  final String kdfAlgorithm;
   final int iterations;
+  final int? memoryKiB;
+  final int? parallelism;
   final String salt;
   final String nonce;
   final String mac;
@@ -67,6 +113,25 @@ class SyncEnvelope {
   /// 本包作者已经合并过的对端包时间：对端设备 ID → 已合并的 exportedAt（毫秒）。
   /// 只用来推进增量同步的基线（对端确认收到我上一次推送）；旧包没有这个字段。
   final Map<String, int> seen;
+
+  SyncKdfParams get kdfParams {
+    if (kdfAlgorithm == syncKdfArgon2id) {
+      final memory = memoryKiB;
+      final p = parallelism;
+      if (memory == null || p == null) {
+        throw const SyncFormatException('同步包缺少 Argon2id 参数');
+      }
+      return SyncKdfParams.argon2id(
+        memoryKiB: memory,
+        iterations: iterations,
+        parallelism: p,
+      );
+    }
+    if (kdfAlgorithm == syncKdfPbkdf2) {
+      return SyncKdfParams.pbkdf2(iterations: iterations);
+    }
+    throw const SyncFormatException('同步包使用了不支持的密钥派生算法');
+  }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'format': syncFormat,
@@ -78,8 +143,10 @@ class SyncEnvelope {
     'schema_version': schemaVersion,
     'rows': rowCounts,
     'kdf': <String, dynamic>{
-      'alg': syncKdf,
+      'alg': kdfAlgorithm,
+      if (kdfAlgorithm == syncKdfArgon2id) 'memory_kib': memoryKiB,
       'iterations': iterations,
+      if (kdfAlgorithm == syncKdfArgon2id) 'parallelism': parallelism,
       'salt': salt,
     },
     'cipher': <String, dynamic>{'alg': syncCipher, 'nonce': nonce, 'mac': mac},
@@ -93,9 +160,9 @@ class SyncEnvelope {
       throw const SyncFormatException('不是纸间的同步包');
     }
     final version = _int(json['version'], 'version');
-    if (version > progressEnvelopeVersion) {
+    if (version > argon2EnvelopeVersion) {
       throw SyncFormatException(
-        '同步包版本 $version 高于本机支持（$progressEnvelopeVersion），请先升级 App',
+        '同步包版本 $version 高于本机支持（$argon2EnvelopeVersion），请先升级 App',
       );
     }
     final rawScope = json['scope'];
@@ -110,8 +177,36 @@ class SyncEnvelope {
     if (kdf is! Map || cipher is! Map) {
       throw const SyncFormatException('同步包缺少加密头');
     }
-    if (kdf['alg'] != syncKdf || cipher['alg'] != syncCipher) {
+    final rawKdfAlg = kdf['alg'];
+    final String kdfAlgorithm;
+    if (rawKdfAlg == syncKdfPbkdf2) {
+      kdfAlgorithm = syncKdfPbkdf2;
+    } else if (rawKdfAlg == syncKdfArgon2id) {
+      kdfAlgorithm = syncKdfArgon2id;
+    } else {
+      throw const SyncFormatException('同步包使用了不支持的密钥派生算法');
+    }
+    if (cipher['alg'] != syncCipher) {
       throw const SyncFormatException('同步包使用了不支持的加密算法');
+    }
+    final iterations = _int(kdf['iterations'], 'iterations');
+    int? memoryKiB;
+    int? parallelism;
+    if (kdfAlgorithm == syncKdfArgon2id) {
+      final memory = _int(kdf['memory_kib'], 'memory_kib');
+      final p = _int(kdf['parallelism'], 'parallelism');
+      if (p < 1 ||
+          p > syncArgon2MaxParallelism ||
+          memory < 8 * p ||
+          memory > syncArgon2MaxMemoryKiB ||
+          iterations < 1 ||
+          iterations > syncArgon2MaxIterations) {
+        throw const SyncFormatException('同步包 Argon2id 参数超出支持范围');
+      }
+      memoryKiB = memory;
+      parallelism = p;
+    } else if (iterations < 1 || iterations > syncPbkdf2MaxIterations) {
+      throw const SyncFormatException('同步包 PBKDF2 迭代次数超出支持范围');
     }
     final rows = <String, int>{};
     final rawRows = json['rows'];
@@ -139,7 +234,10 @@ class SyncEnvelope {
       ).toLocal(),
       rowCounts: rows,
       schemaVersion: _int(json['schema_version'], 'schema_version'),
-      iterations: _int(kdf['iterations'], 'iterations'),
+      kdfAlgorithm: kdfAlgorithm,
+      iterations: iterations,
+      memoryKiB: memoryKiB,
+      parallelism: parallelism,
       salt: _string(kdf['salt'], 'salt'),
       nonce: _string(cipher['nonce'], 'nonce'),
       mac: _string(cipher['mac'], 'mac'),

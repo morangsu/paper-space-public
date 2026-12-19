@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 3.22.0+31
+version: 3.23.0+32
 
 environment:
   sdk: ^3.14.3
@@ -32,17 +32,16 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  material_ui: ^1.1.0
+  material_ui: ^1.14.0
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   flutter_riverpod: ^3.5.0
-  go_router: ^18.2.0
+  go_router: ^18.2.1
   drift: ^2.36.0
-  sqlite3_flutter_libs: ^0.6.0+eol
   sqlite3: ^3.9.3
-  path_provider: ^2.1.6
+  path_provider: ^2.1.7
   path: ^1.9.1
   intl: ^0.20.3
   archive: ^4.7.1
@@ -54,16 +53,25 @@ dependencies:
   share_plus: ^13.3.1
   uuid: ^4.7.0
   fsrs: ^2.0.1
+  # v3.23 实验性 FSRS 参数优化器（fsrs-rs FFI，原生库约 0.5MB）；调度仍由 fsrs 2.0.1 负责。
+  fsrs_dart: 0.3.0
   unorm_dart: ^0.3.4
   cryptography: ^2.9.0
   http: ^1.7.0
   xml: ^7.2.0
   flutter_secure_storage: ^11.2.0
-  flutter_onnxruntime: ^1.10.0
+  # 与 sherpa_onnx 的 ONNX Runtime 符号版本补丁绑定，固定版本避免 pub upgrade 漂移。
+  flutter_onnxruntime: 1.10.0
   image_picker: ^1.2.4
   # v3.2 音频只做「导入保留 + 播放」；audioplayers 的
   # onPosition/onDuration/onPlayerComplete 正好对应契约要求的四态。
   audioplayers: ^6.8.1
+  # v3.24 TTS：三引擎分层。系统语音零包体；Azure 走用户主动开启的云；
+  # Kokoro 离线模型只在用户点击下载/导入后安装，不打包进 APK。
+  flutter_tts: ^4.2.5
+  flutter_azure_tts: ^1.0.0
+  # 与 flutter_onnxruntime 的 ORT 版本对齐；升级前必须复测 android/app/build.gradle.kts 的补丁。
+  sherpa_onnx: 2.0.4
   # v3.4 OCR：纯 Rust OCR（MNN int8 模型 3.4MB），不引 OpenCV/ONNX 原生栈。
   # 该包的 pub 产物**没有带 librusto.so**，二进制已手工放进
   # android/app/src/main/jniLibs/arm64-v8a/（见 docs/V3.4-选型.md）。
@@ -83,11 +91,9 @@ dependencies:
   #
   # 同样不引 permission_handler：Android 13+ 的通知权限由
   # flutter_local_notifications 自己的 requestNotificationsPermission() 申请。
-  # 刻意停在 22.x：23.x 要求 compileSdk 37，而本工程是 36。
-  # 升级 compileSdk 会连带影响 camera / rusto_flutter / onnxruntime 等原生插件
-  # （本机虽有 android-37.0，但那是全局改动，风险远大于收益）。
-  # 22.x 已够用：zonedSchedule、通知渠道、Android 13 权限申请都在。
-  flutter_local_notifications: ^22.3.3
+  # v3.25 升到 23.x（要求 compileSdk 37，已在本工程显式设置）；排程仍走自己的
+  # AlarmClockPlugin，本包只用于权限与渠道查询。
+  flutter_local_notifications: ^23.2.0
   timezone: ^0.11.2
   flutter_timezone: ^5.1.1
 
@@ -105,6 +111,17 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   build_runner: ^2.17.1
   drift_dev: ^2.36.0
+
+# Built-in Kotlin 兼容补丁（上游未迁移，见 third_party/README.md）。
+dependency_overrides:
+  flutter_tts:
+    path: third_party/flutter_tts
+  rusto_flutter:
+    path: third_party/rusto_flutter
+  flutter_onnxruntime:
+    path: third_party/flutter_onnxruntime
+  audioplayers_android:
+    path: third_party/audioplayers_android
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

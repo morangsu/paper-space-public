@@ -171,16 +171,21 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
           const SizedBox(height: 10),
           Row(
             children: [
-              Icon(Icons.block, size: 16, color: t.colors.text3),
+              Icon(Icons.check_circle, size: 16, color: t.colors.success),
               const SizedBox(width: 8),
               const Expanded(
                 child: Text('PP-OCRv6_small', style: TextStyle(fontSize: 13)),
               ),
               Text(
-                'v3 开放',
-                style: TextStyle(fontSize: 11, color: t.colors.hint),
+                '已就绪',
+                style: TextStyle(fontSize: 11, color: t.colors.success),
               ),
             ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '本地 OCR 已启用（PP-OCRv6 small int8，不联网）。',
+            style: TextStyle(fontSize: 11, color: t.colors.hint),
           ),
         ],
       ),

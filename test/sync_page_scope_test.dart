@@ -57,6 +57,15 @@ void main() {
     expect(error, isNull, reason: '页面不应当有溢出：$error');
   }
 
+  Future<void> scrollTo(WidgetTester tester, Finder finder) async {
+    await tester.scrollUntilVisible(
+      finder,
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+  }
+
   for (final entry in <String, Size>{
     '360x800': const Size(360, 800),
     '412x915': const Size(412, 915),
@@ -68,11 +77,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
       }
       expectNoOverflow(tester);
+      expect(find.byKey(const ValueKey('sync-compat-card')), findsOneWidget);
+      expect(find.text('版本兼容提醒'), findsOneWidget);
+      await scrollTo(tester, find.text('仅复习进度'));
       expect(find.text('同步范围'), findsOneWidget);
       expect(find.text('仅复习进度'), findsOneWidget);
-      final chip = find.widgetWithText(ChoiceChip, '仅复习进度');
-      await tester.ensureVisible(chip);
-      await tester.pump(const Duration(milliseconds: 200));
       await tester.tap(find.text('仅复习进度'));
       for (var i = 0; i < 12; i++) {
         await tester.pump(const Duration(milliseconds: 300));
@@ -88,7 +97,9 @@ void main() {
       expect(rows.single.read<String>('value'), 'progress');
     });
 
-    testWidgets('[${entry.key}] 同步页可切到 GitHub/Gitee 并按条件显示配置表单', (tester) async {
+    testWidgets('[${entry.key}] 同步页可切到 GitHub/Gitee 并按条件显示配置表单', (
+      tester,
+    ) async {
       await boot(tester, entry.value);
       appRouter.go('/sync');
       for (var i = 0; i < 8; i++) {
@@ -127,7 +138,10 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
       }
       await tester.enterText(
-        find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)),
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
         '我的测试平板',
       );
       await tester.tap(find.text('确认'));
@@ -137,9 +151,32 @@ void main() {
       expectNoOverflow(tester);
       expect(find.textContaining('本机：我的测试平板'), findsOneWidget);
       final rows = await thisDb
-          .customSelect('SELECT value FROM app_settings WHERE key = ?', variables: [Variable.withString('sync_device_name')])
+          .customSelect(
+            'SELECT value FROM app_settings WHERE key = ?',
+            variables: [Variable.withString('sync_device_name')],
+          )
           .get();
       expect(rows.single.read<String>('value'), '我的测试平板');
     });
   }
+
+  testWidgets('同步页可生成 128 位随机口令', (tester) async {
+    await boot(tester, const Size(360, 800));
+    appRouter.go('/sync');
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expectNoOverflow(tester);
+    final generate = find.byKey(const ValueKey('sync-generate-passphrase'));
+    await scrollTo(tester, generate);
+    expect(generate, findsOneWidget);
+    await tester.tap(generate);
+    await tester.pump();
+
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('sync-passphrase')),
+    );
+    expect(field.controller!.text, matches(RegExp(r'^[0-9a-f]{32}$')));
+    expect(find.byKey(const ValueKey('sync-copy-passphrase')), findsOneWidget);
+  });
 }

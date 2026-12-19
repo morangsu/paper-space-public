@@ -28,7 +28,8 @@ class PracticeChapterSummary {
   final double subjectiveMaxSum;
 
   int get unansweredObjective => objectiveCount - answeredQuestions;
-  double get accuracy => attempts > 0 ? (attempts - wrongAttempts) / attempts : 0;
+  double get accuracy =>
+      attempts > 0 ? (attempts - wrongAttempts) / attempts : 0;
   double get errorRate => attempts > 0 ? wrongAttempts / attempts : 0;
   double get wrongQuestionRatio =>
       objectiveCount > 0 ? wrongQuestions / objectiveCount : 0;
@@ -212,6 +213,46 @@ String buildWrongQuestionsCsv(PracticeBank bank, PracticeData data) {
       stats.lastAnswer,
       q.correctAnswerDisplay,
       q.explanation,
+    ]);
+  }
+  return _rowsToCsv(rows);
+}
+
+/// 导出本机全部模拟考记录（最近在前）的 CSV；不含题目正文，避免导出文件过大。
+String buildExamHistoryCsv(PracticeData data, {String? bankId}) {
+  final rows = <List<String>>[
+    const [
+      '交卷时间',
+      '题库',
+      '章节',
+      '得分率',
+      '答对',
+      '总题数',
+      '未作答',
+      '用时秒',
+      '限时秒',
+      '自动交卷',
+      '错题ID',
+    ],
+  ];
+  for (final record in data.examHistory) {
+    if (bankId != null && record.bankId != bankId) continue;
+    final wrongIds = record.results
+        .where((result) => !result.correct)
+        .map((result) => result.questionId)
+        .join(' ');
+    rows.add([
+      _formatTime(record.submittedAt),
+      record.bankTitle,
+      record.chapter ?? '全部章节',
+      _percent(record.scoreRate),
+      '${record.correct}',
+      '${record.total}',
+      '${record.unanswered}',
+      '${(record.durationMs / 1000).round()}',
+      record.timeLimitMs > 0 ? '${(record.timeLimitMs / 1000).round()}' : '不限时',
+      record.autoSubmitted ? '是' : '否',
+      wrongIds,
     ]);
   }
   return _rowsToCsv(rows);

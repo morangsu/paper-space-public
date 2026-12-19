@@ -437,12 +437,10 @@ class _DataPageState extends ConsumerState<DataPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _indexBusy = false);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('重建索引失败：$e')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('重建索引失败：$e')));
     }
   }
-
 
   Future<void> _export() async {
     setState(() => _busy = true);
@@ -452,6 +450,17 @@ class _DataPageState extends ConsumerState<DataPage> {
         _lastExport = file.path;
         _busy = false;
       });
+      try {
+        await ref
+            .read(settingsProvider.notifier)
+            .mutate(
+              (s) => s.copyWith(
+                lastBackupAt: DateTime.now().millisecondsSinceEpoch,
+              ),
+            );
+      } catch (_) {
+        // 备份文件已写出；记录备份提醒时间失败不影响导出结果。
+      }
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path, mimeType: 'application/zip')],

@@ -119,7 +119,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               Text(
-                                '支持 Anki 导出包（.apkg，兼容 anki2/anki21/anki21b 与新旧库结构）与 UTF-8 CSV。',
+                                '支持 Anki 导出包（.apkg，兼容 anki2/anki21/anki21b 与新旧库结构）、UTF-8 CSV 与 Markdown/Obsidian 问答（.md/.markdown）。',
                                 style: TextStyle(
                                   fontSize: 12,
                                   height: 1.7,
@@ -129,6 +129,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                               const SizedBox(height: 8),
                               Text(
                                 '· 映射「两字段正反面卡」与 Anki 填空卡；多字段/含媒体的条目会跳过并逐条报告\n'
+                                '· Markdown：每行「问题::答案」，或「Q:/问题：」+「A:/答案：」成块；忽略标题、frontmatter 与 #flashcard 标签\n'
                                 '· 不导入媒体文件与复习历史\n'
                                 '· 同科目内重复内容会按去重键跳过（填空卡按展开后的答案文本比对）',
                                 style: TextStyle(

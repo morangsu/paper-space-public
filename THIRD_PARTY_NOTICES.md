@@ -12,8 +12,11 @@
 | RustO 原生推理库 | `android/app/src/main/jniLibs/arm64-v8a/librusto.so` | `byrizki/rusto-rs` v0.4.1 Release 的 `rusto-android-release.aar`（手工解包，见 `docs/V3.4-选型.md`） | MIT（RustO）；其内置的 MNN 运行时为 Apache-2.0 |
 | 图标素材 | `android/app/src/main/res/**/ic_launcher*`、界面图标 | heroicons（UI 图标基于该套件） | MIT（heroicons） |
 
+> **不进仓库、运行时下载的模型**：Kokoro v1.1-zh int8（`kokoro-int8-multi-lang-v1_1`，Apache-2.0）由用户在「朗读与听写」中主动下载或导入，不随 APK/仓库分发；下载/导入时按固定 SHA-256 校验。详见 `docs/TTS朗读与模型下载.md`。
+
 > 模型和二进制文件的上游版权归各自作者所有；再分发或商用前请以上游仓库的 LICENSE 原文为准。
 > `RustO` 的 MNN 运行时与 ONNX Runtime 等原生库的许可同样受其上游文件约束。
+> `third_party/` 下为 `flutter_tts`、`rusto_flutter`、`flutter_onnxruntime` 的本地兼容补丁副本（仅改 Android Gradle 构建脚本），许可证与 CHANGELOG 随包保留；见 `third_party/README.md`。
 
 ## 运行时 / 依赖库（主要）
 
@@ -21,14 +24,20 @@
 |---|---|---|
 | Flutter / Dart SDK | 应用框架 | BSD-3-Clause |
 | `flutter_onnxruntime` + ONNX Runtime | 本地向量模型推理 | MIT（wrapper）+ MIT（ONNX Runtime） |
+| `flutter_tts 4.2.5` | 系统 TTS 朗读 | MIT |
+| `flutter_azure_tts 1.0.0` | Azure 神经语音（可选，用户自带 Key） | MIT |
+| `sherpa_onnx 2.0.4`（含 `sherpa_onnx_android_arm64`） | Kokoro 离线 TTS 推理 | Apache-2.0；其捆绑的 ONNX Runtime 原生库为 MIT；本项目构建时与 `flutter_onnxruntime` 的 ONNX Runtime 1.28.0 对齐，见 `docs/TTS朗读与模型下载.md` |
 | `rusto_flutter` / `rusto` | 本地 OCR 推理 | MIT |
 | `fsrs` 2.0.1 | FSRS-6 调度引擎 | MIT（Open Spaced Repetition） |
-| `drift` / `sqlite3` / `sqlite3_flutter_libs` | 本地 SQLite 数据层 | MIT |
+| `fsrs_dart` 0.3.0（含预编译 `libfsrs_dart` 原生库） | 实验性 FSRS-6 参数优化器（调用官方 `fsrs-rs` 7.0.0） | MIT（wrapper）；原生库 BSD-3-Clause（Open Spaced Repetition `fsrs-rs`） |
+| `drift` / `sqlite3` | 本地 SQLite 数据层（`sqlite3` 自带原生库） | MIT |
 | `flutter_riverpod`、`go_router`、`camera`、`image_picker`、`share_plus`、`file_picker`、`intl`、`material_ui`、`cupertino_icons` 等 Flutter 插件 | 应用功能 | 各自包内 LICENSE（主要为 BSD-3-Clause / MIT / Apache-2.0） |
 
 完整依赖及锁定版本见 [pubspec.lock](pubspec.lock)；每个 Dart/Flutter 包的许可证全文随包保存在 pub 缓存 / 包归档内。应用内若展示「开源许可」页面，可直接读取 Flutter 的 LicenseRegistry 汇总。
+
 
 ## 说明
 
 - 应用不包含任何第三方用户的个人数据；仓库内的测试记录、文档截图路径等已做过发布前脱敏。
 - 若发现遗漏的第三方署名或许可信息，请在 issue 中指出，我们会尽快补充。
+- 本项目当前不包含 LGPL/AGPL 依赖；历史 Edge 在线引擎因 LGPL-3.0-or-later 与上游服务风险已从依赖移除，决策记录见 `docs/LGPL合规复核.md`。

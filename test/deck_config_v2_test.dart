@@ -2,11 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_space/features/decks/models.dart';
 
 void main() {
-  test('V1.1 默认值：自动 bury 开、leech 阈值 8、动作挂起、配置 schema 2', () {
+  test('V1.1 默认值：自动 bury 开、leech 阈值 8、动作挂起、配置 schema 3', () {
     expect(DeckConfig.defaults.autoBurySiblings, isTrue);
     expect(DeckConfig.defaults.leechThreshold, 8);
     expect(DeckConfig.defaults.leechAction, LeechAction.suspend);
-    expect(DeckConfig.currentSchemaVersion, 2);
+    expect(DeckConfig.currentSchemaVersion, 3);
   });
 
   test('旧配置（schema 1、无新键）回退默认值且不报错', () {
