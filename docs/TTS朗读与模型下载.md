@@ -1,6 +1,6 @@
-# TTS 朗读与模型下载（v3.24 pending）
+# TTS 朗读与模型下载（v3.23.0）
 
-> 基线：2026-12-19，分支 `pending`，版本仍为 `3.22.0+31`（未合并 main、未发布）。
+> 基线：2026-12-19，分支 `pending`，版本 `3.23.0+32`（待发布；未合并 main、未发布）。
 > 本轮实现的是**朗读引擎 / 设置 / 自动朗读 / 试听 / 离线模型管理 / 默写与听写输入**。
 
 ## 1 引擎选择
@@ -89,7 +89,7 @@
 
 - `flutter analyze --no-pub` → No issues。
 - `flutter test --no-pub` → **817 通过 / 4 跳过**（4 个 live 用例默认跳过：真实 WebDAV / GitHub / Gitee / 主数据同步）；TTS 相关新增 43 条；模型下载取消/续传/空间预检 3 条 + 继续下载文案 1 条；旧 `tts_engine=edge` 回退 1 条；另有依赖/构建 2 条、Bug 回归 2 条、刷题布局 1 条、Markdown 5 条、模拟考 3 条、备份提醒 3 条。LGPL 专项测试已随 Edge 移除删除。
-- 本地 release 构建（2026-12-19 晚，含体验补全与设计冻结）：`flutter build apk --release --no-pub` 成功，APK **92.3MB / 96,828,559 字节**（SHA-256 `fdb2ff37…`），版本仍为 `3.22.0+31`，正式 release 签名 `25b3dbfc…`，只含 arm64-v8a；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；APK 内已无 `LICENSES/` assets；构建已启用 AGP Built-in Kotlin，不再输出 KGP 警告。
+- 本地 release 构建（2026-12-19 晚，发布收口）：`flutter build apk --release --no-pub` 成功，APK **92.3MB / 96,828,559 字节**（SHA-256 `0c498206…`），版本 `3.23.0+32`，正式 release 签名 `25b3dbfc…`，只含 arm64-v8a；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；APK 内已无 `LICENSES/` assets；构建已启用 AGP Built-in Kotlin，不再输出 KGP 警告。
 - vivo V2148A（Android 13）实测：
   - 最终包同签名覆盖安装，启动进入总览，无崩溃；
   - 系统引擎试听按钮点击后无错误提示；
