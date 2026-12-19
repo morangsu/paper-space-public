@@ -9,6 +9,7 @@
 - vivo V2148A：备份到 `build/backup_phone_v323_20261219/data.tar`（159,744 字节）后以 root 执行 `pm install -r --skip-verification` 覆盖安装成功；冷启动 `TotalTime: 487 ms`；SQLite `integrity_check=ok`、`user_version=8`，数据保留（测试机为空库）。
 - 新增 `docs/v3.24-待办.md`：记录 Azure TTS 默认语速省略 `<prosody>` 的计费优化（每次约省 30 个计费字符），留待 v3.24 解冻后处理。
 - 待用户执行：人工听辨、Azure 真实 Key 实测、Argon2id 真机耗时/旧版互通、双机真实云端自动同步等，见 `docs/发布前验证与人工听辨清单.md`。
+- CI：workflow_dispatch run `50495393985`（head `163ea28`）`analyze-and-test` success（3 分 54 秒）、`build-release-apk` success（9 分 30 秒）；push 触发的同 head run 被 workflow_dispatch 的 concurrency 取消。
 
 **体验补全与设计冻结（2026-12-19 晚）**
 
