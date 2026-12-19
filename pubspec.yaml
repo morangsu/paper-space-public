@@ -90,11 +90,9 @@ dependencies:
   #
   # 同样不引 permission_handler：Android 13+ 的通知权限由
   # flutter_local_notifications 自己的 requestNotificationsPermission() 申请。
-  # 刻意停在 22.x：23.x 要求 compileSdk 37，而本工程是 36。
-  # 升级 compileSdk 会连带影响 camera / rusto_flutter / onnxruntime 等原生插件
-  # （本机虽有 android-37.0，但那是全局改动，风险远大于收益）。
-  # 22.x 已够用：zonedSchedule、通知渠道、Android 13 权限申请都在。
-  flutter_local_notifications: ^22.3.3
+  # v3.25 升到 23.x（要求 compileSdk 37，已在本工程显式设置）；排程仍走自己的
+  # AlarmClockPlugin，本包只用于权限与渠道查询。
+  flutter_local_notifications: ^23.2.0
   timezone: ^0.11.2
   flutter_timezone: ^5.1.1
 

@@ -27,14 +27,6 @@ class DependencyRisk {
 
 const risks = <DependencyRisk>[
   DependencyRisk(
-    package: 'flutter_local_notifications',
-    locked: '22.3.3',
-    latestKnown: '23.2.0',
-    reason: '刻意停在 22.x：23.x 要求 compileSdk 37',
-    blocker: 'compileSdk 36 + camera / rusto_flutter / onnxruntime 原生插件兼容性未验证',
-    migration: '升 compileSdk 37 → 验证 camera/rusto/onnxruntime 可编译 → 再升 23.x',
-  ),
-  DependencyRisk(
     package: 'flutter_onnxruntime',
     locked: '1.10.0',
     latestKnown: '1.10.0',

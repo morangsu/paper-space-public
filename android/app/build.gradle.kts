@@ -24,7 +24,8 @@ val patchedSherpaJniDir = layout.buildDirectory.dir("patched-sherpa-jni")
 
 android {
     namespace = "io.github.morangsu.paperspace"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications 23.x 要求 compileSdk >= 37；本机已装 SDK 37。
+    compileSdk = maxOf(37, flutter.compileSdkVersion)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
