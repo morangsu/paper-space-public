@@ -27,14 +27,6 @@ class DependencyRisk {
 
 const risks = <DependencyRisk>[
   DependencyRisk(
-    package: 'sqlite3_flutter_libs',
-    locked: '0.6.0+eol',
-    latestKnown: '0.6.0+eol',
-    reason: '上游已标 EOL：Not used anymore, update to version 3.x of package:sqlite3',
-    blocker: '当前项目用 sqlite3 3.9.3，但迁移到 native assets / build hooks 需要与 drift 版本联动验证',
-    migration: '确认 drift 版本支持 sqlite3 3.x native assets 后，去掉 sqlite3_flutter_libs，改用 sqlite3 3.x 的 build hooks 打包原生库',
-  ),
-  DependencyRisk(
     package: 'flutter_local_notifications',
     locked: '22.3.3',
     latestKnown: '23.2.0',
@@ -49,6 +41,14 @@ const risks = <DependencyRisk>[
     reason: '上游仍是自带 KGP 的插件，Flutter 未来版本会拒绝这种写法',
     blocker: '无修复版可升；需上游迁移 Built-in Kotlin 或本地 patch',
     migration: '盯上游 release；若 Flutter 升级出现构建失败，先本地 patch 插件 Gradle 配置',
+  ),
+  DependencyRisk(
+    package: 'flutter_tts',
+    locked: '4.2.5',
+    latestKnown: '4.2.5',
+    reason: '最新版仍无条件应用 KGP；上游 Built-in Kotlin issue 仍 open',
+    blocker: '无修复版可升；需上游迁移或本地 Android-only patch',
+    migration: '盯 dlutton/flutter_tts#661 等 issue；升级 Flutter 前评估本地 patch',
   ),
   DependencyRisk(
     package: 'rusto_flutter',
@@ -76,7 +76,7 @@ void main() {
   test('pubspec.yaml 里的版本约束与预警条目一致（防漂移）', () {
     final pubspec = File('pubspec.yaml').readAsStringSync();
     for (final r in risks) {
-      // sqlite3_flutter_libs 在 pubspec 里是 ^0.6.0+eol；其余按包名出现即可。
+      // 其余按包名出现即可。
       expect(pubspec, contains('${r.package}:'));
     }
   });
