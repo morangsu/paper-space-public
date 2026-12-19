@@ -90,7 +90,12 @@ void main() {
     final pubspec = File('pubspec.yaml')
         .readAsStringSync()
         .replaceAll('\r\n', '\n');
-    for (final pkg in ['flutter_tts', 'rusto_flutter', 'flutter_onnxruntime']) {
+    for (final pkg in [
+      'flutter_tts',
+      'rusto_flutter',
+      'flutter_onnxruntime',
+      'audioplayers_android',
+    ]) {
       expect(pubspec, contains('$pkg:\n    path: third_party/$pkg'));
     }
     expect(File('third_party/README.md').existsSync(), isTrue);
