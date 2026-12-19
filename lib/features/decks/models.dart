@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../review/fsrs_parameters.dart';
+
 /// leech 达到阈值后的动作（附录 G）。
 enum LeechAction {
   suspend('suspend', '挂起卡片'),
@@ -30,9 +32,10 @@ class DeckConfig {
     this.autoBurySiblings = true,
     this.leechThreshold = 8,
     this.leechAction = LeechAction.suspend,
+    this.fsrsParameters,
   });
 
-  static const currentSchemaVersion = 2;
+  static const currentSchemaVersion = 3;
 
   static const defaults = DeckConfig();
 
@@ -54,6 +57,11 @@ class DeckConfig {
   /// 达到阈值后的动作。
   final LeechAction leechAction;
 
+  /// 可选自定义 FSRS-6 权重（21 个）；null = 使用 fsrs 包默认权重。
+  ///
+  /// 来自「导入权重」或实验性优化器，只影响本牌组（含子科目）。
+  final List<double>? fsrsParameters;
+
   DeckConfig copyWith({
     String? fsrsVersion,
     double? desiredRetention,
@@ -65,8 +73,10 @@ class DeckConfig {
     bool? autoBurySiblings,
     int? leechThreshold,
     LeechAction? leechAction,
+    List<double>? fsrsParameters,
+    bool clearFsrsParameters = false,
   }) => DeckConfig(
-    schemaVersion: schemaVersion,
+    schemaVersion: currentSchemaVersion,
     fsrsVersion: fsrsVersion ?? this.fsrsVersion,
     desiredRetention: desiredRetention ?? this.desiredRetention,
     learningStepsMin: learningStepsMin ?? this.learningStepsMin,
@@ -77,6 +87,11 @@ class DeckConfig {
     autoBurySiblings: autoBurySiblings ?? this.autoBurySiblings,
     leechThreshold: leechThreshold ?? this.leechThreshold,
     leechAction: leechAction ?? this.leechAction,
+    fsrsParameters: clearFsrsParameters
+        ? null
+        : (fsrsParameters == null
+              ? this.fsrsParameters
+              : List<double>.unmodifiable(fsrsParameters)),
   );
 
   Map<String, dynamic> toJson() => {
@@ -91,6 +106,7 @@ class DeckConfig {
     'auto_bury_siblings': autoBurySiblings,
     'leech_threshold': leechThreshold,
     'leech_action': leechAction.wire,
+    if (fsrsParameters != null) 'fsrs_parameters': fsrsParameters,
   };
 
   /// 解析结果：非法时返回默认配置并带出人类可读的原因（§5.7：不让坏 JSON 进入 domain）。
@@ -140,6 +156,29 @@ class DeckConfig {
       return out;
     }
 
+    List<double>? readDoubleList(String key) {
+      final value = json[key];
+      if (value == null) return null;
+      if (value is! List) {
+        problems.add('$key 类型错误');
+        return null;
+      }
+      final out = <double>[];
+      for (final item in value) {
+        if (item is! num) {
+          problems.add('$key 含非数字值');
+          return null;
+        }
+        out.add(item.toDouble());
+      }
+      final error = validateFsrsParameters(out);
+      if (error != null) {
+        problems.add('$key 无效：$error');
+        return null;
+      }
+      return List<double>.unmodifiable(out);
+    }
+
     final schemaVersion = read<int>('schema_version') ?? currentSchemaVersion;
     final fsrsVersion = read<String>('fsrs_version') ?? defaults.fsrsVersion;
     if (schemaVersion > currentSchemaVersion) {
@@ -148,7 +187,8 @@ class DeckConfig {
     if (fsrsVersion != '6') {
       problems.add('不支持的 FSRS 版本 $fsrsVersion');
     }
-    var retention = read<num>('desired_retention')?.toDouble() ?? defaults.desiredRetention;
+    var retention =
+        read<num>('desired_retention')?.toDouble() ?? defaults.desiredRetention;
     if (retention <= 0 || retention > 1) {
       problems.add('desired_retention 超出 (0,1]');
       retention = defaults.desiredRetention;
@@ -159,15 +199,20 @@ class DeckConfig {
     if (newPerDay < 0 || reviewPerDay <= 0 || sessionCap <= 0) {
       problems.add('每日限额必须为正');
     }
-    final learning = readIntList('learning_steps_min') ?? defaults.learningStepsMin;
-    final relearn = readIntList('relearn_steps_min') ?? defaults.relearnStepsMin;
-    final autoBury = read<bool>('auto_bury_siblings') ?? defaults.autoBurySiblings;
-    var leechThreshold = read<int>('leech_threshold') ?? defaults.leechThreshold;
+    final learning =
+        readIntList('learning_steps_min') ?? defaults.learningStepsMin;
+    final relearn =
+        readIntList('relearn_steps_min') ?? defaults.relearnStepsMin;
+    final autoBury =
+        read<bool>('auto_bury_siblings') ?? defaults.autoBurySiblings;
+    var leechThreshold =
+        read<int>('leech_threshold') ?? defaults.leechThreshold;
     if (leechThreshold < 0 || leechThreshold > 100) {
       problems.add('leech_threshold 超出 0–100');
       leechThreshold = defaults.leechThreshold;
     }
     final leechAction = LeechAction.fromWire(read<String>('leech_action'));
+    final fsrsParameters = readDoubleList('fsrs_parameters');
 
     if (problems.isNotEmpty) {
       return (config: defaults, problems: problems);
@@ -185,6 +230,7 @@ class DeckConfig {
         autoBurySiblings: autoBury,
         leechThreshold: leechThreshold,
         leechAction: leechAction,
+        fsrsParameters: fsrsParameters,
       ),
       problems: const [],
     );

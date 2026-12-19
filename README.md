@@ -7,10 +7,10 @@
 
 ## 功能概览（按版本分块）
 
-- 27 条路由（design/handoff 的 14 条 + `/import` + `/trash` + `/stats` + `/card/:id/history` + `/tags`
+- 28 条路由（design/handoff 的 14 条 + `/import` + `/trash` + `/stats` + `/card/:id/history` + `/tags`
   + `/onboarding` + `/error` + `/sync` + `/practice` 刷题模块 5 条）：复习、卡库、新建卡片、设置、科目管理、牌组详情、牌组参数、
   卡片详情、学习参数、外观、辅助功能、数据与隐私、关于、会话完成、导入、回收站、统计、复习历史、标签、
-  首启引导、故障页、同步、刷题、刷题同步。
+  首启引导、故障页、同步、刷题、刷题同步、FSRS 参数优化。
 - **刷题模块（v3.20.0 新增，独立于 FSRS）**：导入 AI 预处理好的题库 JSON（文件/剪贴板，同名可合并/替换），
   支持断点续刷、答题卡、随机顺序、只练未做、退出确认；单选/多选/判断/填空自动判分，
   主观题调用现有云端 AI 配置评分并显示得分率（不计入错题，可设 reasoning_effort）；
@@ -48,6 +48,16 @@
   另新增错题弱点分类（反复错/回生/易忘/新错/偶错，按本机作答统计确定性判断），题库页显示薄弱分布，
   点类型胶囊按 `weak` 参数只练该类错题。模拟考会话与记录不进入刷题同步包 v3；规则与边界见
   `docs/刷题模拟考与薄弱分析.md`。
+- **FSRS 自定义权重与实验性优化器（pending，未发布）**：学习参数页新增「FSRS 参数（高级）」——
+  导入/复制/恢复默认 21 个 FSRS-6 权重（JSON 数组或分隔文本，按现有 `fsrs` 2.0.1 上下界校验），
+  写入 `DeckConfig.fsrsParameters`（`config_json.fsrs_parameters`，schema 3；旧 schema 1/2 可读），
+  `FsrsV6Engine` 按自定义权重计算 initial/review/decay/intervalFor，默认仍是 `fsrs` 2.0.1 默认权重。
+  新增实验性优化器页 `/deck/:id/fsrs`：用 `fsrs_dart 0.3.0`（官方 `fsrs-rs 7.0.0` FFI）读取本牌组（含子科目）
+  有效复习日志，按相邻 `reviewed_at` 真实时间差映射训练样本；至少 300 个 item 才训练，
+  训练后 log loss 需至少降低 0.001 且 21 个参数通过校验才允许应用；展示当前/训练后评估、参数与
+  「S=7天、D=5」间隔预览，确认后写入，返回学习参数页可撤销上次应用；样本不足或未改善时只读。
+  原生库约 0.54MB（APK 约 83.6MB），构建时下载预编译库并 SHA-256 校验；规则与边界见
+  `docs/FSRS参数优化.md` 与 `docs/FSRS参数优化-spike报告.md`。
 - 复习闭环：取卡（事务内预留 + 会话租约）→ 显示答案（题目不位移）→ 四档评分 → 计数器/日志/卡片同事务写入
   → 队列清空或主动结束 → 会话页。
 - FSRS-6 封装层 `FsrsV6Engine`：固定 `enableFuzzing: false`，并补「同日 Hard 不降低 stability」以对齐
@@ -132,7 +142,7 @@ lib/
 flutter pub get
 dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
 flutter analyze      # 目标：No issues found（本机 2026-12-15 实跑通过，建议带 --no-pub 避免改 pubspec.lock）
-flutter test --no-pub # 741 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee live 用例，需对应 SYNC_* 环境变量）
+flutter test --no-pub # 755 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee live 用例，需对应 SYNC_* 环境变量）
 flutter run                          # 需要已连接的设备/模拟器
 ```
 
@@ -161,7 +171,7 @@ CI 的 `build-release-apk` 使用 debug 签名回退，仅作编译校验；对�
 - `main`：稳定支。**只接受来自 `pending` 的 PR 合并**，不直推。
 - `pending`：日常开发支。改动先提交到这里，CI 绿了再开 PR 合回 `main`。
 - `ci.yml`：
-   - push 到 `main`/`pending`（仅文档/说明改动不触发）：`analyze-and-test`（`flutter analyze` + 741 用例，约 5 分钟）；
+   - push 到 `main`/`pending`（仅文档/说明改动不触发）：`analyze-and-test`（`flutter analyze` + 755 用例，约 5 分钟）；
   - 向 `main` 发 PR 或手动 `workflow_dispatch`：额外运行 `build-release-apk`（release 构建校验，CI 内回退 debug 签名；不上传 artifact，避免占用 Actions 存储额度）。
 - `guard-main.yml`：推 `main` 时校验该提交必须关联一个源分支为 `pending` 的 PR，否则标红。
 
@@ -184,7 +194,7 @@ git switch main && git pull --ff-only
 
 - 数据格式规范：[题库完整格式要求](docs/题库完整格式要求.md)、[复习库完整格式要求](docs/复习库完整格式要求.md)
 - 刷题功能：[刷题模拟考与薄弱分析](docs/刷题模拟考与薄弱分析.md)、[刷题同步与选项随机](docs/刷题同步与选项随机.md)
-- FSRS 参数优化：[FSRS 参数优化 spike 报告](docs/FSRS参数优化-spike报告.md)
+- FSRS 参数：[FSRS 参数优化（自定义权重与实验性优化器）](docs/FSRS参数优化.md)、[spike 报告](docs/FSRS参数优化-spike报告.md)
 - 设计文档：`../学习复习App-技术设计文档.md`（末尾「附录 A：M1a 落地记录」记录本轮落地差异）
 - 视觉真相源：`../design/prototypes/v1/index.html`（frozen-verified，14/14）
 - FSRS 实测与门禁：`../docs/spike/fsrs6-dart.md`、`../docs/spike/fixtures/`
@@ -213,4 +223,5 @@ git switch main && git pull --ff-only
 7. **发布与签名**：GitHub Release 的 APK 使用正式 release keystore（证书 SHA-256 `25b3dbfc…`）；CI 的 `build-release-apk` 仅以 debug 签名回退做编译校验，不产出对外发布包。v3.20.0 / v3.21.0 正式包曾覆盖安装到手机与平板；v3.22.0 发布验证见 `docs/交接-v3.22.md`。
 8. **用户明确排除**：跨时区/夏令时（中国统一 UTC+8）、小米 ROM（无设备）、TalkBack 全流程。
 9. **真机性能基线**：评分事务 P95 14.79 ms、取卡 P95 13.53 ms、日配额 P95 2.05 ms、引擎单次 <0.01 ms（2026-12-12 profile，`integration_test/perf_test.dart`）。
-10. **刷题模块**：AI 主观题真机调用与剪贴板导入真机路径未验证；题库/统计已迁移到独立 `practice.sqlite`（旧 JSON 保留作迁移来源）；打印/PDF 通过浏览器打印版 HTML 实现，未做原生 PDF；平板已完成刷题入口渲染验证，但未做完整 UI 走查。刷题同步 v3 只同步纯文本题目，图片等媒体始终留在本机；旧 v1/v2 包不兼容，两台设备须同版本；上一版留下的远端 `practice_asset.*.b64` 不自动回收，也不参与新协议；未完成断点 `active_session` 仍不同步。2026-12-19 pending 的模拟考与薄弱分析通过主机单测/组件测试（741 通过 / 4 跳过）与本地 release 构建校验（83.0MB，未安装真机），未做真机布局/计时恢复；模拟考只收客观题，考试会话与记录为本机数据、不进入同步包，未实现分数预测、成绩导出与跨设备同步。
+10. **刷题模块**：AI 主观题真机调用与剪贴板导入真机路径未验证；题库/统计已迁移到独立 `practice.sqlite`（旧 JSON 保留作迁移来源）；打印/PDF 通过浏览器打印版 HTML 实现，未做原生 PDF；平板已完成刷题入口渲染验证，但未做完整 UI 走查。刷题同步 v3 只同步纯文本题目，图片等媒体始终留在本机；旧 v1/v2 包不兼容，两台设备须同版本；上一版留下的远端 `practice_asset.*.b64` 不自动回收，也不参与新协议；未完成断点 `active_session` 仍不同步。2026-12-19 pending 的模拟考与薄弱分析通过主机单测/组件测试、本地 release 构建校验与 vivo 启动冒烟（755 通过 / 4 跳过，APK 83.6MB）；未做真机布局/计时恢复；模拟考只收客观题，考试会话与记录为本机数据、不进入同步包，未实现分数预测、成绩导出与跨设备同步。
+11. **FSRS 参数**：自定义权重导入/导出/恢复默认、优化器页与撤销流程通过主机单测/组件测试（755 通过 / 4 跳过）与本地 release 构建；vivo V2148A 仅做同签名覆盖安装与启动冒烟（数据保留，手机无科目/复习日志，未走真机 UI 全流程）；真实用户数据的优化收益未验证，样本门槛 300/改善门槛 0.001 为保守起点；本地评估为同一训练样本上的 log loss，非独立留出集；优化器原生库来自 GitHub Release 预编译产物（SHA-256 校验，失败回退 Rust 编译），CI Linux 运行与下载尚未验证；撤销仅在停留学习参数页时有效；旧版 App 读取 schema 3 配置会回退默认。

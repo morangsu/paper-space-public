@@ -23,6 +23,7 @@
 | `flutter_onnxruntime` + ONNX Runtime | 本地向量模型推理 | MIT（wrapper）+ MIT（ONNX Runtime） |
 | `rusto_flutter` / `rusto` | 本地 OCR 推理 | MIT |
 | `fsrs` 2.0.1 | FSRS-6 调度引擎 | MIT（Open Spaced Repetition） |
+| `fsrs_dart` 0.3.0（含预编译 `libfsrs_dart` 原生库） | 实验性 FSRS-6 参数优化器（调用官方 `fsrs-rs` 7.0.0） | MIT（wrapper）；原生库 BSD-3-Clause（Open Spaced Repetition `fsrs-rs`） |
 | `drift` / `sqlite3` / `sqlite3_flutter_libs` | 本地 SQLite 数据层 | MIT |
 | `flutter_riverpod`、`go_router`、`camera`、`image_picker`、`share_plus`、`file_picker`、`intl`、`material_ui`、`cupertino_icons` 等 Flutter 插件 | 应用功能 | 各自包内 LICENSE（主要为 BSD-3-Clause / MIT / Apache-2.0） |
 

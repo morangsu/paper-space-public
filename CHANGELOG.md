@@ -40,6 +40,31 @@
   新增弱点分类/汇总/筛选（3 条）、模拟考判分/仓储原子交卷/历史上限/清理/JSON 与 Drift meta（6 条）、
   模拟考页面流程/题库入口/设置/窄屏（6 条）、弱点筛选页面（1 条）。本地 `flutter build apk --release --no-pub` 校验通过（83.0MB，pending 代码/版本仍 3.22.0+31）；未做真机 UI/计时恢复；未升版本/未发布。
 
+**FSRS 自定义权重与实验性参数优化器**
+
+- 学习参数页新增「FSRS 参数（高级）」：导入 21 个权重（JSON 数组或逗号/空格/分号/换行分隔，按 `fsrs` 2.0.1 上下界校验）、
+  复制当前权重、恢复默认；`DeckConfig.fsrsParameters` 写入 `config_json.fsrs_parameters`，
+  `DeckConfig.currentSchemaVersion` 升为 3（旧 schema 1/2 可读，保存写 3；旧版 App 解析 schema 3 会回退默认）。
+  `FsrsV6Engine` 使用自定义权重（含 `initial`/`review`/`decay`/`intervalFor`），默认仍保持 `fsrs` 2.0.1 默认权重。
+- 新增实验性优化器页 `/deck/:id/fsrs`：引入 `fsrs_dart 0.3.0`（官方 `fsrs-rs 7.0.0` FFI，仅用于参数优化/评估，
+  实际调度仍由 `fsrs 2.0.1` 负责）。按当前牌组（含子科目、未删除卡片）的 `review_logs` 映射训练样本：
+  过滤 `card_id IS NULL`/已删除卡，`elapsed` 用相邻 `reviewed_at` 真实时间差（不用 `elapsed_ms`/`elapsed_days`），
+  `state_before` 0→新卡起点、1/2/3→learning/review/relearning，`numRelearningSteps = relearnStepsMin.length`。
+- 门槛与安全：训练样本至少 300 个才调用优化器；`FsrsNotEnoughDataException` 转为「数据不足」提示；
+  训练后 log loss 需比当前参数至少降低 0.001 且 21 个训练参数通过现有调度器边界校验才允许应用；
+  页面展示日志/卡片/样本数、当前/训练后 log loss 与 RMSE bins、训练耗时、训练参数与
+  「S=7天、D=5」已复习卡片四档间隔预览；未达门槛按钮禁用；确认后才写入牌组配置，
+  返回学习参数页后可「撤销上次应用」；离开页面后可用「恢复默认」或重新导入。
+- 依赖与构建：新增 `fsrs_dart 0.3.0`（MIT）、`native_toolchain_rust 1.1.2`、`toml 0.18.0`；
+  原生库来自 `fsrs-rs 7.0.0`（BSD-3-Clause），构建 hook 从 GitHub Release 下载预编译库并做 SHA-256 校验，
+  失败回退 Rust 编译；已登记 `THIRD_PARTY_NOTICES.md`。APK 增加 `lib/arm64-v8a/libfsrs_dart.so`（539,744 字节），
+  本地 release 构建约 83.6MB（87,695,349 字节；pending 代码、版本仍 3.22.0+31）。
+- 测试：`flutter analyze --no-pub` 无问题；`flutter test --no-pub` **755 通过 / 4 跳过**。
+  新增自定义权重解析/校验/schema/引擎/持久化 6 条、优化器服务 2 条、优化器页面 4 条、
+  学习参数页导入/复制/保存/恢复默认与优化器应用/撤销流程 2 条。vivo V2148A 真机覆盖安装本轮 pending release 包
+  （同签名/同 versionCode，数据保留），启动正常；手机当前无科目/日志，未走真机 UI 全流程；真机优化器运行证据来自独立 arm64 探针（1800 item 训练 21ms）。
+  详见 `docs/FSRS参数优化.md`、`docs/FSRS参数优化-spike报告.md` 与 `docs/交接-v3.23.md`。未升版本、未合并 main、未发布。
+
 ## 3.22.0 — 2026-12-18
 
 **刷题 SQLite、选项随机、独立同步（纯文本 + 可选进度）与口令轮换**

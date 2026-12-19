@@ -54,6 +54,8 @@ dependencies:
   share_plus: ^13.3.1
   uuid: ^4.7.0
   fsrs: ^2.0.1
+  # v3.23 实验性 FSRS 参数优化器（fsrs-rs FFI，原生库约 0.5MB）；调度仍由 fsrs 2.0.1 负责。
+  fsrs_dart: 0.3.0
   unorm_dart: ^0.3.4
   cryptography: ^2.9.0
   http: ^1.7.0

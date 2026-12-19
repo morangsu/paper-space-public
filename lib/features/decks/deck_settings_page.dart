@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/providers.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import '../review/fsrs_parameters.dart';
 import 'models.dart';
 
 class DeckSettingsPage extends ConsumerStatefulWidget {
@@ -23,6 +25,7 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
   late bool _autoBury;
   late int _leechThreshold;
   late LeechAction _leechAction;
+  DeckConfig? _preApplyConfig;
 
   @override
   void initState() {
@@ -55,6 +58,77 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
     return out.isEmpty ? null : out;
   }
 
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _importWeights() async {
+    final result = await showDialog<List<double>>(
+      context: context,
+      builder: (dialogContext) => _ImportWeightsDialog(
+        initialText: encodeFsrsParameters(
+          effectiveFsrsParameters(_config!.fsrsParameters),
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _config = _config!.copyWith(fsrsParameters: result);
+      _preApplyConfig = null;
+    });
+    _toast('已导入 21 个权重，点「保存」生效');
+  }
+
+  Future<void> _copyWeights() async {
+    final text = encodeFsrsParameters(
+      effectiveFsrsParameters(_config!.fsrsParameters),
+    );
+    await Clipboard.setData(ClipboardData(text: text));
+    _toast('已复制当前 21 个权重');
+  }
+
+  void _resetDefaultWeights() {
+    if (_config!.fsrsParameters == null) return;
+    setState(() {
+      _config = _config!.copyWith(clearFsrsParameters: true);
+      _preApplyConfig = null;
+    });
+    _toast('已恢复默认权重，点「保存」生效');
+  }
+
+  Future<void> _openOptimizer() async {
+    final applied = await context.push<DeckConfig>(
+      '/deck/${widget.deckId}/fsrs',
+      extra: _config,
+    );
+    if (applied == null || !mounted) return;
+    setState(() {
+      _preApplyConfig = _config;
+      _config = applied;
+    });
+    _toast('已应用训练参数并保存；可点「撤销上次应用」恢复原配置');
+  }
+
+  Future<void> _undoApplied() async {
+    final previous = _preApplyConfig;
+    if (previous == null) return;
+    try {
+      await ref
+          .read(decksProvider.notifier)
+          .updateConfig(widget.deckId, previous);
+      if (!mounted) return;
+      setState(() {
+        _config = previous;
+        _preApplyConfig = null;
+      });
+      _toast('已撤销上次应用并恢复之前的权重');
+    } catch (e) {
+      _toast('撤销失败：$e');
+    }
+  }
+
   Future<void> _save() async {
     final steps = _parseSteps(_steps.text);
     final relearn = _parseSteps(_relearn.text);
@@ -72,6 +146,7 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
     );
     await ref.read(decksProvider.notifier).updateConfig(widget.deckId, config);
     if (!mounted) return;
+    setState(() => _preApplyConfig = null);
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('已保存')));
     context.pop();
@@ -180,13 +255,113 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
                             TextField(controller: _relearn),
                             const SizedBox(height: 12),
                             Text(
-                              'FSRS 版本固定为 6；步骤内每次评分都会更新 S/D，同一天 Hard 不降低 S。',
+                              'FSRS 版本固定为 6；步骤内每次评分都会更新 S/D，同一天 Hard 不降低 S。权重可在下方导入或优化。',
                               style: TextStyle(
                                 fontSize: 11,
                                 height: 1.6,
                                 color: t.colors.hint,
                               ),
                             ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      PaperCard(
+                        key: const ValueKey('deck-fsrs-weights-card'),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'FSRS 参数（高级）',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: t.colors.hint,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              _config!.fsrsParameters == null
+                                  ? '当前：默认 FSRS-6 权重'
+                                  : '当前：自定义 FSRS-6 权重（21 个）',
+                              key: const ValueKey('fsrs-weights-status'),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              '默认权重沿用 fsrs 2.0.1；自定义权重只影响本牌组（含子科目）。'
+                              '可粘贴外部 FSRS-6 权重，或使用下方实验性优化器。',
+                              style: TextStyle(
+                                fontSize: 11,
+                                height: 1.6,
+                                color: t.colors.hint,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                OutlinedButton.icon(
+                                  key: const ValueKey('fsrs-import-button'),
+                                  onPressed: _importWeights,
+                                  icon: const Icon(
+                                    Icons.file_upload_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text('导入权重'),
+                                ),
+                                OutlinedButton.icon(
+                                  key: const ValueKey('fsrs-copy-button'),
+                                  onPressed: _copyWeights,
+                                  icon: const Icon(
+                                    Icons.copy_all_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text('复制当前权重'),
+                                ),
+                                TextButton(
+                                  key: const ValueKey('fsrs-reset-button'),
+                                  onPressed: _config!.fsrsParameters == null
+                                      ? null
+                                      : _resetDefaultWeights,
+                                  child: const Text('恢复默认'),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            FilledButton.tonalIcon(
+                              key: const ValueKey('fsrs-optimizer-entry'),
+                              onPressed: _openOptimizer,
+                              icon: const Icon(
+                                Icons.science_outlined,
+                                size: 18,
+                              ),
+                              label: const Text('评估并优化参数（实验）'),
+                            ),
+                            if (_preApplyConfig != null) ...[
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '已应用训练参数并保存。',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: t.colors.text2,
+                                      ),
+                                    ),
+                                  ),
+                                  TextButton(
+                                    key: const ValueKey('fsrs-undo-apply'),
+                                    onPressed: _undoApplied,
+                                    child: const Text('撤销上次应用'),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -374,4 +549,90 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
       ],
     ),
   );
+}
+
+class _ImportWeightsDialog extends StatefulWidget {
+  const _ImportWeightsDialog({required this.initialText});
+
+  final String initialText;
+
+  @override
+  State<_ImportWeightsDialog> createState() => _ImportWeightsDialogState();
+}
+
+class _ImportWeightsDialogState extends State<_ImportWeightsDialog> {
+  late final TextEditingController _controller;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialText);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _confirm() {
+    final parsed = parseFsrsParameters(_controller.text);
+    if (parsed.error != null) {
+      setState(() => _error = parsed.error);
+      return;
+    }
+    Navigator.of(context).pop(parsed.parameters);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('导入 FSRS 权重'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              '粘贴 21 个 FSRS-6 权重（JSON 数组或逗号/空格分隔）；越界或数量不符会被拒绝。',
+              style: TextStyle(fontSize: 12, height: 1.5),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('fsrs-weights-input'),
+              controller: _controller,
+              minLines: 4,
+              maxLines: 8,
+              keyboardType: TextInputType.multiline,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                hintText: '0.212, 1.2931, ...',
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                key: const ValueKey('fsrs-weights-error'),
+                style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const ValueKey('fsrs-weights-confirm'),
+          onPressed: _confirm,
+          child: const Text('导入'),
+        ),
+      ],
+    );
+  }
 }

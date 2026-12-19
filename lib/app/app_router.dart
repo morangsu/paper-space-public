@@ -15,6 +15,8 @@ import '../features/cards/library_page.dart';
 import '../features/decks/deck_detail_page.dart';
 import '../features/decks/deck_settings_page.dart';
 import '../features/decks/decks_page.dart';
+import '../features/decks/models.dart';
+import '../features/review/fsrs_optimizer_page.dart';
 import '../core/onboarding_gate.dart';
 import '../features/error/error_page.dart';
 import '../features/import/import_page.dart';
@@ -190,6 +192,18 @@ final appRouter = GoRouter(
       builder: (context, state) => ShelledPage(
         child: DeckSettingsPage(deckId: int.parse(state.pathParameters['id']!)),
       ),
+    ),
+    GoRoute(
+      path: '/deck/:id/fsrs',
+      builder: (context, state) {
+        final extra = state.extra;
+        return ShelledPage(
+          child: FsrsOptimizerPage(
+            deckId: int.parse(state.pathParameters['id']!),
+            initialConfig: extra is DeckConfig ? extra : null,
+          ),
+        );
+      },
     ),
     GoRoute(
       path: '/card/:id',
