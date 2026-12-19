@@ -6,6 +6,7 @@ import 'package:paper_space/app/app.dart';
 import 'package:paper_space/app/app_router.dart';
 import 'package:paper_space/core/db/database.dart';
 import 'package:paper_space/core/providers.dart';
+import 'package:paper_space/features/decks/models.dart';
 import 'package:paper_space/features/review/review_input_mode.dart';
 import 'package:paper_space/features/settings/settings_repository.dart';
 import 'package:paper_space/features/tts/sherpa_model_manager.dart';
@@ -184,7 +185,7 @@ Future<void> _pumpFrames(WidgetTester tester, [int count = 10]) async {
 }
 
 void main() {
-  testWidgets('默写：从模式开关进入、输入答案核对，核对后仍由四档评分', (tester) async {
+  testWidgets('默写：从快速切换进入、输入答案核对，核对后仍由四档评分', (tester) async {
     final db = await _seedBasic();
     addTearDown(db.close);
     await _setSetting(db, 'tts_enabled', 'true');
@@ -192,10 +193,7 @@ void main() {
     appRouter.go('/review');
     await _pumpFrames(tester, 12);
 
-    await tester.tap(find.byKey(const ValueKey('mode')));
-    await tester.pumpAndSettle();
-    expect(find.text('复习输入模式'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('review-mode-dictation')));
+    await tester.tap(find.byKey(const ValueKey('mode-dictation')));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('dictation-panel')), findsOneWidget);
@@ -212,8 +210,43 @@ void main() {
     expect(find.byKey(const ValueKey('dictation-result')), findsOneWidget);
     expect(find.text('良好'), findsOneWidget, reason: '核对后仍要自己选四档');
 
-    final loaded = await DriftSettingsRepository(db).load();
-    expect(loaded.reviewInputMode, ReviewInputMode.dictation);
+    final deck = (await db.select(db.decks).get()).single;
+    expect(
+      DeckConfig.parse(deck.configJson).config.reviewInputMode,
+      ReviewInputMode.dictation,
+      reason: '快速切换只写当前科目覆盖，不改全局默认',
+    );
+    final settings = await DriftSettingsRepository(db).load();
+    expect(settings.reviewInputMode, ReviewInputMode.normal);
+  });
+
+  testWidgets('复习页快速切换写入当前科目覆盖，可一键恢复跟随全局', (tester) async {
+    final db = await _seedBasic();
+    addTearDown(db.close);
+    await _setSetting(db, 'tts_enabled', 'true');
+    await _pump(tester, db);
+    appRouter.go('/review');
+    await _pumpFrames(tester, 12);
+
+    await tester.tap(find.byKey(const ValueKey('mode-dictation')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dictation-panel')), findsOneWidget);
+    var deck = (await db.select(db.decks).get()).single;
+    expect(
+      DeckConfig.parse(deck.configJson).config.reviewInputMode,
+      ReviewInputMode.dictation,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('mode-global')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('dictation-panel')), findsNothing);
+    expect(find.text('显示答案'), findsWidgets);
+    deck = (await db.select(db.decks).get()).single;
+    expect(
+      DeckConfig.parse(deck.configJson).config.reviewInputMode,
+      isNull,
+      reason: '恢复跟随全局后清除科目覆盖',
+    );
   });
 
   testWidgets('默写：答错时显示正确答案', (tester) async {

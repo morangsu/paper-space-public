@@ -483,7 +483,8 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
     final reduceMotion = settings?.reducedMotion ?? false;
     final shuffleOptions = ref.watch(optionShuffleProvider).valueOrNull ?? true;
     final currentCard = _index < _queue.length ? _queue[_index] : null;
-    final currentMode = settings?.reviewInputMode ?? ReviewInputMode.normal;
+    final globalMode = settings?.reviewInputMode ?? ReviewInputMode.normal;
+    final currentMode = deck?.config.reviewInputMode ?? globalMode;
     final currentDictation = currentCard == null
         ? null
         : dictationForCard(currentCard);
@@ -673,7 +674,9 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
     }
 
     final card = queue[_index];
-    final savedMode = settings?.reviewInputMode ?? ReviewInputMode.normal;
+    final globalMode = settings?.reviewInputMode ?? ReviewInputMode.normal;
+    final deckOverride = deck?.config.reviewInputMode;
+    final savedMode = deckOverride ?? globalMode;
     final dictation = savedMode.isDictation ? dictationForCard(card) : null;
     final effectiveMode = dictation == null
         ? ReviewInputMode.normal
@@ -736,6 +739,10 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
                     reduceMotion,
                     savedMode,
                     dictation,
+                    deck,
+                    deckOverride,
+                    globalMode,
+                    settings?.ttsEnabled == true,
                   ),
                   footerHint: _showAnswer ? AppStrings.gradeHint : null,
                 ),
@@ -997,14 +1004,18 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
     });
   }
 
-  Future<void> _chooseMode(ReviewInputMode current) async {
-    final settings = ref.read(settingsProvider).valueOrNull;
-    final picked = await showReviewInputModePicker(
-      context,
-      current: current,
-      ttsEnabled: settings?.ttsEnabled == true,
-    );
-    if (!mounted || picked == null || picked == current) return;
+  /// 在复习页快速切换时写入当前科目的覆盖；null = 跟随全局。
+  Future<void> _setDeckMode(Deck? deck, ReviewInputMode? mode) async {
+    if (deck == null) return;
+    final currentOverride = deck.config.reviewInputMode;
+    if (mode == currentOverride) return;
+    if (mode == ReviewInputMode.listening &&
+        ref.read(settingsProvider).valueOrNull?.ttsEnabled != true) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请先在「朗读与听写」中启用朗读')));
+      return;
+    }
     stopTts();
     resetTtsAutoRead();
     FocusScope.of(context).unfocus();
@@ -1014,9 +1025,18 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
       _dictationController.clear();
       _dictationCorrect = null;
     });
-    await ref
-        .read(settingsProvider.notifier)
-        .mutate((s) => s.copyWith(reviewInputMode: picked));
+    final latest =
+        ref.read(deckTreeProvider).byId(deck.id)?.config ?? deck.config;
+    final next = mode == null
+        ? latest.copyWith(clearReviewInputMode: true)
+        : latest.copyWith(reviewInputMode: mode);
+    try {
+      await ref.read(decksProvider.notifier).updateConfig(deck.id, next);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('切换模式失败：$e')));
+    }
   }
 
   /// 底部操作区交给共享组件（v3.8）：单科与混合复习共用同一份，
@@ -1026,6 +1046,10 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
     bool reduceMotion,
     ReviewInputMode savedMode,
     DictationContent? dictation,
+    Deck? deck,
+    ReviewInputMode? deckOverride,
+    ReviewInputMode globalMode,
+    bool ttsEnabled,
   ) {
     final effectiveMode = dictation == null
         ? ReviewInputMode.normal
@@ -1050,8 +1074,11 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
             },
       // 有可撤销的评分时才给：空着 = 不画那个小按钮。
       onUndo: _undo == null ? null : _undoLast,
-      mode: savedMode,
-      onModeTap: () => _chooseMode(savedMode),
+      globalMode: globalMode,
+      deckOverride: deckOverride,
+      onModeSelected: (mode) => _setDeckMode(deck, mode),
+      onFollowGlobal: () => _setDeckMode(deck, null),
+      listeningEnabled: ttsEnabled,
       revealLabel: dictating ? '核对答案' : AppStrings.showAnswer,
       choiceSelectionEnabled: !dictating,
       suggestedGrade: suggested,

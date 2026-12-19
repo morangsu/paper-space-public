@@ -24,8 +24,11 @@ class ReviewControls extends StatelessWidget {
     required this.reduceMotion,
     required this.onGrade,
     required this.onShowAnswer,
-    required this.mode,
-    required this.onModeTap,
+    required this.globalMode,
+    required this.deckOverride,
+    required this.onModeSelected,
+    required this.onFollowGlobal,
+    this.listeningEnabled = true,
     this.onUndo,
     this.keyPrefix = '',
     this.revealLabel = AppStrings.showAnswer,
@@ -51,11 +54,20 @@ class ReviewControls extends StatelessWidget {
   /// 点了「显示答案」。
   final VoidCallback onShowAnswer;
 
-  /// 当前复习输入模式（展示在撤销行左侧，点击切换）。
-  final ReviewInputMode mode;
+  /// 全局默认模式（设置 → 朗读与听写）。
+  final ReviewInputMode globalMode;
 
-  /// 打开模式选择弹层。
-  final VoidCallback onModeTap;
+  /// 当前科目覆盖的模式；null = 跟随 [globalMode]。
+  final ReviewInputMode? deckOverride;
+
+  /// 快速切换当前科目的模式。
+  final ValueChanged<ReviewInputMode> onModeSelected;
+
+  /// 清除当前科目覆盖，恢复跟随全局。
+  final VoidCallback onFollowGlobal;
+
+  /// 未启用朗读时禁用听写入口。
+  final bool listeningEnabled;
 
   /// 点了右上角的「撤销」（v3.17）。
   ///
@@ -130,25 +142,38 @@ class ReviewControls extends StatelessWidget {
           height: 28,
           child: Row(
             children: [
-              TextButton(
-                key: ValueKey('${keyPrefix}mode'),
-                onPressed: onModeTap,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 28),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 2,
-                  ),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  foregroundColor: t.colors.text3,
-                  textStyle: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _ModeChip(
+                        key: ValueKey('${keyPrefix}mode-global'),
+                        label: deckOverride == null
+                            ? '全局·${globalMode.label}'
+                            : '全局',
+                        selected: deckOverride == null,
+                        onTap: deckOverride == null ? null : onFollowGlobal,
+                      ),
+                      const SizedBox(width: 4),
+                      for (final mode in ReviewInputMode.values) ...[
+                        _ModeChip(
+                          key: ValueKey('${keyPrefix}mode-${mode.wire}'),
+                          label: mode.label,
+                          selected: deckOverride == mode,
+                          onTap:
+                              mode == ReviewInputMode.listening &&
+                                  !listeningEnabled
+                              ? null
+                              : () => onModeSelected(mode),
+                        ),
+                        if (mode != ReviewInputMode.values.last)
+                          const SizedBox(width: 4),
+                      ],
+                    ],
                   ),
                 ),
-                child: Text('模式：${mode.label}'),
               ),
-              const Spacer(),
               if (onUndo != null)
                 TextButton(
                   key: ValueKey('${keyPrefix}undo'),
@@ -219,6 +244,56 @@ class ReviewControls extends StatelessWidget {
             onPressed: () => onGrade(grade),
           ),
       ],
+    );
+  }
+}
+
+/// 复习页底部的一键模式胶囊：全局 / 普通 / 默写 / 听写。
+class _ModeChip extends StatelessWidget {
+  const _ModeChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = PaperTheme.of(context);
+    final enabled = onTap != null;
+    return Opacity(
+      opacity: enabled || selected ? 1 : 0.45,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: Ink(
+            decoration: BoxDecoration(
+              color: selected ? t.colors.accentSoft : Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: selected
+                    ? t.colors.accent.withValues(alpha: 0.45)
+                    : t.colors.border,
+              ),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: selected ? t.colors.accentStrong : t.colors.text3,
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

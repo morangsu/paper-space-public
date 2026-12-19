@@ -75,9 +75,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
     }
 
-    await tester.tap(find.byKey(const ValueKey('mode')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('review-mode-dictation')));
+    await tester.tap(find.byKey(const ValueKey('mode-dictation')));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('dictation-panel')), findsOneWidget);

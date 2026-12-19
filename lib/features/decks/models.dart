@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../review/fsrs_parameters.dart';
+import '../review/review_input_mode.dart';
 
 /// leech 达到阈值后的动作（附录 G）。
 enum LeechAction {
@@ -33,6 +34,7 @@ class DeckConfig {
     this.leechThreshold = 8,
     this.leechAction = LeechAction.suspend,
     this.fsrsParameters,
+    this.reviewInputMode,
   });
 
   static const currentSchemaVersion = 3;
@@ -62,6 +64,9 @@ class DeckConfig {
   /// 来自「导入权重」或实验性优化器，只影响本牌组（含子科目）。
   final List<double>? fsrsParameters;
 
+  /// 复习输入模式；null = 跟随全局设置（设置 → 朗读与听写）。
+  final ReviewInputMode? reviewInputMode;
+
   DeckConfig copyWith({
     String? fsrsVersion,
     double? desiredRetention,
@@ -75,6 +80,8 @@ class DeckConfig {
     LeechAction? leechAction,
     List<double>? fsrsParameters,
     bool clearFsrsParameters = false,
+    ReviewInputMode? reviewInputMode,
+    bool clearReviewInputMode = false,
   }) => DeckConfig(
     schemaVersion: currentSchemaVersion,
     fsrsVersion: fsrsVersion ?? this.fsrsVersion,
@@ -92,6 +99,9 @@ class DeckConfig {
         : (fsrsParameters == null
               ? this.fsrsParameters
               : List<double>.unmodifiable(fsrsParameters)),
+    reviewInputMode: clearReviewInputMode
+        ? null
+        : (reviewInputMode ?? this.reviewInputMode),
   );
 
   Map<String, dynamic> toJson() => {
@@ -107,6 +117,7 @@ class DeckConfig {
     'leech_threshold': leechThreshold,
     'leech_action': leechAction.wire,
     if (fsrsParameters != null) 'fsrs_parameters': fsrsParameters,
+    if (reviewInputMode != null) 'review_input_mode': reviewInputMode!.wire,
   };
 
   /// 解析结果：非法时返回默认配置并带出人类可读的原因（§5.7：不让坏 JSON 进入 domain）。
@@ -213,6 +224,9 @@ class DeckConfig {
     }
     final leechAction = LeechAction.fromWire(read<String>('leech_action'));
     final fsrsParameters = readDoubleList('fsrs_parameters');
+    final reviewInputMode = ReviewInputMode.tryFromWire(
+      read<String>('review_input_mode'),
+    );
 
     if (problems.isNotEmpty) {
       return (config: defaults, problems: problems);
@@ -231,6 +245,7 @@ class DeckConfig {
         leechThreshold: leechThreshold,
         leechAction: leechAction,
         fsrsParameters: fsrsParameters,
+        reviewInputMode: reviewInputMode,
       ),
       problems: const [],
     );

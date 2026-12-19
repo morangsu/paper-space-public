@@ -13,6 +13,7 @@ import 'package:paper_space/features/decks/models.dart';
 import 'package:paper_space/features/review/fsrs_optimizer.dart';
 import 'package:paper_space/features/review/fsrs_optimizer_page.dart';
 import 'package:paper_space/features/review/fsrs_parameters.dart';
+import 'package:paper_space/features/review/review_input_mode.dart';
 
 class _FakeGateway implements FsrsOptimizerGateway {
   _FakeGateway(this.analysis);
@@ -86,9 +87,17 @@ class _FlowHarness {
 Future<_FlowHarness> _harness(
   WidgetTester tester, {
   required FsrsOptimizerGateway gateway,
+  bool ttsEnabled = false,
 }) async {
   final db = AppDatabase.inMemory();
   addTearDown(db.close);
+  if (ttsEnabled) {
+    await db
+        .into(db.appSettings)
+        .insertOnConflictUpdate(
+          AppSettingsCompanion.insert(key: 'tts_enabled', value: 'true'),
+        );
+  }
   final repo = DriftDeckRepository(db);
   final deck = await repo.createDeck('设置测试牌组');
   final container = ProviderContainer(
@@ -290,5 +299,29 @@ void main() {
       h.db,
     ).listDecks()).singleWhere((deck) => deck.id == h.deckId);
     expect(saved.config.fsrsParameters, isNull);
+  });
+
+  testWidgets('学习参数页：按科目选择听写模式并保存', (tester) async {
+    final gateway = _FakeGateway(_improved());
+    final h = await _harness(tester, gateway: gateway, ttsEnabled: true);
+    await tester.tap(find.byKey(const ValueKey('open-settings')));
+    await tester.pumpAndSettle();
+
+    final listening = find.byKey(const ValueKey('deck-review-mode-listening'));
+    await _scrollTo(tester, listening);
+    await tester.tap(listening);
+    await tester.pumpAndSettle();
+
+    await _scrollTo(tester, find.text('保存'), delta: 300);
+    ScaffoldMessenger.of(tester.element(find.byType(DeckSettingsPage)))
+        .clearSnackBars();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    final saved = (await DriftDeckRepository(
+      h.db,
+    ).listDecks()).singleWhere((deck) => deck.id == h.deckId);
+    expect(saved.config.reviewInputMode, ReviewInputMode.listening);
   });
 }

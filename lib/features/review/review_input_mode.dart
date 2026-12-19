@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
-import '../../core/theme/tokens.dart';
 import '../cards/cloze.dart';
 import '../cards/dedupe.dart' show stripHtml;
 import '../cards/models.dart';
@@ -28,10 +27,15 @@ enum ReviewInputMode {
   final String description;
 
   static ReviewInputMode fromWire(String? raw) {
+    return tryFromWire(raw) ?? ReviewInputMode.normal;
+  }
+
+  /// 解析存储值；未知值返回 null（用于「跟随全局」这类可空覆盖）。
+  static ReviewInputMode? tryFromWire(String? raw) {
     for (final mode in values) {
       if (mode.wire == raw) return mode;
     }
-    return ReviewInputMode.normal;
+    return null;
   }
 
   bool get isDictation => this != ReviewInputMode.normal;
@@ -189,62 +193,4 @@ bool dictationMatches(String input, String answer) {
   final normalizedInput = normalizeDictationAnswer(input);
   final normalizedAnswer = normalizeDictationAnswer(answer);
   return normalizedInput.isNotEmpty && normalizedInput == normalizedAnswer;
-}
-
-/// 复习页/混合复习页共用的模式选择弹层。
-Future<ReviewInputMode?> showReviewInputModePicker(
-  BuildContext context, {
-  required ReviewInputMode current,
-  required bool ttsEnabled,
-}) {
-  return showModalBottomSheet<ReviewInputMode>(
-    context: context,
-    showDragHandle: true,
-    builder: (sheetContext) {
-      final t = PaperTheme.of(sheetContext);
-      return SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '复习输入模式',
-                style: Theme.of(sheetContext).textTheme.titleMedium,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '模式只改变输入方式，最后仍由你在四档里评分。',
-                style: TextStyle(fontSize: 12, color: t.colors.hint),
-              ),
-              const SizedBox(height: 8),
-              for (final mode in ReviewInputMode.values)
-                ListTile(
-                  key: ValueKey('review-mode-${mode.wire}'),
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(mode.icon, size: 20),
-                  title: Text(mode.label),
-                  subtitle: Text(
-                    mode == ReviewInputMode.listening && !ttsEnabled
-                        ? '需先在「设置 → 朗读与听写」中启用朗读'
-                        : mode.description,
-                    style: TextStyle(fontSize: 11, color: t.colors.hint),
-                  ),
-                  enabled: mode != ReviewInputMode.listening || ttsEnabled,
-                  trailing: mode == current
-                      ? Icon(
-                          Icons.check,
-                          size: 18,
-                          color: t.colors.accentStrong,
-                        )
-                      : null,
-                  onTap: () => Navigator.pop(sheetContext, mode),
-                ),
-            ],
-          ),
-        ),
-      );
-    },
-  );
 }

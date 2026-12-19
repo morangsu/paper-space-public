@@ -13,6 +13,7 @@ import '../cards/card_fields_view.dart';
 import '../cards/cloze_view.dart';
 import '../../app/app_shell.dart';
 import '../cards/models.dart';
+import '../decks/models.dart';
 import 'fsrs.dart';
 import 'review_choice_options.dart';
 import 'review_chips.dart';
@@ -462,7 +463,12 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
     final reduceMotion = settings?.reducedMotion ?? false;
     final shuffleOptions = ref.watch(optionShuffleProvider).valueOrNull ?? true;
     final currentCard = _index < _queue.length ? _queue[_index] : null;
-    final currentMode = settings?.reviewInputMode ?? ReviewInputMode.normal;
+    final globalMode = settings?.reviewInputMode ?? ReviewInputMode.normal;
+    final currentDeckId = currentCard == null
+        ? null
+        : _deckOfCard[currentCard.id];
+    final currentDeck = ref.watch(deckTreeProvider).byId(currentDeckId);
+    final currentMode = currentDeck?.config.reviewInputMode ?? globalMode;
     final currentDictation = currentCard == null
         ? null
         : dictationForCard(currentCard);
@@ -625,7 +631,11 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
     }
 
     final card = queue[_index];
-    final savedMode = settings?.reviewInputMode ?? ReviewInputMode.normal;
+    final deckId = _deckOfCard[card.id];
+    final cardDeck = ref.watch(deckTreeProvider).byId(deckId);
+    final globalMode = settings?.reviewInputMode ?? ReviewInputMode.normal;
+    final deckOverride = cardDeck?.config.reviewInputMode;
+    final savedMode = deckOverride ?? globalMode;
     final dictation = savedMode.isDictation ? dictationForCard(card) : null;
     final effectiveMode = dictation == null
         ? ReviewInputMode.normal
@@ -647,7 +657,6 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
       else
         ..._cardContent(card, t, shuffleOptions),
     ];
-    final deckId = _deckOfCard[card.id];
     final deckName = deckId == null ? null : _session?.deckNames[deckId];
     final maxWidth = MediaQuery.sizeOf(context).width;
     final cardMaxWidth = maxWidth >= 900 ? 800.0 : 600.0;
@@ -670,7 +679,16 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
             ribbon: _MixRibbon(color: t.colors.accent),
             header: _stageHeader(card, t),
             content: content,
-            controls: _buildControls(card, reduceMotion, savedMode, dictation),
+            controls: _buildControls(
+              card,
+              reduceMotion,
+              savedMode,
+              dictation,
+              cardDeck,
+              deckOverride,
+              globalMode,
+              settings?.ttsEnabled == true,
+            ),
             footerHint: _showAnswer ? AppStrings.gradeHint : null,
           ),
         ),
@@ -868,14 +886,18 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
     });
   }
 
-  Future<void> _chooseMode(ReviewInputMode current) async {
-    final settings = ref.read(settingsProvider).valueOrNull;
-    final picked = await showReviewInputModePicker(
-      context,
-      current: current,
-      ttsEnabled: settings?.ttsEnabled == true,
-    );
-    if (!mounted || picked == null || picked == current) return;
+  /// 快速切换只写入当前卡所属科目的覆盖；null = 跟随全局。
+  Future<void> _setDeckMode(Deck? deck, ReviewInputMode? mode) async {
+    if (deck == null) return;
+    final currentOverride = deck.config.reviewInputMode;
+    if (mode == currentOverride) return;
+    if (mode == ReviewInputMode.listening &&
+        ref.read(settingsProvider).valueOrNull?.ttsEnabled != true) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请先在「朗读与听写」中启用朗读')));
+      return;
+    }
     stopTts();
     resetTtsAutoRead();
     FocusScope.of(context).unfocus();
@@ -885,9 +907,18 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
       _dictationController.clear();
       _dictationCorrect = null;
     });
-    await ref
-        .read(settingsProvider.notifier)
-        .mutate((s) => s.copyWith(reviewInputMode: picked));
+    final latest =
+        ref.read(deckTreeProvider).byId(deck.id)?.config ?? deck.config;
+    final next = mode == null
+        ? latest.copyWith(clearReviewInputMode: true)
+        : latest.copyWith(reviewInputMode: mode);
+    try {
+      await ref.read(decksProvider.notifier).updateConfig(deck.id, next);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('切换模式失败：$e')));
+    }
   }
 
   /// 底部操作区交给共享组件（v3.8）。
@@ -899,6 +930,10 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
     bool reduceMotion,
     ReviewInputMode savedMode,
     DictationContent? dictation,
+    Deck? cardDeck,
+    ReviewInputMode? deckOverride,
+    ReviewInputMode globalMode,
+    bool ttsEnabled,
   ) {
     final effectiveMode = dictation == null
         ? ReviewInputMode.normal
@@ -923,8 +958,11 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
             },
       onUndo: _undo == null ? null : _undoLast,
       keyPrefix: 'mix-',
-      mode: savedMode,
-      onModeTap: () => _chooseMode(savedMode),
+      globalMode: globalMode,
+      deckOverride: deckOverride,
+      onModeSelected: (mode) => _setDeckMode(cardDeck, mode),
+      onFollowGlobal: () => _setDeckMode(cardDeck, null),
+      listeningEnabled: ttsEnabled,
       revealLabel: dictating ? '核对答案' : AppStrings.showAnswer,
       choiceSelectionEnabled: !dictating,
       suggestedGrade: suggested,

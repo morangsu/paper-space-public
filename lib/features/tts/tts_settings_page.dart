@@ -519,7 +519,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '默写看题面输入答案，听写听语音输入内容；最后仍由你在四档里评分。',
+                              '这里是全局默认；各科目可在「学习参数」里覆盖，复习页底部可快速切换。默写看题面输入答案，听写听语音输入内容；最后仍由你在四档里评分。',
                               style: TextStyle(
                                 fontSize: 11,
                                 height: 1.6,

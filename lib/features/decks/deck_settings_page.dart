@@ -7,6 +7,7 @@ import '../../core/providers.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../review/fsrs_parameters.dart';
+import '../review/review_input_mode.dart';
 import 'models.dart';
 
 class DeckSettingsPage extends ConsumerStatefulWidget {
@@ -156,6 +157,9 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
   Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
     final config = _config;
+    final settings = ref.watch(settingsProvider).valueOrNull;
+    final globalMode = settings?.reviewInputMode ?? ReviewInputMode.normal;
+    final ttsEnabled = settings?.ttsEnabled == true;
     if (config == null) {
       return const Scaffold(body: EmptyState(title: '配置加载失败'));
     }
@@ -226,6 +230,78 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
                                 ),
                               );
                             }),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      PaperCard(
+                        key: const ValueKey('deck-review-mode-card'),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              '复习输入模式',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: t.colors.hint,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '跟随全局（${globalMode.label}），或只为这个科目覆盖；复习页底部也可快速切换。',
+                              style: TextStyle(
+                                fontSize: 11,
+                                height: 1.6,
+                                color: t.colors.hint,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                ChoiceChip(
+                                  key: const ValueKey(
+                                    'deck-review-mode-global',
+                                  ),
+                                  label: Text('跟随全局（${globalMode.label}）'),
+                                  selected: config.reviewInputMode == null,
+                                  onSelected: (_) => setState(
+                                    () => _config = config.copyWith(
+                                      clearReviewInputMode: true,
+                                    ),
+                                  ),
+                                ),
+                                for (final mode in ReviewInputMode.values)
+                                  ChoiceChip(
+                                    key: ValueKey(
+                                      'deck-review-mode-${mode.wire}',
+                                    ),
+                                    label: Text(mode.label),
+                                    selected: config.reviewInputMode == mode,
+                                    onSelected:
+                                        mode == ReviewInputMode.listening &&
+                                            !ttsEnabled
+                                        ? null
+                                        : (_) => setState(
+                                            () => _config = config.copyWith(
+                                              reviewInputMode: mode,
+                                            ),
+                                          ),
+                                  ),
+                              ],
+                            ),
+                            if (!ttsEnabled)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Text(
+                                  '听写需先在「设置 → 朗读与听写」中启用朗读。',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: t.colors.hint,
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),
