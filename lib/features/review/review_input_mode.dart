@@ -137,8 +137,12 @@ DictationContent? dictationForCard(CardItem card) {
       if (snapshot == null) return null;
       final textFields = <({TemplateField field, String value})>[];
       for (final field in snapshot.fields) {
-        if (field.type != FieldType.text) continue;
-        final value = _displayText(card.templateValues[field.key] ?? '');
+        final raw = card.templateValues[field.key] ?? '';
+        if (raw.trim().isEmpty) continue;
+        // 自定义模板无法可靠判断图片/音频是题面还是答案，含媒体时退回普通模式，
+        // 避免默写/听写只显示文字而漏掉真正的问题。
+        if (field.type != FieldType.text) return null;
+        final value = _displayText(raw);
         if (value.isEmpty) continue;
         textFields.add((field: field, value: value));
       }

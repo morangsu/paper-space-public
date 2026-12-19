@@ -129,6 +129,25 @@ void main() {
       ),
       isNull,
     );
+    expect(
+      dictationForCard(
+        _card(
+          type: NoteModelType.custom,
+          template: const CardTemplate(
+            id: 3,
+            name: '图文',
+            builtin: false,
+            fields: [
+              TemplateField(key: 'pic', label: '图', type: FieldType.image),
+              TemplateField(key: 'answer', label: '答案'),
+            ],
+          ),
+          values: const {'pic': 'media:abc', 'answer': '文字答案'},
+        ),
+      ),
+      isNull,
+      reason: '含图片的自定义卡无法确认图片是题面还是答案，退回普通模式',
+    );
   });
 
   test('答案比对忽略大小写、全半角、空白与常见标点', () {
