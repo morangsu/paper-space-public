@@ -1,9 +1,9 @@
 # 纸间 · PaperSpace
 
-本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.23.0+32**（待发布；正式发布仍为 v3.22.0，`pending` 收口）。Android 单 module、单包名
+本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.23.0+32**（正式发布 v3.23.0；后续开发在 `pending`）。Android 单 module、单包名
 `io.github.morangsu.paperspace`、显示名「纸间」、minSdk 24。
 
-正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（当前已发布 v3.22.0 / 3.22.0+31；v3.23.0 待发布，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
+正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（当前发布 v3.23.0 / 3.23.0+32，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
 
 ## 功能概览（按版本分块）
 
@@ -69,7 +69,7 @@
   听写听语音输入（支持重播/慢速），核对后仍由用户四档评分；没有文字答案的卡退回普通模式。
   全局默认在「朗读与听写」设置，各科目可在「学习参数」覆盖，复习页底部「全局/普通/默写/听写」胶囊可一键切换当前科目。
   Azure 设置支持「保存并测试连接」；合成音频缓存上限 64MB；Kokoro 下载显示进度百分比与红色错误提示，支持取消、断点续传和约 400MB 空间预检。
-  详见 `docs/TTS朗读与模型下载.md`；需要人听的步骤见 `docs/发布前验证与人工听辨清单.md` §3。v3.23.0 候选 release 构建约 92.3MB（96,828,487 字节，SHA-256 `f327a7c8…`）。自 2026-12-19 起功能设计冻结，发布收口期只修 Bug/安全/兼容/文档，见 [设计冻结声明](docs/设计冻结-v3.23.md)。
+  详见 `docs/TTS朗读与模型下载.md`；需要人听的步骤见 `docs/发布前验证与人工听辨清单.md` §3。v3.23.0 正式 release 构建约 92.3MB（96,828,415 字节，SHA-256 `b624d382…`）。自 2026-12-19 起功能设计冻结，发布收口期只修 Bug/安全/兼容/文档，见 [设计冻结声明](docs/设计冻结-v3.23.md)。
 - 复习闭环：取卡（事务内预留 + 会话租约）→ 显示答案（题目不位移）→ 四档评分 → 计数器/日志/卡片同事务写入
   → 队列清空或主动结束 → 会话页。
 - FSRS-6 封装层 `FsrsV6Engine`：固定 `enableFuzzing: false`，并补「同日 Hard 不降低 stability」以对齐
@@ -166,7 +166,7 @@ Gradle 仓库配置为「阿里云/腾讯镜像 → storage.googleapis.com/downl
 
 ## 发版（release）
 
-- 当前正式 APK：<https://github.com/morangsu/paper-space-public/releases/latest>（`v3.22.0` / `3.22.0+31`，arm64-v8a，release 签名证书 SHA-256 `25b3dbfc…`；校验和文件随 Release 附件发布）。v3.23.0 候选包（`3.23.0+32`，同签名）见 `docs/交接-v3.23.md`，尚未发布。
+- 当前正式 APK：<https://github.com/morangsu/paper-space-public/releases/latest>（`v3.23.0` / `3.23.0+32`，96,828,415 字节，SHA-256 `b624d382…`，arm64-v8a，release 签名证书 SHA-256 `25b3dbfc…`；校验和文件随 Release 附件发布）。
 - 本地重新构建：
 
 ```bash
