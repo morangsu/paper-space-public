@@ -14,7 +14,8 @@
   需要人工听辨的步骤保留在 `docs/发布前验证与人工听辨清单.md` §3，由用户之后执行。
 - 测试：`flutter analyze --no-pub` No issues；`flutter test --no-pub` **799 通过 / 5 跳过**
   （新增 3 条通过：缓存裁剪、Azure 测试连接、Edge 许可证守卫；新增 1 个默认跳过的 Edge live 用例）。
-- 本地 release 构建通过：**92.4MB / 96,877,837 字节**（SHA-256 `5ebb8435…`，版本仍为 `3.22.0+31`，正式 release 签名 `25b3dbfc…`，arm64-v8a）；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；无 KGP 警告。未升版本、未合并 main、未发布。
+- 本地 release 构建通过：**92.4MB / 96,877,837 字节**（SHA-256 `5ebb8435…`，版本仍为 `3.22.0+31`，正式 release 签名 `25b3dbfc…`，arm64-v8a）；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；无 KGP 警告。
+- vivo V2148A 备份后以 root 权限覆盖安装（绕过安装包验证）成功；冷启动 `Status: ok`、TotalTime 656 ms，SQLite/WAL 数据保留。未升版本、未合并 main、未发布。
 
 **依赖与构建技术债清理（Built-in Kotlin / compileSdk 37 / ONNX 固定）**
 
