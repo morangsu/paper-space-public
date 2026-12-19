@@ -60,7 +60,8 @@ dependencies:
   http: ^1.7.0
   xml: ^7.2.0
   flutter_secure_storage: ^11.2.0
-  flutter_onnxruntime: ^1.10.0
+  # 与 sherpa_onnx 的 ONNX Runtime 符号版本补丁绑定，固定版本避免 pub upgrade 漂移。
+  flutter_onnxruntime: 1.10.0
   image_picker: ^1.2.4
   # v3.2 音频只做「导入保留 + 播放」；audioplayers 的
   # onPosition/onDuration/onPlayerComplete 正好对应契约要求的四态。
@@ -70,7 +71,8 @@ dependencies:
   flutter_tts: ^4.2.5
   flutter_edge_tts: ^0.0.3
   flutter_azure_tts: ^1.0.0
-  sherpa_onnx: ^2.0.4
+  # 与 flutter_onnxruntime 的 ORT 版本对齐；升级前必须复测 android/app/build.gradle.kts 的补丁。
+  sherpa_onnx: 2.0.4
   # v3.4 OCR：纯 Rust OCR（MNN int8 模型 3.4MB），不引 OpenCV/ONNX 原生栈。
   # 该包的 pub 产物**没有带 librusto.so**，二进制已手工放进
   # android/app/src/main/jniLibs/arm64-v8a/（见 docs/V3.4-选型.md）。

@@ -72,4 +72,12 @@ void main() {
       expect(pubspec, contains('${r.package}:'));
     }
   });
+
+  test('ONNX Runtime 相关依赖固定版本，避免符号版本补丁漂移', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    expect(pubspec, contains('flutter_onnxruntime: 1.10.0'));
+    expect(pubspec, contains('sherpa_onnx: 2.0.4'));
+    final gradle = File('android/app/build.gradle.kts').readAsStringSync();
+    expect(gradle, contains('onnxruntime-android:1.28.0'));
+  });
 }

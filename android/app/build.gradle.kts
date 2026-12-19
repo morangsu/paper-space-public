@@ -263,6 +263,10 @@ val patchSherpaNativeLibs by tasks.registering {
         if (replaced == 0) {
             throw GradleException("没有找到 sherpa c-api 的 ONNX Runtime 版本依赖")
         }
+        val patchedText = String(patched, Charsets.ISO_8859_1)
+        if (patchedText.contains(sourceVersion)) {
+            throw GradleException("补丁后仍残留旧 ONNX Runtime 符号版本 $sourceVersion")
+        }
         File(abiDir, "libsherpa-onnx-c-api.so").writeBytes(patched)
     }
 }
