@@ -2,6 +2,20 @@
 
 ## 未发布（pending）
 
+**TTS 体验优化与发布前验证（2026-12-19 晚）**
+
+- TTS 设置页：Azure 新增「保存并测试连接」（保存当前 Region/Key 后读取音色，成功/失败提示）；
+  Kokoro 下载显示进度百分比，下载/导入/删除失败统一用红色错误文字；试听执行期间禁用按钮防连点。
+- 合成音频缓存上限 **64 MB**：每次写入后从最旧文件裁剪，保留刚写入的当前音频；仍可在设置页手动清除，缓存不进入备份/同步。
+- 发布前验证：新增默认跳过的真实 Edge 合成 live 用例 `test/edge_tts_live_test.dart`（`EDGE_TTS_LIVE=1`）；
+  主机上通过应用 `EdgeTtsEngine` 封装返回非空 MP3（探针 25,920 字节）；Argon2id 生产参数主机计时约 295/225 ms，旧 PBKDF2 约 678/655 ms。
+- Edge 许可证：新增 `LICENSES/LGPL-3.0-or-later.txt` 与第三方声明，并加许可证守卫测试；LGPL 合规本身仍需发布前复核（或决定官方包不启用 Edge）。
+- 范围决定：设备矩阵扩展（其他厂商 ROM / Android 14–16）现在和以后都不再排期、不作为发布门槛；
+  需要人工听辨的步骤保留在 `docs/发布前验证与人工听辨清单.md` §3，由用户之后执行。
+- 测试：`flutter analyze --no-pub` No issues；`flutter test --no-pub` **799 通过 / 5 跳过**
+  （新增 3 条通过：缓存裁剪、Azure 测试连接、Edge 许可证守卫；新增 1 个默认跳过的 Edge live 用例）。
+- 本地 release 构建通过：**92.4MB / 96,877,837 字节**（SHA-256 `5ebb8435…`，版本仍为 `3.22.0+31`，正式 release 签名 `25b3dbfc…`，arm64-v8a）；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；无 KGP 警告。未升版本、未合并 main、未发布。
+
 **依赖与构建技术债清理（Built-in Kotlin / compileSdk 37 / ONNX 固定）**
 
 - 移除 EOL 且已为空包的 `sqlite3_flutter_libs`（`sqlite3 3.9.3` 通过 hooks 自带原生库）；升级

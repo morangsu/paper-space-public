@@ -7,10 +7,12 @@ import 'package:paper_space/core/db/database.dart';
 import 'package:paper_space/core/providers.dart';
 import 'package:paper_space/core/theme/tokens.dart';
 import 'package:paper_space/features/review/review_input_mode.dart';
+import 'package:paper_space/features/settings/settings_repository.dart';
 import 'package:paper_space/features/tts/sherpa_model_manager.dart';
 import 'package:paper_space/features/tts/tts_models.dart';
 import 'package:paper_space/features/tts/tts_secret_store.dart';
 import 'package:paper_space/features/tts/tts_settings_page.dart';
+import 'package:paper_space/features/tts/tts_service.dart';
 
 class _FakeModelManager extends SherpaModelManager {
   _FakeModelManager();
@@ -54,27 +56,60 @@ class _Harness {
     required this.container,
     required this.secrets,
     required this.manager,
+    required this.tts,
   });
 
   final AppDatabase db;
   final ProviderContainer container;
   final InMemoryTtsSecretStore secrets;
   final _FakeModelManager manager;
+  final _FakeTtsService tts;
+}
+
+class _FakeTtsService extends TtsService {
+  _FakeTtsService({
+    required super.settings,
+    required super.secrets,
+    required super.modelManager,
+  });
+
+  int loadVoicesCalls = 0;
+  TtsEngineKind? lastKind;
+
+  @override
+  Future<List<TtsVoiceOption>> loadVoices(TtsEngineKind kind) async {
+    loadVoicesCalls++;
+    lastKind = kind;
+    return const [
+      TtsVoiceOption(
+        id: 'zh-CN-XiaoxiaoNeural',
+        label: 'zh-CN-XiaoxiaoNeural · Female · zh-CN',
+        locale: 'zh-CN',
+      ),
+    ];
+  }
 }
 
 Future<_Harness> _pump(WidgetTester tester) async {
   final db = AppDatabase.inMemory();
   final secrets = InMemoryTtsSecretStore();
   final manager = _FakeModelManager();
+  final tts = _FakeTtsService(
+    settings: () => const AppSettings(),
+    secrets: secrets,
+    modelManager: manager,
+  );
   final container = ProviderContainer(
     overrides: [
       databaseProvider.overrideWithValue(db),
       ttsSecretStoreProvider.overrideWithValue(secrets),
       sherpaModelManagerProvider.overrideWithValue(manager),
+      ttsServiceProvider.overrideWithValue(tts),
     ],
   );
   addTearDown(container.dispose);
   addTearDown(db.close);
+  addTearDown(tts.dispose);
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
@@ -90,6 +125,7 @@ Future<_Harness> _pump(WidgetTester tester) async {
     container: container,
     secrets: secrets,
     manager: manager,
+    tts: tts,
   );
 }
 
@@ -216,5 +252,27 @@ void main() {
     expect(loaded.ttsAzureVoice, '');
     final rows = await h.db.select(h.db.appSettings).get();
     expect(rows.any((row) => row.value.contains('secret-azure-key')), isFalse);
+  });
+
+  testWidgets('Azure 保存并测试连接：保存当前 Key/Region 并读取音色', (tester) async {
+    final h = await _pump(tester);
+    await _selectEngine(tester, 'Azure 在线');
+    await tester.tap(find.text('同意并开启'));
+    await tester.pumpAndSettle();
+    final region = find.byKey(const ValueKey('tts-azure-region-field'));
+    final key = find.byKey(const ValueKey('tts-azure-key-field'));
+    await _scrollTo(tester, region);
+    await tester.enterText(region, 'eastasia');
+    await tester.enterText(key, 'secret-azure-key');
+    final test = find.byKey(const ValueKey('tts-azure-test'));
+    await _scrollTo(tester, test);
+    await tester.tap(test);
+    await tester.pumpAndSettle();
+    expect(h.tts.loadVoicesCalls, 1);
+    expect(h.tts.lastKind, TtsEngineKind.azure);
+    expect(await h.secrets.readAzureKey(), 'secret-azure-key');
+    final loaded = await h.container.read(settingsRepositoryProvider).load();
+    expect(loaded.ttsAzureRegion, 'eastasia');
+    expect(find.text('Azure 连接成功，读到 1 个音色'), findsOneWidget);
   });
 }

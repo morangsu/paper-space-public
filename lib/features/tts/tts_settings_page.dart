@@ -27,10 +27,12 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
 
   bool _hasAzureKey = false;
   bool _modelBusy = false;
+  bool _modelError = false;
   double _modelProgress = 0;
   String? _modelMessage;
   SherpaModelStatus? _modelStatus;
   bool _voicesLoading = false;
+  bool _sampleBusy = false;
   List<TtsVoiceOption> _voices = const [];
 
   @override
@@ -120,10 +122,14 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
     setState(() {
       _voices = const [];
       _modelMessage = null;
+      _modelError = false;
     });
   }
 
-  Future<void> _loadVoices(TtsEngineKind kind) async {
+  Future<void> _loadVoices(
+    TtsEngineKind kind, {
+    bool announceSuccess = false,
+  }) async {
     setState(() {
       _voicesLoading = true;
       _voices = const [];
@@ -138,6 +144,10 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
       if (voices.isEmpty) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('没有读到可用音色')));
+      } else if (announceSuccess) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Azure 连接成功，读到 ${voices.length} 个音色')),
+        );
       }
     } catch (e) {
       if (!mounted) return;
@@ -146,7 +156,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
     }
   }
 
-  Future<void> _saveAzure() async {
+  Future<void> _saveAzure({bool quiet = false}) async {
     final key = _azureKeyController.text.trim();
     final region = _azureRegionController.text.trim();
     if (key.isNotEmpty) {
@@ -159,8 +169,23 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
     _azureKeyController.clear();
     await _loadAzureKeyStatus();
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('Azure 设置已保存（Key 不回显）')));
+    if (!quiet) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Azure 设置已保存（Key 不回显）')));
+    }
+  }
+
+  Future<void> _testAzure() async {
+    if (_voicesLoading) return;
+    final key = _azureKeyController.text.trim();
+    if (key.isEmpty && !_hasAzureKey) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请先填写 Speech Key')));
+      return;
+    }
+    await _saveAzure(quiet: true);
+    if (!mounted) return;
+    await _loadVoices(TtsEngineKind.azure, announceSuccess: true);
   }
 
   Future<void> _clearAzureKey() async {
@@ -180,6 +205,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
     setState(() {
       _modelBusy = true;
       _modelProgress = 0;
+      _modelError = false;
       _modelMessage = null;
     });
     try {
@@ -199,6 +225,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
       setState(() {
         _modelBusy = false;
         _modelProgress = 1;
+        _modelError = false;
         _modelMessage = '模型已下载并通过 SHA-256 校验';
       });
       await _refreshModelStatus();
@@ -206,6 +233,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
       if (!mounted) return;
       setState(() {
         _modelBusy = false;
+        _modelError = true;
         _modelMessage = '$e';
       });
     }
@@ -225,6 +253,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
     setState(() {
       _modelBusy = true;
       _modelProgress = 0;
+      _modelError = false;
       _modelMessage = '正在校验并解压模型包...';
     });
     try {
@@ -233,6 +262,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
       setState(() {
         _modelBusy = false;
         _modelProgress = 1;
+        _modelError = false;
         _modelMessage = '模型包已导入并通过 SHA-256 校验';
       });
       await _refreshModelStatus();
@@ -240,6 +270,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
       if (!mounted) return;
       setState(() {
         _modelBusy = false;
+        _modelError = true;
         _modelMessage = '$e';
       });
     }
@@ -266,6 +297,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
     if (ok != true) return;
     setState(() {
       _modelBusy = true;
+      _modelError = false;
       _modelMessage = null;
     });
     try {
@@ -274,6 +306,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
       setState(() {
         _modelBusy = false;
         _modelProgress = 0;
+        _modelError = false;
         _modelMessage = '模型已删除';
       });
       await _refreshModelStatus();
@@ -281,17 +314,22 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
       if (!mounted) return;
       setState(() {
         _modelBusy = false;
+        _modelError = true;
         _modelMessage = '$e';
       });
     }
   }
 
   Future<void> _sample() async {
+    if (_sampleBusy) return;
+    setState(() => _sampleBusy = true);
     try {
       await ref.read(ttsServiceProvider).speak('你好，我是纸间。');
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => _sampleBusy = false);
     }
   }
 
@@ -742,6 +780,29 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
                                     ),
                                 ],
                               ),
+                              const SizedBox(height: 4),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: OutlinedButton.icon(
+                                  key: const ValueKey('tts-azure-test'),
+                                  onPressed: _voicesLoading ? null : _testAzure,
+                                  icon: _voicesLoading
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.wifi_tethering_outlined,
+                                          size: 18,
+                                        ),
+                                  label: Text(
+                                    _voicesLoading ? '测试中…' : '保存并测试连接',
+                                  ),
+                                ),
+                              ),
                               const SizedBox(height: 8),
                               Row(
                                 children: [
@@ -850,8 +911,14 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  _modelMessage ??
-                                      (modelInstalled ? '处理中...' : '下载中...'),
+                                  _modelProgress > 0 &&
+                                          _modelProgress < 1 &&
+                                          _modelMessage == null
+                                      ? '下载中 ${(_modelProgress * 100).round()}%'
+                                      : (_modelMessage ??
+                                            (modelInstalled
+                                                ? '处理中...'
+                                                : '正在下载...')),
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: t.colors.hint,
@@ -863,9 +930,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
                                   _modelMessage!,
                                   style: TextStyle(
                                     fontSize: 11,
-                                    color:
-                                        _modelMessage!.contains('失败') ||
-                                            _modelMessage!.contains('不符')
+                                    color: _modelError
                                         ? t.colors.danger
                                         : t.colors.hint,
                                   ),
@@ -950,11 +1015,19 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
                               children: [
                                 FilledButton.icon(
                                   key: const ValueKey('tts-sample-button'),
-                                  onPressed: _sample,
-                                  icon: const Icon(
-                                    Icons.play_arrow_rounded,
-                                    size: 18,
-                                  ),
+                                  onPressed: _sampleBusy ? null : _sample,
+                                  icon: _sampleBusy
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.play_arrow_rounded,
+                                          size: 18,
+                                        ),
                                   label: const Text('试听当前引擎'),
                                 ),
                                 OutlinedButton.icon(

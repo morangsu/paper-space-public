@@ -50,6 +50,43 @@ void main() {
     expect(await cache.find('abc', 'mp3'), isNull);
   });
 
+  test('缓存超过上限时删除最旧文件且保留刚写入的文件', () async {
+    final tmp = await Directory.systemTemp.createTemp('tts_cache_cap');
+    addTearDown(() async {
+      if (await tmp.exists()) await tmp.delete(recursive: true);
+    });
+    final cache = TtsAudioCache(baseDirectory: () async => tmp, maxBytes: 40);
+    final old = await cache.write(
+      'old',
+      'mp3',
+      Uint8List.fromList(List<int>.filled(20, 1)),
+    );
+    await old.setLastModified(
+      DateTime.now().subtract(const Duration(hours: 2)),
+    );
+    final mid = await cache.write(
+      'mid',
+      'mp3',
+      Uint8List.fromList(List<int>.filled(20, 2)),
+    );
+    await mid.setLastModified(
+      DateTime.now().subtract(const Duration(hours: 1)),
+    );
+    final latest = await cache.write(
+      'latest',
+      'mp3',
+      Uint8List.fromList(List<int>.filled(20, 3)),
+    );
+    expect(await latest.exists(), isTrue);
+    expect(await cache.find('latest', 'mp3'), isNotNull);
+    expect(await cache.find('old', 'mp3'), isNull);
+    expect(await cache.find('mid', 'mp3'), isNotNull);
+    expect(
+      await tmp.list(recursive: true).where((e) => e is File).toList(),
+      hasLength(2),
+    );
+  });
+
   test('Float32 PCM 转 WAV 头正确', () {
     final samples = Float32List.fromList([0.0, 1.0, -1.0]);
     final wav = float32ToPcm16Wav(samples, 24000);

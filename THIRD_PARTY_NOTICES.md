@@ -25,7 +25,7 @@
 | Flutter / Dart SDK | 应用框架 | BSD-3-Clause |
 | `flutter_onnxruntime` + ONNX Runtime | 本地向量模型推理 | MIT（wrapper）+ MIT（ONNX Runtime） |
 | `flutter_tts 4.2.5` | 系统 TTS 朗读 | MIT |
-| `flutter_edge_tts 0.0.3` | Edge 在线朗读（可选） | MIT；其中 Edge v2 认证移植代码为 LGPL-3.0-or-later（见包内 NOTICE） |
+| `flutter_edge_tts 0.0.3` | Edge 在线朗读（可选） | MIT；其中 Edge v2 认证移植代码为 LGPL-3.0-or-later（包内 NOTICE；许可证全文见 `LICENSES/LGPL-3.0-or-later.txt`） |
 | `flutter_azure_tts 1.0.0` | Azure 神经语音（可选，用户自带 Key） | MIT |
 | `sherpa_onnx 2.0.4`（含 `sherpa_onnx_android_arm64`） | Kokoro 离线 TTS 推理 | Apache-2.0；其捆绑的 ONNX Runtime 原生库为 MIT；本项目构建时与 `flutter_onnxruntime` 的 ONNX Runtime 1.28.0 对齐，见 `docs/TTS朗读与模型下载.md` |
 | `rusto_flutter` / `rusto` | 本地 OCR 推理 | MIT |
@@ -40,3 +40,4 @@
 
 - 应用不包含任何第三方用户的个人数据；仓库内的测试记录、文档截图路径等已做过发布前脱敏。
 - 若发现遗漏的第三方署名或许可信息，请在 issue 中指出，我们会尽快补充。
+- `flutter_edge_tts 0.0.3` 的 Edge v2 认证移植代码为 LGPL-3.0-or-later（上游仓库 <https://github.com/Moosphan/flutter_edge_tts>，许可证全文已随仓库放在 `LICENSES/LGPL-3.0-or-later.txt`）。该依赖为可选引擎，但代码会随 Flutter/Dart AOT 一起编译进 APK；发布前仍应复核 LGPL 合规（对应源码、许可文本与重建/替换说明），详见 `docs/TTS朗读与模型下载.md` 与 `docs/发布前验证与人工听辨清单.md`。
