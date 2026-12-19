@@ -14,6 +14,8 @@ import 'tts_service.dart';
 mixin TtsReviewAutoRead<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   String? _ttsAutoKey;
   String? _ttsAutoError;
+  String? _dictationAutoKey;
+  String? _dictationAutoError;
   TtsService? _ttsRef;
 
   TtsService get _tts {
@@ -32,6 +34,8 @@ mixin TtsReviewAutoRead<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   void resetTtsAutoRead() {
     _ttsAutoKey = null;
     _ttsAutoError = null;
+    _dictationAutoKey = null;
+    _dictationAutoError = null;
   }
 
   void stopTts() {
@@ -56,6 +60,43 @@ mixin TtsReviewAutoRead<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     if (_ttsAutoKey == key) return;
     _ttsAutoKey = key;
     unawaited(_autoRead(card, showAnswer));
+  }
+
+  /// 听写模式下按卡片播一次；同一张卡重绘不会重复播。
+  void maybeAutoReadDictation(
+    CardItem card, {
+    required String speechText,
+    required bool enabled,
+  }) {
+    if (!enabled || speechText.trim().isEmpty) return;
+    final key = '${card.id}:dictation';
+    if (_dictationAutoKey == key) return;
+    _dictationAutoKey = key;
+    unawaited(_autoReadDictation(speechText));
+  }
+
+  /// 播放听写音频；[slow] 为 true 时使用当前语速的 70%（下限 0.5×）。
+  Future<void> speakDictation(String text, {bool slow = false}) async {
+    final settings = ref.read(settingsProvider).valueOrNull;
+    final baseRate = settings?.ttsRate ?? 1.0;
+    final rate = slow
+        ? (baseRate * 0.7).clamp(0.5, 2.0).toDouble()
+        : baseRate.clamp(0.5, 2.0).toDouble();
+    await _tts.speak(text, rate: rate);
+  }
+
+  Future<void> _autoReadDictation(String speechText) async {
+    try {
+      await speakDictation(speechText);
+      _dictationAutoError = null;
+    } catch (e) {
+      final message = '$e';
+      if (!mounted) return;
+      if (_dictationAutoError == message) return;
+      _dictationAutoError = message;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('听写朗读失败：$message')));
+    }
   }
 
   Future<void> _autoRead(CardItem card, bool answer) async {

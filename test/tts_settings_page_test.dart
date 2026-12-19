@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:paper_space/core/db/database.dart';
 import 'package:paper_space/core/providers.dart';
 import 'package:paper_space/core/theme/tokens.dart';
+import 'package:paper_space/features/review/review_input_mode.dart';
 import 'package:paper_space/features/tts/sherpa_model_manager.dart';
 import 'package:paper_space/features/tts/tts_models.dart';
 import 'package:paper_space/features/tts/tts_secret_store.dart';
@@ -112,6 +113,13 @@ Future<void> _scrollTo(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _scrollToTop(WidgetTester tester) async {
+  for (var i = 0; i < 10; i++) {
+    await tester.drag(find.byType(ListView).last, const Offset(0, 400));
+    await tester.pumpAndSettle();
+  }
+}
+
 void main() {
   testWidgets('启用开关持久化到 AppSettings', (tester) async {
     final h = await _pump(tester);
@@ -122,6 +130,32 @@ void main() {
     expect(tester.widget<SwitchListTile>(sw).value, isTrue);
     final loaded = await h.container.read(settingsRepositoryProvider).load();
     expect(loaded.ttsEnabled, isTrue);
+  });
+
+  testWidgets('听写模式在未启用朗读时禁用，启用后可切换并持久化', (tester) async {
+    final h = await _pump(tester);
+    final listening = find.byKey(const ValueKey('review-mode-listening'));
+    await _scrollTo(tester, listening);
+    expect(
+      tester.widget<RadioListTile<ReviewInputMode>>(listening).enabled,
+      isFalse,
+    );
+
+    await _scrollToTop(tester);
+    final sw = find.byKey(const ValueKey('tts-enabled-switch'));
+    expect(sw, findsOneWidget);
+    await tester.tap(sw);
+    await tester.pumpAndSettle();
+    await _scrollTo(tester, listening);
+    expect(
+      tester.widget<RadioListTile<ReviewInputMode>>(listening).enabled,
+      isTrue,
+    );
+    await tester.tap(listening);
+    await tester.pumpAndSettle();
+
+    final loaded = await h.container.read(settingsRepositoryProvider).load();
+    expect(loaded.reviewInputMode, ReviewInputMode.listening);
   });
 
   testWidgets('切到 Edge 先弹出云端同意，确认后才改变引擎', (tester) async {

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_space/core/db/database.dart';
+import 'package:paper_space/features/review/review_input_mode.dart';
 import 'package:paper_space/features/settings/settings_repository.dart';
 import 'package:paper_space/features/tts/tts_models.dart';
 
@@ -29,6 +30,7 @@ void main() {
     expect(loaded.ttsSherpaSpeakerId, 3);
     expect(loaded.ttsMirrorUrl, '');
     expect(loaded.ttsCloudConsent, isFalse);
+    expect(loaded.reviewInputMode, ReviewInputMode.normal);
   });
 
   test('TTS 设置往返，不包含 Azure Key', () async {
@@ -47,6 +49,7 @@ void main() {
         ttsSherpaSpeakerId: 58,
         ttsMirrorUrl: 'https://example.com/model.tar.bz2',
         ttsCloudConsent: true,
+        reviewInputMode: ReviewInputMode.listening,
       ),
     );
     final loaded = await repo.load();
@@ -63,6 +66,7 @@ void main() {
     expect(loaded.ttsSherpaSpeakerId, 58);
     expect(loaded.ttsMirrorUrl, 'https://example.com/model.tar.bz2');
     expect(loaded.ttsCloudConsent, isTrue);
+    expect(loaded.reviewInputMode, ReviewInputMode.listening);
     final rows = await db.select(db.appSettings).get();
     expect(rows.any((row) => row.key.contains('azure_key')), isFalse);
   });

@@ -133,9 +133,11 @@ class TtsService extends ChangeNotifier {
     await _speak(text);
   }
 
-  Future<void> speak(String text) => _speak(normalizeTtsText(text));
+  /// 朗读一段文本。[rate] 为空时使用设置里的语速；听写的「慢速」会传更低的倍率。
+  Future<void> speak(String text, {double? rate}) =>
+      _speak(normalizeTtsText(text), rate: rate);
 
-  Future<void> _speak(String text) async {
+  Future<void> _speak(String text, {double? rate}) async {
     if (text.isEmpty) throw const TtsException('没有可朗读的文字');
     final s = _settings();
     if (!s.ttsEnabled) {
@@ -147,17 +149,39 @@ class TtsService extends ChangeNotifier {
     }
     await stop();
     final generation = ++_generation;
+    final effectiveRate = (rate ?? s.ttsRate).clamp(0.5, 2.0).toDouble();
     _setStatus(TtsStatus(status: TtsPlaybackStatus.preparing, engine: kind));
     try {
       switch (kind) {
         case TtsEngineKind.system:
-          await _speakSystem(text, s, generation);
+          await _speakSystem(text, s, generation, effectiveRate);
         case TtsEngineKind.edge:
-          await _speakSynthesized(kind, _edge, text, s, generation);
+          await _speakSynthesized(
+            kind,
+            _edge,
+            text,
+            s,
+            generation,
+            effectiveRate,
+          );
         case TtsEngineKind.azure:
-          await _speakSynthesized(kind, _azure, text, s, generation);
+          await _speakSynthesized(
+            kind,
+            _azure,
+            text,
+            s,
+            generation,
+            effectiveRate,
+          );
         case TtsEngineKind.sherpa:
-          await _speakSynthesized(kind, _sherpa, text, s, generation);
+          await _speakSynthesized(
+            kind,
+            _sherpa,
+            text,
+            s,
+            generation,
+            effectiveRate,
+          );
       }
     } catch (e) {
       if (_disposed || generation != _generation) return;
@@ -175,7 +199,12 @@ class TtsService extends ChangeNotifier {
     }
   }
 
-  Future<void> _speakSystem(String text, AppSettings s, int generation) async {
+  Future<void> _speakSystem(
+    String text,
+    AppSettings s,
+    int generation,
+    double rate,
+  ) async {
     final tts = await _ensureSystemTts();
     if (generation != _generation) return;
     final locale = s.ttsLocale.trim().isEmpty ? 'zh-CN' : s.ttsLocale.trim();
@@ -192,7 +221,7 @@ class TtsService extends ChangeNotifier {
     } else {
       await tts.setVoice({'name': voiceName, 'locale': locale});
     }
-    await tts.setSpeechRate(s.ttsRate.clamp(0.5, 2.0).toDouble());
+    await tts.setSpeechRate(rate);
     await tts.setPitch(1.0);
     await tts.setVolume(1.0);
     try {
@@ -226,8 +255,9 @@ class TtsService extends ChangeNotifier {
     String text,
     AppSettings s,
     int generation,
+    double rate,
   ) async {
-    final options = await _optionsFor(kind, s);
+    final options = await _optionsFor(kind, s, rate);
     final extension = kind == TtsEngineKind.sherpa ? 'wav' : 'mp3';
     final cacheKey = TtsAudioCache.keyFor(
       engine: kind.wire,
@@ -261,24 +291,25 @@ class TtsService extends ChangeNotifier {
   Future<TtsSpeechOptions> _optionsFor(
     TtsEngineKind kind,
     AppSettings s,
+    double rate,
   ) async {
     switch (kind) {
       case TtsEngineKind.system:
         return TtsSpeechOptions(
-          rate: s.ttsRate,
+          rate: rate,
           locale: s.ttsLocale,
           voice: s.ttsSystemVoice,
         );
       case TtsEngineKind.edge:
         return TtsSpeechOptions(
-          rate: s.ttsRate,
+          rate: rate,
           locale: s.ttsLocale,
           voice: s.ttsEdgeVoice,
         );
       case TtsEngineKind.azure:
         final key = await _secrets.readAzureKey() ?? '';
         return TtsSpeechOptions(
-          rate: s.ttsRate,
+          rate: rate,
           locale: s.ttsLocale,
           voice: s.ttsAzureVoice,
           region: s.ttsAzureRegion,
@@ -290,7 +321,7 @@ class TtsService extends ChangeNotifier {
           throw const TtsException('Kokoro 模型尚未下载或导入');
         }
         return TtsSpeechOptions(
-          rate: s.ttsRate,
+          rate: rate,
           locale: s.ttsLocale,
           speakerId: s.ttsSherpaSpeakerId,
           modelDirectory: status.directory,

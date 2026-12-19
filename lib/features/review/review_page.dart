@@ -15,6 +15,7 @@ import '../cards/cloze_view.dart';
 import '../cards/models.dart';
 import '../decks/deck_picker.dart';
 import '../decks/models.dart';
+import '../settings/settings_repository.dart';
 import '../tts/tts_review_auto_read.dart';
 import '../tts/tts_speak_button.dart';
 import 'fsrs.dart';
@@ -23,6 +24,8 @@ import 'mix_entry.dart';
 import 'review_choice_options.dart';
 import 'review_chips.dart';
 import 'review_controls.dart';
+import 'review_dictation_panel.dart';
+import 'review_input_mode.dart';
 import 'review_repository.dart';
 import 'card_snapshot.dart';
 import 'review_stage.dart';
@@ -65,6 +68,12 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
   String? _error;
   DateTime _shownAt = DateTime.now().toUtc();
   Timer? _leaseTimer;
+
+  /// 默写/听写输入框；切换卡片、切换模式、评分后清空。
+  final TextEditingController _dictationController = TextEditingController();
+
+  /// 默写/听写核对结果；null 表示未提交（或直接看了答案）。
+  bool? _dictationCorrect;
 
   /// 撤销所需的上一次评分快照（v3.14）。
   ///
@@ -111,6 +120,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
   @override
   void dispose() {
     stopTts();
+    _dictationController.dispose();
     _leaseTimer?.cancel();
     super.dispose();
   }
@@ -118,6 +128,8 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
   Future<void> _start() async {
     stopTts();
     resetTtsAutoRead();
+    _dictationController.clear();
+    _dictationCorrect = null;
     if (ref.read(restoreGateProvider)) {
       setState(() {
         _loading = false;
@@ -184,6 +196,8 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
               _index = 0;
               _showAnswer = false;
               _selectedOption = null;
+              _dictationController.clear();
+              _dictationCorrect = null;
               _loading = false;
               _shownAt = DateTime.now().toUtc();
               // 进度条要把「本轮已经做掉的」算进分母与分子。
@@ -231,6 +245,8 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
         _index = 0;
         _showAnswer = false;
         _selectedOption = null;
+        _dictationController.clear();
+        _dictationCorrect = null;
         _loading = false;
         _shownAt = DateTime.now().toUtc();
       });
@@ -293,6 +309,8 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
         _index += 1;
         _showAnswer = false;
         _selectedOption = null;
+        _dictationController.clear();
+        _dictationCorrect = null;
         _shownAt = DateTime.now().toUtc();
       });
       if (_index >= queue.length) {
@@ -362,6 +380,8 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
         _index = undo.index;
         _showAnswer = false;
         _selectedOption = null;
+        _dictationController.clear();
+        _dictationCorrect = null;
         _shownAt = DateTime.now().toUtc();
       });
       ScaffoldMessenger.of(context)
@@ -389,6 +409,8 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
       _index += 1;
       _showAnswer = false;
       _selectedOption = null;
+      _dictationController.clear();
+      _dictationCorrect = null;
       _shownAt = DateTime.now().toUtc();
     });
     if (_index >= queue.length) {
@@ -461,6 +483,11 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
     final reduceMotion = settings?.reducedMotion ?? false;
     final shuffleOptions = ref.watch(optionShuffleProvider).valueOrNull ?? true;
     final currentCard = _index < _queue.length ? _queue[_index] : null;
+    final currentMode = settings?.reviewInputMode ?? ReviewInputMode.normal;
+    final currentDictation = currentCard == null
+        ? null
+        : dictationForCard(currentCard);
+    final hideTopTts = currentMode.usesAudio && currentDictation != null;
 
     final decksAsync = ref.watch(decksProvider);
     if (!decksAsync.isLoading && !_autoKick) {
@@ -534,7 +561,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
                             size: 18,
                           ),
                         ),
-                        if (currentCard != null)
+                        if (currentCard != null && !hideTopTts)
                           TtsSpeakButton(
                             card: currentCard,
                             showAnswer: _showAnswer,
@@ -569,7 +596,13 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
                   ),
                 ),
                 Expanded(
-                  child: _buildBody(t, deck, reduceMotion, shuffleOptions),
+                  child: _buildBody(
+                    t,
+                    deck,
+                    reduceMotion,
+                    shuffleOptions,
+                    settings,
+                  ),
                 ),
               ],
             ),
@@ -584,6 +617,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
     Deck? deck,
     bool reduceMotion,
     bool shuffleOptions,
+    AppSettings? settings,
   ) {
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
@@ -639,7 +673,28 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
     }
 
     final card = queue[_index];
-    maybeAutoRead(card, _showAnswer, ref.watch(settingsProvider).valueOrNull);
+    final savedMode = settings?.reviewInputMode ?? ReviewInputMode.normal;
+    final dictation = savedMode.isDictation ? dictationForCard(card) : null;
+    final effectiveMode = dictation == null
+        ? ReviewInputMode.normal
+        : savedMode;
+    if (effectiveMode == ReviewInputMode.normal) {
+      maybeAutoRead(card, _showAnswer, settings);
+    } else if (effectiveMode == ReviewInputMode.listening) {
+      maybeAutoReadDictation(
+        card,
+        speechText: dictation!.speechText,
+        enabled: settings?.ttsEnabled == true,
+      );
+    }
+    final content = <Widget>[
+      if (savedMode.isDictation && dictation == null)
+        _dictationUnsupportedHint(t),
+      if (effectiveMode.isDictation)
+        ..._dictationContent(card, dictation!, effectiveMode, settings)
+      else
+        ..._cardContent(card, t, shuffleOptions),
+    ];
     final maxWidth = MediaQuery.sizeOf(context).width;
     final cardMaxWidth = maxWidth >= 900 ? 800.0 : 600.0;
 
@@ -675,8 +730,13 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
                     onTap: () => _toggleStar(card),
                   ),
                   header: _stageHeader(card, t),
-                  content: _cardContent(card, t, shuffleOptions),
-                  controls: _buildControls(card, reduceMotion),
+                  content: content,
+                  controls: _buildControls(
+                    card,
+                    reduceMotion,
+                    savedMode,
+                    dictation,
+                  ),
                   footerHint: _showAnswer ? AppStrings.gradeHint : null,
                 ),
               ),
@@ -765,6 +825,8 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
           _index = 0;
           _showAnswer = false;
           _selectedOption = null;
+          _dictationController.clear();
+          _dictationCorrect = null;
         });
       },
       chipBuilder: (label, selected, onTap) =>
@@ -868,21 +930,133 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
     return '';
   }
 
+  /// 当前卡没有可默写的文字答案时，明确提示已退回普通模式，
+  /// 而不是把用户留在「输入框消失、显示答案回来」的困惑里。
+  Widget _dictationUnsupportedHint(PaperTheme t) => Container(
+    margin: const EdgeInsets.only(bottom: 12),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    decoration: BoxDecoration(
+      color: t.colors.surface2,
+      borderRadius: BorderRadius.circular(t.radii.md),
+      border: Border.all(color: t.colors.border),
+    ),
+    child: Text(
+      '这张卡没有可默写的文字答案，已按普通模式显示。',
+      style: TextStyle(fontSize: 12, color: t.colors.text2),
+    ),
+  );
+
+  List<Widget> _dictationContent(
+    CardItem card,
+    DictationContent content,
+    ReviewInputMode mode,
+    AppSettings? settings,
+  ) => [
+    ReviewDictationPanel(
+      key: ValueKey('${_session?.sessionId}:${card.id}:${mode.wire}'),
+      card: card,
+      content: content,
+      mode: mode,
+      controller: _dictationController,
+      submitted: _showAnswer,
+      correct: _dictationCorrect,
+      ttsEnabled: settings?.ttsEnabled == true,
+      onSubmit: () => _submitDictation(content),
+      onViewAnswer: _viewDictationAnswer,
+      onPlay: ({required bool slow}) =>
+          speakDictation(content.speechText, slow: slow),
+      onOpenTts: () {
+        stopTts();
+        context.push('/settings/tts');
+      },
+    ),
+  ];
+
+  void _submitDictation(DictationContent content) {
+    final input = _dictationController.text;
+    if (input.trim().isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请先输入答案')));
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    stopTts();
+    final correct = dictationMatches(input, content.answer);
+    setState(() {
+      _dictationCorrect = correct;
+      _showAnswer = true;
+    });
+  }
+
+  void _viewDictationAnswer() {
+    FocusScope.of(context).unfocus();
+    stopTts();
+    setState(() {
+      _dictationCorrect = null;
+      _showAnswer = true;
+    });
+  }
+
+  Future<void> _chooseMode(ReviewInputMode current) async {
+    final settings = ref.read(settingsProvider).valueOrNull;
+    final picked = await showReviewInputModePicker(
+      context,
+      current: current,
+      ttsEnabled: settings?.ttsEnabled == true,
+    );
+    if (!mounted || picked == null || picked == current) return;
+    stopTts();
+    resetTtsAutoRead();
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _showAnswer = false;
+      _selectedOption = null;
+      _dictationController.clear();
+      _dictationCorrect = null;
+    });
+    await ref
+        .read(settingsProvider.notifier)
+        .mutate((s) => s.copyWith(reviewInputMode: picked));
+  }
+
   /// 底部操作区交给共享组件（v3.8）：单科与混合复习共用同一份，
   /// 改一次两页同时生效。
-  Widget _buildControls(CardItem card, bool reduceMotion) => ReviewControls(
-    card: card,
-    selectedOption: _selectedOption,
-    showAnswer: _showAnswer,
-    reduceMotion: reduceMotion,
-    onGrade: _grade,
-    onShowAnswer: () {
-      stopTts();
-      setState(() => _showAnswer = true);
-    },
-    // 有可撤销的评分时才给：空着 = 不画那个小按钮。
-    onUndo: _undo == null ? null : _undoLast,
-  );
+  Widget _buildControls(
+    CardItem card,
+    bool reduceMotion,
+    ReviewInputMode savedMode,
+    DictationContent? dictation,
+  ) {
+    final effectiveMode = dictation == null
+        ? ReviewInputMode.normal
+        : savedMode;
+    final dictating = effectiveMode.isDictation;
+    final suggested = !dictating || !_showAnswer
+        ? null
+        : (_dictationCorrect == true
+              ? Grade.good
+              : (_dictationCorrect == false ? Grade.again : null));
+    return ReviewControls(
+      card: card,
+      selectedOption: dictating ? null : _selectedOption,
+      showAnswer: _showAnswer,
+      reduceMotion: reduceMotion,
+      onGrade: _grade,
+      onShowAnswer: dictating
+          ? () => _submitDictation(dictation!)
+          : () {
+              stopTts();
+              setState(() => _showAnswer = true);
+            },
+      // 有可撤销的评分时才给：空着 = 不画那个小按钮。
+      onUndo: _undo == null ? null : _undoLast,
+      mode: savedMode,
+      onModeTap: () => _chooseMode(savedMode),
+      revealLabel: dictating ? '核对答案' : AppStrings.showAnswer,
+      choiceSelectionEnabled: !dictating,
+      suggestedGrade: suggested,
+    );
+  }
 
   Future<void> _switchSubject(Deck? current) async {
     final tree = ref.read(deckTreeProvider);

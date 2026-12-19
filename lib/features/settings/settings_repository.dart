@@ -1,4 +1,5 @@
 import '../../core/db/database.dart';
+import '../review/review_input_mode.dart';
 import '../tts/tts_models.dart';
 
 enum AppThemeMode { system, light, dark }
@@ -27,6 +28,7 @@ class AppSettings {
     this.ttsSherpaSpeakerId = 3,
     this.ttsMirrorUrl = '',
     this.ttsCloudConsent = false,
+    this.reviewInputMode = ReviewInputMode.normal,
   });
 
   final AppThemeMode themeMode;
@@ -66,6 +68,9 @@ class AppSettings {
   /// 云端朗读需要用户明确同意（文本会离开设备）。
   final bool ttsCloudConsent;
 
+  /// v3.24 默写/听写：复习页的输入方式，默认普通复习。
+  final ReviewInputMode reviewInputMode;
+
   /// 启动页对应的路由。
   String get startLocation => switch (startPage) {
     'review' => '/review',
@@ -99,6 +104,7 @@ class AppSettings {
     int? ttsSherpaSpeakerId,
     String? ttsMirrorUrl,
     bool? ttsCloudConsent,
+    ReviewInputMode? reviewInputMode,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     fontScale: fontScale ?? this.fontScale,
@@ -124,6 +130,7 @@ class AppSettings {
     ttsSherpaSpeakerId: ttsSherpaSpeakerId ?? this.ttsSherpaSpeakerId,
     ttsMirrorUrl: ttsMirrorUrl ?? this.ttsMirrorUrl,
     ttsCloudConsent: ttsCloudConsent ?? this.ttsCloudConsent,
+    reviewInputMode: reviewInputMode ?? this.reviewInputMode,
   );
 }
 
@@ -160,6 +167,7 @@ class DriftSettingsRepository implements SettingsRepository {
   static const _ttsSherpaSpeakerKey = 'tts_sherpa_speaker_id';
   static const _ttsMirrorUrlKey = 'tts_mirror_url';
   static const _ttsCloudConsentKey = 'tts_cloud_consent';
+  static const _reviewInputModeKey = 'review_input_mode';
 
   @override
   Future<AppSettings> load() async {
@@ -197,6 +205,7 @@ class DriftSettingsRepository implements SettingsRepository {
           .clamp(0, 102),
       ttsMirrorUrl: map[_ttsMirrorUrlKey] ?? '',
       ttsCloudConsent: map[_ttsCloudConsentKey] == 'true',
+      reviewInputMode: ReviewInputMode.fromWire(map[_reviewInputModeKey]),
     );
   }
 
@@ -240,6 +249,7 @@ class DriftSettingsRepository implements SettingsRepository {
         _ttsCloudConsentKey,
         settings.ttsCloudConsent ? 'true' : 'false',
       );
+      await _put(_reviewInputModeKey, settings.reviewInputMode.wire);
     });
   }
 

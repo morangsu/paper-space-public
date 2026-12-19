@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/providers.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import '../review/review_input_mode.dart';
 import '../settings/settings_repository.dart';
 import 'sherpa_model_manager.dart';
 import 'tts_models.dart';
@@ -499,6 +500,69 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
                                   ),
                                 ),
                               ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      PaperCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              '复习输入模式',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: t.colors.text2,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '默写看题面输入答案，听写听语音输入内容；最后仍由你在四档里评分。',
+                              style: TextStyle(
+                                fontSize: 11,
+                                height: 1.6,
+                                color: t.colors.hint,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            RadioGroup<ReviewInputMode>(
+                              groupValue: settings.reviewInputMode,
+                              onChanged: (value) {
+                                if (value == null) return;
+                                controller.mutate(
+                                  (s) => s.copyWith(reviewInputMode: value),
+                                );
+                              },
+                              child: Column(
+                                children: [
+                                  for (final mode in ReviewInputMode.values)
+                                    RadioListTile<ReviewInputMode>(
+                                      key: ValueKey('review-mode-${mode.wire}'),
+                                      dense: true,
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text(
+                                        mode.label,
+                                        style: const TextStyle(fontSize: 13),
+                                      ),
+                                      subtitle: Text(
+                                        mode == ReviewInputMode.listening &&
+                                                !settings.ttsEnabled
+                                            ? '需先开启朗读'
+                                            : mode.description,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: t.colors.hint,
+                                        ),
+                                      ),
+                                      value: mode,
+                                      enabled:
+                                          mode != ReviewInputMode.listening ||
+                                          settings.ttsEnabled,
+                                    ),
+                                ],
+                              ),
                             ),
                           ],
                         ),

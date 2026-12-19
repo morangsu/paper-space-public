@@ -5,6 +5,7 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../cards/models.dart';
 import 'fsrs.dart';
+import 'review_input_mode.dart';
 
 /// 复习页底部的操作区（v3.8）。
 ///
@@ -23,8 +24,13 @@ class ReviewControls extends StatelessWidget {
     required this.reduceMotion,
     required this.onGrade,
     required this.onShowAnswer,
+    required this.mode,
+    required this.onModeTap,
     this.onUndo,
     this.keyPrefix = '',
+    this.revealLabel = AppStrings.showAnswer,
+    this.choiceSelectionEnabled = true,
+    this.suggestedGrade,
   });
 
   /// 当前卡（决定要不要先选选项、以及建议评分）。
@@ -45,6 +51,12 @@ class ReviewControls extends StatelessWidget {
   /// 点了「显示答案」。
   final VoidCallback onShowAnswer;
 
+  /// 当前复习输入模式（展示在撤销行左侧，点击切换）。
+  final ReviewInputMode mode;
+
+  /// 打开模式选择弹层。
+  final VoidCallback onModeTap;
+
   /// 点了右上角的「撤销」（v3.17）。
   ///
   /// 为空则不画。做成「显示答案按钮右上角的一小行字」，而不是原来的
@@ -56,6 +68,15 @@ class ReviewControls extends StatelessWidget {
   /// 单科空串 → `show-answer`；混合传 `mix-` → `mix-show-answer`。
   final String keyPrefix;
 
+  /// 「显示答案」按钮文案；默写/听写为「核对答案」。
+  final String revealLabel;
+
+  /// 是否要求先选选项（选择题的旧流程）；默写/听写关闭。
+  final bool choiceSelectionEnabled;
+
+  /// 外部建议档位（默写/听写按核对结果提示）；为空时沿用选择题建议。
+  final Grade? suggestedGrade;
+
   @override
   Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
@@ -64,7 +85,9 @@ class ReviewControls extends StatelessWidget {
     // v3.17：这一支也要带上撤销按钮——上一张刚评完、下一张恰好是选择题时，
     // 提前 return 会让撤销凭空消失（用户还没来得及撤）。
     final Widget? noSelectionHint =
-        card.modelType == NoteModelType.choice && selectedOption == null
+        choiceSelectionEnabled &&
+            card.modelType == NoteModelType.choice &&
+            selectedOption == null
         ? Center(
             child: Text(
               '选一个选项后评分',
@@ -73,10 +96,13 @@ class ReviewControls extends StatelessWidget {
           )
         : null;
 
-    final suggested = card.modelType == NoteModelType.choice &&
-            selectedOption != null
-        ? (selectedOption == card.choiceAnswer ? Grade.good : Grade.again)
-        : null;
+    final suggested =
+        suggestedGrade ??
+        (choiceSelectionEnabled &&
+                card.modelType == NoteModelType.choice &&
+                selectedOption != null
+            ? (selectedOption == card.choiceAnswer ? Grade.good : Grade.again)
+            : null);
 
     final panel =
         noSelectionHint ??
@@ -102,29 +128,48 @@ class ReviewControls extends StatelessWidget {
       children: [
         SizedBox(
           height: 28,
-          child: onUndo == null
-              ? null
-              : Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    key: ValueKey('${keyPrefix}undo'),
-                    onPressed: onUndo,
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 28),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      foregroundColor: t.colors.text3,
-                      textStyle: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    child: const Text('撤销'),
+          child: Row(
+            children: [
+              TextButton(
+                key: ValueKey('${keyPrefix}mode'),
+                onPressed: onModeTap,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 28),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  foregroundColor: t.colors.text3,
+                  textStyle: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
+                child: Text('模式：${mode.label}'),
+              ),
+              const Spacer(),
+              if (onUndo != null)
+                TextButton(
+                  key: ValueKey('${keyPrefix}undo'),
+                  onPressed: onUndo,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 28),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    foregroundColor: t.colors.text3,
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  child: const Text('撤销'),
+                ),
+            ],
+          ),
         ),
         body,
       ],
@@ -148,7 +193,7 @@ class ReviewControls extends StatelessWidget {
           minimumSize: const Size.fromHeight(56),
           textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
-        child: const Text(AppStrings.showAnswer),
+        child: Text(revealLabel),
       ),
     ),
   );
