@@ -13,7 +13,8 @@
 - 复习页/混合复习页顶部新增朗读按钮：未揭示读题目、揭示后读答案；选择题读题干/正确项；填空未揭示把空读作「空白」；
   朗读前清理 HTML、LaTeX、代码块、URL 与 media 引用。自动朗读由总开关和正面/答案开关共同控制。
 - 云端引擎需要用户先打开「我了解文本会发送到 Microsoft」；首次切换引擎会弹确认。Edge 非官方公开 API，可能随上游变化；
-  系统语音/本地 Kokoro 不联网。默写/听写输入与判分尚未实现。
+  系统语音/本地 Kokoro 不联网。复习页与混合复习页新增普通/默写/听写输入模式：默写看题面输入答案，
+  听写听语音输入（需先启用朗读，支持重播与慢速），核对后仍由用户在四档里评分；没有文字答案的卡退回普通模式。
 - Kokoro 模型 **不随 APK 打包**，只在用户点击「下载模型」或「导入模型包」后安装：
   `kokoro-int8-multi-lang-v1_1.tar.bz2`（147,052,523 字节，解压约 215MB，SHA-256
   `259c9c8bc906d6078e4e0570421885dabb68b539c2f970fcbb890a58eeaf3e9c`），支持官方 GitHub 源、用户填写 https 镜像和本地导入；
@@ -22,8 +23,8 @@
   `android/app/build.gradle.kts` 构建期从 AAR 取 1.28.0 的 `libonnxruntime.so`，并把 sherpa c-api 的
   `VERS_1.28.2` 版本需求和 ELF hash 对齐到 1.28.0（生成物不进仓库）；同时补充 Android 11+ 的 TTS_SERVICE query。
   升级 `flutter_onnxruntime` / `sherpa_onnx` 时必须重新验证该补丁。
-- 测试：`flutter analyze --no-pub` 无问题；`flutter test --no-pub` **777 通过 / 4 跳过**（新增 22 条）。
-  本地 release 构建约 92.2MB（96,730,571 字节，版本仍为 3.22.0+31，正式 release 签名）。
+- 测试：`flutter analyze --no-pub` 无问题；`flutter test --no-pub` **789 通过 / 4 跳过**（TTS 相关新增 34 条，其中本轮默写/听写 12 条）。
+  本地 release 构建约 92.3MB（96,796,475 字节，版本仍为 3.22.0+31，正式 release 签名）。
 - vivo V2148A 实测：同签名覆盖安装启动正常；系统语音试听无错误；手动放置 Kokoro 模型后离线试听成功生成
   79,376 字节 WAV（测试后已删除手动模型/缓存并恢复为未启用/系统语音）。Edge/Azure 未实测，模型下载/导入 UI 未做真机全流程，未人工听辨音质。
   详见 `docs/TTS朗读与模型下载.md`。未升版本、未合并 main、未发布。
