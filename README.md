@@ -68,7 +68,7 @@
   云端文本会发送到 Microsoft，必须显式同意。复习页与混合复习页支持普通/默写/听写：默写看题面输入答案，
   听写听语音输入（支持重播/慢速），核对后仍由用户四档评分；没有文字答案的卡退回普通模式。
   全局默认在「朗读与听写」设置，各科目可在「学习参数」覆盖，复习页底部「全局/普通/默写/听写」胶囊可一键切换当前科目。详见
-  `docs/TTS朗读与模型下载.md`。当前 pending release 构建约 92.3MB（96,796,327 字节）。
+  `docs/TTS朗读与模型下载.md`。当前 pending release 构建约 92.3MB（96,812,277 字节）。
 - 复习闭环：取卡（事务内预留 + 会话租约）→ 显示答案（题目不位移）→ 四档评分 → 计数器/日志/卡片同事务写入
   → 队列清空或主动结束 → 会话页。
 - FSRS-6 封装层 `FsrsV6Engine`：固定 `enableFuzzing: false`，并补「同日 Hard 不降低 stability」以对齐
@@ -154,7 +154,7 @@ lib/
 flutter pub get
 dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
 flutter analyze      # 目标：No issues found（本机 2026-12-15 实跑通过，建议带 --no-pub 避免改 pubspec.lock）
-flutter test --no-pub # 794 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee live 用例，需对应 SYNC_* 环境变量）
+flutter test --no-pub # 796 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee live 用例，需对应 SYNC_* 环境变量）
 flutter run                          # 需要已连接的设备/模拟器
 ```
 
@@ -183,7 +183,7 @@ CI 的 `build-release-apk` 使用 debug 签名回退，仅作编译校验；对�
 - `main`：稳定支。**只接受来自 `pending` 的 PR 合并**，不直推。
 - `pending`：日常开发支。改动先提交到这里，CI 绿了再开 PR 合回 `main`。
 - `ci.yml`：
-   - push 到 `main`/`pending`（仅文档/说明改动不触发）：`analyze-and-test`（`flutter analyze` + 794 用例，约 5 分钟）；
+   - push 到 `main`/`pending`（仅文档/说明改动不触发）：`analyze-and-test`（`flutter analyze` + 796 用例，约 5 分钟）；
   - 向 `main` 发 PR 或手动 `workflow_dispatch`：额外运行 `build-release-apk`（release 构建校验，CI 内回退 debug 签名；不上传 artifact，避免占用 Actions 存储额度）。
 - `guard-main.yml`：推 `main` 时校验该提交必须关联一个源分支为 `pending` 的 PR，否则标红。
 
@@ -231,10 +231,10 @@ git switch main && git pull --ff-only
 3. **OCR**：低置信度 partial 黄底分支只在单测覆盖，未用低置信度样本真机触发；OCR 冷/热耗时未单独量化；真实纸面拍照的识别质量未系统评测。
 4. **语义检索 / 大规模数据**：真实 bge 5000 卡真机 golden top1/top5 = 22/25，仍有固定漏召回；首次 5000 卡向量补齐约 66–116 秒；`probeClusters` 调参对语料敏感，回归下限为 18/25。统计在万级 `review_logs` 下的耗时尚未单独验证。
 5. **导入**：真实 Anki 导出的 cloze apkg 端到端导入目前只有合成 collection 测试，未做真实 apkg 回归。
-6. **依赖迁移**：`sqlite3_flutter_libs`（EOL）、`flutter_local_notifications`（22.x 停更）、`flutter_onnxruntime`、`rusto_flutter` 已由 `test/dependency_migration_warning_test.dart` 登记，迁移计划待定。
+6. **依赖迁移**：已移除 EOL 的 `sqlite3_flutter_libs`；`flutter_local_notifications` 已升 23.2.0 并设置 `compileSdk 37`；Android 已启用 AGP Built-in Kotlin，`flutter_tts`、`rusto_flutter`、`flutter_onnxruntime` 使用 `third_party/` 本地补丁（上游尚未迁移，见 `third_party/README.md`）；`android.newDsl` 仍为 `false`，受 `audioplayers_android` 等旧插件阻塞。ONNX Runtime 相关版本已钉死并有补丁残留校验。细节与回退见 `docs/技术债清理.md`。
 7. **发布与签名**：GitHub Release 的 APK 使用正式 release keystore（证书 SHA-256 `25b3dbfc…`）；CI 的 `build-release-apk` 仅以 debug 签名回退做编译校验，不产出对外发布包。v3.20.0 / v3.21.0 正式包曾覆盖安装到手机与平板；v3.22.0 发布验证见 `docs/交接-v3.22.md`。
 8. **用户明确排除**：跨时区/夏令时（中国统一 UTC+8）、小米 ROM（无设备）、TalkBack 全流程。
 9. **真机性能基线**：评分事务 P95 14.79 ms、取卡 P95 13.53 ms、日配额 P95 2.05 ms、引擎单次 <0.01 ms（2026-12-12 profile，`integration_test/perf_test.dart`）。
 10. **刷题模块**：AI 主观题真机调用与剪贴板导入真机路径未验证；题库/统计已迁移到独立 `practice.sqlite`（旧 JSON 保留作迁移来源）；打印/PDF 通过浏览器打印版 HTML 实现，未做原生 PDF；平板已完成刷题入口渲染验证，但未做完整 UI 走查。刷题同步 v3 只同步纯文本题目，图片等媒体始终留在本机；旧 v1/v2 包不兼容，两台设备须同版本；上一版留下的远端 `practice_asset.*.b64` 不自动回收，也不参与新协议；未完成断点 `active_session` 仍不同步。2026-12-19 pending 的模拟考与薄弱分析通过主机单测/组件测试、本地 release 构建校验与 vivo 启动冒烟（755 通过 / 4 跳过，APK 83.6MB）；未做真机布局/计时恢复；模拟考只收客观题，考试会话与记录为本机数据、不进入同步包，未实现分数预测、成绩导出与跨设备同步。
 11. **FSRS 参数**：自定义权重导入/导出/恢复默认、优化器页与撤销流程通过主机单测/组件测试（755 通过 / 4 跳过）与本地 release 构建；vivo V2148A 仅做同签名覆盖安装与启动冒烟（数据保留，手机无科目/复习日志，未走真机 UI 全流程）；真实用户数据的优化收益未验证，样本门槛 300/改善门槛 0.001 为保守起点；本地评估为同一训练样本上的 log loss，非独立留出集；优化器原生库来自 GitHub Release 预编译产物（SHA-256 校验，失败回退 Rust 编译），CI Linux（Ubuntu）下载/运行已通过 run `50425872200`；撤销仅在停留学习参数页时有效；旧版 App 读取 schema 3 配置会回退默认。
-12. **TTS 朗读**：系统语音、Edge、Azure、Kokoro 离线四引擎设置与朗读链路已实现（794 通过 / 4 跳过，release APK 92.3MB）；默认关闭，云端需用户显式同意。复习页与混合复习页新增普通/默写/听写：默写看题面输入答案，听写听语音输入并支持重播/慢速，核对后仍由用户四档评分；没有文字答案的卡退回普通模式。全局默认在「朗读与听写」设置，各科目可在「学习参数」覆盖，复习页底部「全局/普通/默写/听写」胶囊一键切换当前科目（混合页按当前卡所属科目）。vivo V2148A 已验证系统语音试听无错误、手动放置 Kokoro 模型后的离线合成（生成 WAV 缓存）、默写模式真机 UI 冒烟（切模式→输入答案→核对正确→出现四档评分）以及真实模型下载（内置镜像优先；首次仅官方源 60s 超时，随后进度到 100%、SHA-256 通过并安装，模型目录 215,227,172 字节）；测试后已清理手动模型/缓存。未人工听辨音质；Edge 在线与 Azure 实际合成未测；模型导入的 FilePicker UI 未做真机走查；听写模式的真实 TTS 播报/键盘遮挡未做真机人工走查；华为平板未测。构建期需对 `sherpa_onnx` 与 `flutter_onnxruntime` 的 ONNX Runtime 符号版本做对齐，升级任一依赖后必须复测，详见 `docs/TTS朗读与模型下载.md`。
+12. **TTS 朗读**：系统语音、Edge、Azure、Kokoro 离线四引擎设置与朗读链路已实现（796 通过 / 4 跳过，release APK 92.3MB）；默认关闭，云端需用户显式同意。复习页与混合复习页新增普通/默写/听写：默写看题面输入答案，听写听语音输入并支持重播/慢速，核对后仍由用户四档评分；没有文字答案的卡退回普通模式。全局默认在「朗读与听写」设置，各科目可在「学习参数」覆盖，复习页底部「全局/普通/默写/听写」胶囊一键切换当前科目（混合页按当前卡所属科目）。vivo V2148A 已验证系统语音试听无错误、手动放置 Kokoro 模型后的离线合成（生成 WAV 缓存）、默写模式真机 UI 冒烟（切模式→输入答案→核对正确→出现四档评分）以及真实模型下载（内置镜像优先；首次仅官方源 60s 超时，随后进度到 100%、SHA-256 通过并安装，模型目录 215,227,172 字节）；测试后已清理手动模型/缓存。未人工听辨音质；Edge 在线与 Azure 实际合成未测；模型导入的 FilePicker UI 未做真机走查；听写模式的真实 TTS 播报/键盘遮挡未做真机人工走查；华为平板未测。构建期需对 `sherpa_onnx` 与 `flutter_onnxruntime` 的 ONNX Runtime 符号版本做对齐，升级任一依赖后必须复测，详见 `docs/TTS朗读与模型下载.md`。

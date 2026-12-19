@@ -16,6 +16,7 @@
 
 > 模型和二进制文件的上游版权归各自作者所有；再分发或商用前请以上游仓库的 LICENSE 原文为准。
 > `RustO` 的 MNN 运行时与 ONNX Runtime 等原生库的许可同样受其上游文件约束。
+> `third_party/` 下为 `flutter_tts`、`rusto_flutter`、`flutter_onnxruntime` 的本地兼容补丁副本（仅改 Android Gradle 构建脚本），许可证与 CHANGELOG 随包保留；见 `third_party/README.md`。
 
 ## 运行时 / 依赖库（主要）
 
@@ -30,7 +31,7 @@
 | `rusto_flutter` / `rusto` | 本地 OCR 推理 | MIT |
 | `fsrs` 2.0.1 | FSRS-6 调度引擎 | MIT（Open Spaced Repetition） |
 | `fsrs_dart` 0.3.0（含预编译 `libfsrs_dart` 原生库） | 实验性 FSRS-6 参数优化器（调用官方 `fsrs-rs` 7.0.0） | MIT（wrapper）；原生库 BSD-3-Clause（Open Spaced Repetition `fsrs-rs`） |
-| `drift` / `sqlite3` / `sqlite3_flutter_libs` | 本地 SQLite 数据层 | MIT |
+| `drift` / `sqlite3` | 本地 SQLite 数据层（`sqlite3` 自带原生库） | MIT |
 | `flutter_riverpod`、`go_router`、`camera`、`image_picker`、`share_plus`、`file_picker`、`intl`、`material_ui`、`cupertino_icons` 等 Flutter 插件 | 应用功能 | 各自包内 LICENSE（主要为 BSD-3-Clause / MIT / Apache-2.0） |
 
 完整依赖及锁定版本见 [pubspec.lock](pubspec.lock)；每个 Dart/Flutter 包的许可证全文随包保存在 pub 缓存 / 包归档内。应用内若展示「开源许可」页面，可直接读取 Flutter 的 LicenseRegistry 汇总。

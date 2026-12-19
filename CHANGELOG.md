@@ -2,6 +2,22 @@
 
 ## 未发布（pending）
 
+**依赖与构建技术债清理（Built-in Kotlin / compileSdk 37 / ONNX 固定）**
+
+- 移除 EOL 且已为空包的 `sqlite3_flutter_libs`（`sqlite3 3.9.3` 通过 hooks 自带原生库）；升级
+  `go_router 18.2.1`、`material_ui 1.14.0`、`path_provider 2.1.7`。
+- 设置 `compileSdk 37` 并升级 `flutter_local_notifications 23.2.0`（只用于权限/渠道查询，排程仍走
+  `AlarmClockPlugin`）；23.x 已迁移 Built-in Kotlin。
+- 启用 AGP 9 Built-in Kotlin（`android.builtInKotlin=true`，`android.newDsl` 仍因 `audioplayers_android`
+  等旧插件保持 `false`）；`flutter_tts 4.2.5`、`rusto_flutter 0.4.1`、`flutter_onnxruntime 1.10.0`
+  使用 `third_party/` 本地补丁移除 KGP 应用，见 `third_party/README.md`。构建输出不再出现 KGP 警告。
+- 固定 `flutter_onnxruntime 1.10.0` / `sherpa_onnx 2.0.4` / `onnxruntime-android 1.28.0`；
+  `patchSherpaNativeLibs` 增加补丁后旧符号版本残留检查。
+- 测试：`flutter analyze --no-pub` 无问题；`flutter test --no-pub` **796 通过 / 4 跳过**；
+  本地 release 构建 92.3MB（96,812,277 字节），无 KGP 警告；
+  vivo V2148A 真机插件冒烟通过（系统 TTS 语言列表、BGE ONNX 推理、RustO OCR）。
+  详见 `docs/技术债清理.md`。
+
 **TTS 朗读引擎（系统 / Edge / Azure / Kokoro 离线）与模型按需下载**
 
 - 设置新增「朗读与听写」页（`/settings/tts`）：总开关（默认关）、引擎（系统语音 / Edge 在线 / Azure 在线 / Kokoro 离线）、
@@ -27,8 +43,8 @@
   `android/app/build.gradle.kts` 构建期从 AAR 取 1.28.0 的 `libonnxruntime.so`，并把 sherpa c-api 的
   `VERS_1.28.2` 版本需求和 ELF hash 对齐到 1.28.0（生成物不进仓库）；同时补充 Android 11+ 的 TTS_SERVICE query。
   升级 `flutter_onnxruntime` / `sherpa_onnx` 时必须重新验证该补丁。
-- 测试：`flutter analyze --no-pub` 无问题；`flutter test --no-pub` **794 通过 / 4 跳过**（TTS 相关新增 39 条：默写/听写 12 条 + 镜像优先/回退 2 条 + 按科目覆盖/快速切换 3 条）。
-  本地 release 构建约 92.3MB（96,796,327 字节，版本仍为 3.22.0+31，正式 release 签名）。
+- 测试：`flutter analyze --no-pub` 无问题；`flutter test --no-pub` **796 通过 / 4 跳过**（TTS 相关新增 39 条：默写/听写 12 条 + 镜像优先/回退 2 条 + 按科目覆盖/快速切换 3 条）。
+  本地 release 构建约 92.3MB（96,812,277 字节，版本仍为 3.22.0+31，正式 release 签名）。
 - vivo V2148A 实测：同签名覆盖安装启动正常；系统语音试听无错误；手动放置 Kokoro 模型后离线试听成功生成
   79,376 字节 WAV（测试后已删除手动模型/缓存并恢复为未启用/系统语音）。真实模型下载集成测试通过：仅官方源首次 60s 超时，内置镜像优先后进度 1%→100%、SHA-256 通过并安装，模型目录 215,227,172 字节。Edge/Azure 未实测，模型导入 UI 未做真机走查，未人工听辨音质。
   详见 `docs/TTS朗读与模型下载.md`。未升版本、未合并 main、未发布。
