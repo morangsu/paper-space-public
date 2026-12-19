@@ -44,12 +44,17 @@
 - 官方包：`kokoro-int8-multi-lang-v1_1.tar.bz2`，大小 **147,052,523 字节**，解压约 215MB（建议预留约 400MB 空间）。
 - 固定 SHA-256：`259c9c8bc906d6078e4e0570421885dabb68b539c2f970fcbb890a58eeaf3e9c`。
 - 官方源：<https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2>。
+- 内置镜像（按顺序优先，均返回同一份官方包）：
+  - <https://gh-proxy.com/https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2>
+  - <https://ghproxy.net/https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2>
+  - <https://gh-proxy.org/https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_1.tar.bz2>
 - 安装目录：`<app support>/tts/models/kokoro-int8-multi-lang-v1_1/`；临时目录在同级 `tts/tmp/`。
 - 三种安装方式（都只在用户操作时发生）：
-  1. 设置页点「下载模型」，从官方源流式下载并校验大小与 SHA-256；
-  2. 填可选镜像 URL（必须 https），镜像与官方源任一成功即可；镜像同样必须通过固定 SHA-256；
+  1. 设置页点「下载模型」，按「自定义镜像 → 内置镜像 → 官方源」顺序流式下载并校验大小与 SHA-256；
+  2. 填可选自定义镜像 URL（必须 https），它排在内置镜像之前；所有候选都必须通过固定 SHA-256；
   3. 用户先自行下载官方 `.tar.bz2`，在设置页点「导入模型包」选择文件；同样强制校验大小与 SHA-256。
 - 完成后解压到临时目录，校验模型/voices/tokens/词典/espeak-ng-data 齐全后再替换正式目录；失败不改动已有模型。
+- 中国网络不把境外站点直连视为可靠路径：内置镜像先行，官方 GitHub 只做最后回退；镜像属于第三方传输通道，不发送用户文本/凭据，字节内容由固定 SHA-256 约束。
 - **不会**在 App 启动、进入设置页或切换引擎时自动下载。删除模型只删本机模型目录和临时目录。
 
 ## 4 与 flutter_onnxruntime 的 ONNX Runtime 冲突（构建期处理）
@@ -71,7 +76,7 @@
 ## 5 测试与验证（2026-12-19）
 
 - `flutter analyze --no-pub` → No issues。
-- `flutter test --no-pub` → **789 通过 / 4 跳过**（4 个 live 同步测试仍跳过）；TTS 相关新增 34 条：上一轮 22 条（文本提取 5、缓存/WAV 3、设置持久化 3、模型管理器 5、设置页 4、服务门控 1、复习页自动朗读 1），本轮默写/听写 12 条（卡片映射与答案比对 7、复习页/混合复习页组件 4、设置页 1）。
+- `flutter test --no-pub` → **791 通过 / 4 跳过**（4 个 live 同步测试仍跳过）；TTS 相关新增 36 条：上一轮 22 条（文本提取 5、缓存/WAV 3、设置持久化 3、模型管理器 5、设置页 4、服务门控 1、复习页自动朗读 1），本轮默写/听写 12 条（卡片映射与答案比对 7、复习页/混合复习页组件 4、设置页 1），镜像优先/回退 2 条。
 - 本地 release 构建：`flutter build apk --release --no-pub` 成功，APK **92.3MB / 96,796,475 字节**，版本仍为 `3.22.0+31`，正式 release 签名。
 - vivo V2148A（Android 13）实测：
   - 最终包同签名覆盖安装，启动进入总览，无崩溃；
@@ -79,11 +84,12 @@
   - 手动放置 Kokoro 模型后选择离线引擎并点试听，成功生成 79,376 字节 WAV 缓存（模型加载/合成未崩溃）；
   - 测试后已删除手动放置的模型、缓存和测试 APK，并把设置恢复为「未启用 / 系统语音」。
 - 真机 UI 冒烟：`flutter test integration_test/dictation_ui_test.dart -d <deviceId>` 在 vivo V2148A 通过（切到默写 → 输入答案 → 核对正确 → 出现四档评分）；该用例使用内存库，不触碰设备用户数据。
+- 真机真实下载：`flutter test integration_test/model_download_live_test.dart -d <deviceId>` 在 vivo V2148A 通过；首次仅尝试官方源时 60 秒超时，改为内置镜像优先后下载进度 1%→100%，校验并通过 SHA-256 后安装，模型目录合计 **215,227,172 字节**（含构建/安装共 3 分 32 秒）。
 
 ## 6 未验证 / 后续
 
 - Edge 在线合成未实测（只在测试中验证了开关与设置路径）；Azure 未实测（无 Key）。
-- 模型下载/导入在真机上未完整走 UI；主机测试用 MockClient/合成 tar.bz2 验证了大小、SHA-256、解压和失败回滚。
+- 模型下载已在真机集成测试中走完按钮/进度/成功文案/安装状态与 SHA-256；模型导入的 `FilePicker` UI 仍未在真机走；官方源直连不作为可靠路径。
 - 仅验证了合成和播放调用链，未做人工听辨音质；华为平板未连接未测。
 - 默写/听写已实现并通过主机单测/组件测试及真机单页冒烟；尚未做完整真机 UI 走查（输入法、窄屏键盘遮挡、混合复习页）与人工听辨。
 - 仅默认关闭朗读；自动朗读需用户打开总开关及对应自动朗读开关。
