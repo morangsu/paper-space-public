@@ -1,4 +1,5 @@
 import '../../core/db/database.dart';
+import '../tts/tts_models.dart';
 
 enum AppThemeMode { system, light, dark }
 
@@ -13,6 +14,19 @@ class AppSettings {
     this.startPage = 'overview',
     this.navOrder = const ['settings', 'ai', 'overview', 'review', 'library'],
     this.audioAutoPlay = false,
+    this.ttsEnabled = false,
+    this.ttsEngine = TtsEngineKind.system,
+    this.ttsAutoReadFront = false,
+    this.ttsAutoReadBack = false,
+    this.ttsRate = 1.0,
+    this.ttsLocale = 'zh-CN',
+    this.ttsSystemVoice = '',
+    this.ttsEdgeVoice = '',
+    this.ttsAzureRegion = '',
+    this.ttsAzureVoice = '',
+    this.ttsSherpaSpeakerId = 3,
+    this.ttsMirrorUrl = '',
+    this.ttsCloudConsent = false,
   });
 
   final AppThemeMode themeMode;
@@ -35,6 +49,23 @@ class AppSettings {
   /// **默认关**——契约原话「复习时突然出声很吓人，需要你自己开」。
   final bool audioAutoPlay;
 
+  /// v3.24 朗读与听写。全部存 app_settings，不新增 schema。
+  final bool ttsEnabled;
+  final TtsEngineKind ttsEngine;
+  final bool ttsAutoReadFront;
+  final bool ttsAutoReadBack;
+  final double ttsRate;
+  final String ttsLocale;
+  final String ttsSystemVoice;
+  final String ttsEdgeVoice;
+  final String ttsAzureRegion;
+  final String ttsAzureVoice;
+  final int ttsSherpaSpeakerId;
+  final String ttsMirrorUrl;
+
+  /// 云端朗读需要用户明确同意（文本会离开设备）。
+  final bool ttsCloudConsent;
+
   /// 启动页对应的路由。
   String get startLocation => switch (startPage) {
     'review' => '/review',
@@ -55,6 +86,19 @@ class AppSettings {
     String? startPage,
     List<String>? navOrder,
     bool? audioAutoPlay,
+    bool? ttsEnabled,
+    TtsEngineKind? ttsEngine,
+    bool? ttsAutoReadFront,
+    bool? ttsAutoReadBack,
+    double? ttsRate,
+    String? ttsLocale,
+    String? ttsSystemVoice,
+    String? ttsEdgeVoice,
+    String? ttsAzureRegion,
+    String? ttsAzureVoice,
+    int? ttsSherpaSpeakerId,
+    String? ttsMirrorUrl,
+    bool? ttsCloudConsent,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     fontScale: fontScale ?? this.fontScale,
@@ -67,6 +111,19 @@ class AppSettings {
     startPage: startPage ?? this.startPage,
     navOrder: navOrder ?? this.navOrder,
     audioAutoPlay: audioAutoPlay ?? this.audioAutoPlay,
+    ttsEnabled: ttsEnabled ?? this.ttsEnabled,
+    ttsEngine: ttsEngine ?? this.ttsEngine,
+    ttsAutoReadFront: ttsAutoReadFront ?? this.ttsAutoReadFront,
+    ttsAutoReadBack: ttsAutoReadBack ?? this.ttsAutoReadBack,
+    ttsRate: ttsRate ?? this.ttsRate,
+    ttsLocale: ttsLocale ?? this.ttsLocale,
+    ttsSystemVoice: ttsSystemVoice ?? this.ttsSystemVoice,
+    ttsEdgeVoice: ttsEdgeVoice ?? this.ttsEdgeVoice,
+    ttsAzureRegion: ttsAzureRegion ?? this.ttsAzureRegion,
+    ttsAzureVoice: ttsAzureVoice ?? this.ttsAzureVoice,
+    ttsSherpaSpeakerId: ttsSherpaSpeakerId ?? this.ttsSherpaSpeakerId,
+    ttsMirrorUrl: ttsMirrorUrl ?? this.ttsMirrorUrl,
+    ttsCloudConsent: ttsCloudConsent ?? this.ttsCloudConsent,
   );
 }
 
@@ -90,6 +147,19 @@ class DriftSettingsRepository implements SettingsRepository {
   static const _startPageKey = 'start_page';
   static const _navOrderKey = 'nav_order';
   static const _audioAutoPlayKey = 'audio_auto_play';
+  static const _ttsEnabledKey = 'tts_enabled';
+  static const _ttsEngineKey = 'tts_engine';
+  static const _ttsAutoReadFrontKey = 'tts_auto_read_front';
+  static const _ttsAutoReadBackKey = 'tts_auto_read_back';
+  static const _ttsRateKey = 'tts_rate';
+  static const _ttsLocaleKey = 'tts_locale';
+  static const _ttsSystemVoiceKey = 'tts_system_voice';
+  static const _ttsEdgeVoiceKey = 'tts_edge_voice';
+  static const _ttsAzureRegionKey = 'tts_azure_region';
+  static const _ttsAzureVoiceKey = 'tts_azure_voice';
+  static const _ttsSherpaSpeakerKey = 'tts_sherpa_speaker_id';
+  static const _ttsMirrorUrlKey = 'tts_mirror_url';
+  static const _ttsCloudConsentKey = 'tts_cloud_consent';
 
   @override
   Future<AppSettings> load() async {
@@ -109,6 +179,24 @@ class DriftSettingsRepository implements SettingsRepository {
       startPage: _validStartPage(map[_startPageKey]),
       navOrder: _parseNavOrder(map[_navOrderKey]),
       audioAutoPlay: map[_audioAutoPlayKey] == 'true',
+      ttsEnabled: map[_ttsEnabledKey] == 'true',
+      ttsEngine: TtsEngineKind.fromWire(map[_ttsEngineKey]),
+      ttsAutoReadFront: map[_ttsAutoReadFrontKey] == 'true',
+      ttsAutoReadBack: map[_ttsAutoReadBackKey] == 'true',
+      ttsRate: (double.tryParse(map[_ttsRateKey] ?? '') ?? 1.0)
+          .clamp(0.5, 2.0)
+          .toDouble(),
+      ttsLocale: (map[_ttsLocaleKey] ?? '').trim().isEmpty
+          ? 'zh-CN'
+          : map[_ttsLocaleKey]!.trim(),
+      ttsSystemVoice: map[_ttsSystemVoiceKey] ?? '',
+      ttsEdgeVoice: map[_ttsEdgeVoiceKey] ?? '',
+      ttsAzureRegion: map[_ttsAzureRegionKey] ?? '',
+      ttsAzureVoice: map[_ttsAzureVoiceKey] ?? '',
+      ttsSherpaSpeakerId: (int.tryParse(map[_ttsSherpaSpeakerKey] ?? '') ?? 3)
+          .clamp(0, 102),
+      ttsMirrorUrl: map[_ttsMirrorUrlKey] ?? '',
+      ttsCloudConsent: map[_ttsCloudConsentKey] == 'true',
     );
   }
 
@@ -130,6 +218,28 @@ class DriftSettingsRepository implements SettingsRepository {
       await _put(_startPageKey, settings.startPage);
       await _put(_navOrderKey, settings.navOrder.join(','));
       await _put(_audioAutoPlayKey, settings.audioAutoPlay ? 'true' : 'false');
+      await _put(_ttsEnabledKey, settings.ttsEnabled ? 'true' : 'false');
+      await _put(_ttsEngineKey, settings.ttsEngine.wire);
+      await _put(
+        _ttsAutoReadFrontKey,
+        settings.ttsAutoReadFront ? 'true' : 'false',
+      );
+      await _put(
+        _ttsAutoReadBackKey,
+        settings.ttsAutoReadBack ? 'true' : 'false',
+      );
+      await _put(_ttsRateKey, settings.ttsRate.toStringAsFixed(2));
+      await _put(_ttsLocaleKey, settings.ttsLocale);
+      await _put(_ttsSystemVoiceKey, settings.ttsSystemVoice);
+      await _put(_ttsEdgeVoiceKey, settings.ttsEdgeVoice);
+      await _put(_ttsAzureRegionKey, settings.ttsAzureRegion);
+      await _put(_ttsAzureVoiceKey, settings.ttsAzureVoice);
+      await _put(_ttsSherpaSpeakerKey, settings.ttsSherpaSpeakerId.toString());
+      await _put(_ttsMirrorUrlKey, settings.ttsMirrorUrl);
+      await _put(
+        _ttsCloudConsentKey,
+        settings.ttsCloudConsent ? 'true' : 'false',
+      );
     });
   }
 

@@ -1,5 +1,6 @@
 import java.io.FileInputStream
 import java.util.Properties
+import java.util.zip.ZipFile
 
 plugins {
     id("com.android.application")
@@ -14,6 +15,12 @@ val keystoreProperties = Properties()
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }
+
+// v3.24：两个插件各自带 ONNX Runtime，但版本不同（flutter_onnxruntime 的
+// onnxruntime-android 1.28.0 / sherpa_onnx 的 1.28.2，符号版本不兼容）。
+// 这里在构建期从 AAR 取 1.28.0 的 libonnxruntime.so，并把 sherpa c-api 的
+// 符号版本从 1.28.2 对齐到 1.28.0；生成物不进仓库。
+val patchedSherpaJniDir = layout.buildDirectory.dir("patched-sherpa-jni")
 
 android {
     namespace = "io.github.morangsu.paperspace"
@@ -86,6 +93,24 @@ android {
             }
         }
     }
+
+    // v3.24：flutter_onnxruntime（bge 向量）和 sherpa_onnx（Kokoro 离线 TTS）
+    // 各自带了 libonnxruntime.so，会在这里 mergeNativeLibs 冲突。
+    // 两者都是 ONNX Runtime 1.28.x；先让 AGP 选一份，构建后再核对实际版本。
+    packaging {
+        jniLibs {
+            pickFirsts.add("lib/arm64-v8a/libonnxruntime.so")
+            pickFirsts.add("lib/armeabi-v7a/libonnxruntime.so")
+            pickFirsts.add("lib/x86/libonnxruntime.so")
+            pickFirsts.add("lib/x86_64/libonnxruntime.so")
+        }
+    }
+
+    sourceSets {
+        getByName("main") {
+            jniLibs.srcDir(patchedSherpaJniDir.get().asFile)
+        }
+    }
 }
 
 kotlin {
@@ -94,9 +119,155 @@ kotlin {
     }
 }
 
+val onnxRuntimeAar by configurations.creating {
+    isCanBeResolved = true
+    isCanBeConsumed = false
+    isTransitive = false
+}
+
 dependencies {
     // 与上方的 isCoreLibraryDesugaringEnabled 配套，缺一不可。
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // 与 flutter_onnxruntime 当前使用的版本保持一致；只用于构建期取 AAR 里的
+    // libonnxruntime.so，不参与运行时依赖解析。
+    onnxRuntimeAar("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
+}
+
+val patchSherpaNativeLibs by tasks.registering {
+    description = "把 sherpa c-api 对齐到 flutter_onnxruntime 的 ONNX Runtime 1.28.0"
+    outputs.dir(patchedSherpaJniDir)
+    outputs.upToDateWhen { false }
+
+    doLast {
+        val outDir = patchedSherpaJniDir.get().asFile
+        if (outDir.exists()) outDir.deleteRecursively()
+        val abiDir = File(outDir, "arm64-v8a").apply { mkdirs() }
+
+        val aar = onnxRuntimeAar.resolve().firstOrNull {
+            it.name.startsWith("onnxruntime-android-") && it.name.endsWith(".aar")
+        } ?: throw GradleException("找不到 onnxruntime-android AAR")
+        ZipFile(aar).use { zip ->
+            val entry = zip.getEntry("jni/arm64-v8a/libonnxruntime.so")
+                ?: throw GradleException("AAR 里没有 arm64-v8a/libonnxruntime.so")
+            zip.getInputStream(entry).use { input ->
+                File(abiDir, "libonnxruntime.so").outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+        }
+
+        val sherpaProject = rootProject.findProject(":sherpa_onnx_android_arm64")
+            ?: throw GradleException("找不到 sherpa_onnx_android_arm64 插件工程")
+        val source = sherpaProject.file(
+            "src/main/jniLibs/arm64-v8a/libsherpa-onnx-c-api.so",
+        )
+        if (!source.exists()) {
+            throw GradleException("找不到 sherpa c-api：${source.absolutePath}")
+        }
+
+        val ortBytes = File(abiDir, "libonnxruntime.so").readBytes()
+        val versionPattern = Regex("VERS_[0-9]+\\.[0-9]+\\.[0-9]+")
+        val sourceBytes = source.readBytes()
+        val sourceText = String(sourceBytes, Charsets.ISO_8859_1)
+        val targetText = String(ortBytes, Charsets.ISO_8859_1)
+        val sourceVersion = versionPattern.find(sourceText)?.value
+            ?: throw GradleException("sherpa c-api 里没有 ONNX Runtime 符号版本")
+        val targetVersion = versionPattern.find(targetText)?.value
+            ?: throw GradleException("AAR 的 libonnxruntime.so 里没有符号版本")
+        if (sourceVersion.length != targetVersion.length) {
+            throw GradleException(
+                "ONNX Runtime 符号版本长度不一致（$sourceVersion -> $targetVersion），无法原地对齐",
+            )
+        }
+        val targetName = targetVersion.toByteArray(Charsets.ISO_8859_1)
+
+        fun u16(b: ByteArray, o: Int): Int =
+            (b[o].toInt() and 0xff) or ((b[o + 1].toInt() and 0xff) shl 8)
+        fun u32(b: ByteArray, o: Int): Long =
+            u16(b, o).toLong() or (u16(b, o + 2).toLong() shl 16)
+        fun u64(b: ByteArray, o: Int): Long =
+            u32(b, o) or (u32(b, o + 4) shl 32)
+        fun w32(b: ByteArray, o: Int, v: Long) {
+            b[o] = (v and 0xff).toByte()
+            b[o + 1] = ((v ushr 8) and 0xff).toByte()
+            b[o + 2] = ((v ushr 16) and 0xff).toByte()
+            b[o + 3] = ((v ushr 24) and 0xff).toByte()
+        }
+        fun elfHash(name: String): Long {
+            var h = 0L
+            for (c in name) {
+                h = (h shl 4) + c.code
+                val g = h and 0xf0000000L
+                if (g != 0L) h = h xor (g ushr 24)
+                h = h and g.inv()
+            }
+            return h and 0xffffffffL
+        }
+
+        if (sourceBytes.size < 64 || sourceBytes[4].toInt() != 2 || sourceBytes[5].toInt() != 1) {
+            throw GradleException("sherpa c-api 不是 64 位小端 ELF")
+        }
+        val shoff = u64(sourceBytes, 0x28).toInt()
+        val shentsize = u16(sourceBytes, 0x3A)
+        val shnum = u16(sourceBytes, 0x3C)
+        var verneedOff = -1
+        var verneedSize = 0
+        var verneedLink = -1
+        for (i in 0 until shnum) {
+            val base = shoff + i * shentsize
+            if (u32(sourceBytes, base + 4) == 0x6ffffffeL) {
+                verneedOff = u64(sourceBytes, base + 24).toInt()
+                verneedSize = u64(sourceBytes, base + 32).toInt()
+                verneedLink = u32(sourceBytes, base + 40).toInt()
+            }
+        }
+        if (verneedOff < 0 || verneedLink < 0) {
+            throw GradleException("sherpa c-api 里没有 .gnu.version_r")
+        }
+        val dynstrHeader = shoff + verneedLink * shentsize
+        val dynstrOff = u64(sourceBytes, dynstrHeader + 24).toInt()
+        val patched = sourceBytes.copyOf()
+        val targetHash = elfHash(targetVersion)
+        var replaced = 0
+        var vnPos = verneedOff
+        val vnEnd = verneedOff + verneedSize
+        while (vnPos < vnEnd) {
+            val cnt = u16(patched, vnPos + 2)
+            val auxRel = u32(patched, vnPos + 8).toInt()
+            val next = u32(patched, vnPos + 12).toInt()
+            var auxPos = vnPos + auxRel
+            for (j in 0 until cnt) {
+                val nameRel = u32(patched, auxPos + 8).toInt()
+                val namePos = dynstrOff + nameRel
+                var nameEnd = namePos
+                while (nameEnd < patched.size && patched[nameEnd].toInt() != 0) nameEnd++
+                val currentName = String(
+                    patched,
+                    namePos,
+                    nameEnd - namePos,
+                    Charsets.ISO_8859_1,
+                )
+                if (currentName == sourceVersion) {
+                    w32(patched, auxPos, targetHash)
+                    targetName.copyInto(patched, namePos)
+                    replaced++
+                }
+                val anext = u32(patched, auxPos + 12).toInt()
+                if (anext == 0) break
+                auxPos += anext
+            }
+            if (next == 0) break
+            vnPos += next
+        }
+        if (replaced == 0) {
+            throw GradleException("没有找到 sherpa c-api 的 ONNX Runtime 版本依赖")
+        }
+        File(abiDir, "libsherpa-onnx-c-api.so").writeBytes(patched)
+    }
+}
+
+tasks.matching { it.name == "preBuild" }.configureEach {
+    dependsOn(patchSherpaNativeLibs)
 }
 
 flutter {

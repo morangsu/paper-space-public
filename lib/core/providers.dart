@@ -43,6 +43,9 @@ import '../features/sync/sync_settings.dart';
 import '../features/sync/sync_secret_store.dart';
 import '../features/trash/trash_repository.dart';
 import '../features/settings/settings_repository.dart';
+import '../features/tts/sherpa_model_manager.dart';
+import '../features/tts/tts_secret_store.dart';
+import '../features/tts/tts_service.dart';
 import 'db/database.dart';
 
 /// Riverpod 3 移除了 AsyncValue.valueOrNull，这里保留旧名以便页面代码简洁。
@@ -82,6 +85,26 @@ final fsrsOptimizerGatewayProvider = Provider<FsrsOptimizerGateway>(
 final settingsRepositoryProvider = Provider<SettingsRepository>(
   (ref) => DriftSettingsRepository(ref.watch(databaseProvider)),
 );
+
+/// v3.24 TTS：Azure Key 只进 secure storage，模型只由用户触发下载/导入。
+final ttsSecretStoreProvider = Provider<TtsSecretStore>(
+  (ref) => SecureTtsSecretStore(),
+);
+
+final sherpaModelManagerProvider = Provider<SherpaModelManager>(
+  (ref) => SherpaModelManager(),
+);
+
+final ttsServiceProvider = Provider<TtsService>((ref) {
+  final service = TtsService(
+    settings: () =>
+        ref.read(settingsProvider).valueOrNull ?? const AppSettings(),
+    secrets: ref.watch(ttsSecretStoreProvider),
+    modelManager: ref.watch(sherpaModelManagerProvider),
+  );
+  ref.onDispose(service.dispose);
+  return service;
+});
 
 final seedServiceProvider = Provider<SeedService>(
   (ref) => SeedService(ref.watch(databaseProvider)),

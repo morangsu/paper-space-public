@@ -15,6 +15,8 @@ import '../cards/cloze_view.dart';
 import '../cards/models.dart';
 import '../decks/deck_picker.dart';
 import '../decks/models.dart';
+import '../tts/tts_review_auto_read.dart';
+import '../tts/tts_speak_button.dart';
 import 'fsrs.dart';
 import '../../app/app_shell.dart';
 import 'mix_entry.dart';
@@ -52,7 +54,8 @@ class ReviewPage extends ConsumerStatefulWidget {
   ConsumerState<ReviewPage> createState() => _ReviewPageState();
 }
 
-class _ReviewPageState extends ConsumerState<ReviewPage> {
+class _ReviewPageState extends ConsumerState<ReviewPage>
+    with TtsReviewAutoRead<ReviewPage> {
   SessionStart? _session;
   List<CardItem> _cards = const [];
   int _index = 0;
@@ -107,11 +110,14 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
 
   @override
   void dispose() {
+    stopTts();
     _leaseTimer?.cancel();
     super.dispose();
   }
 
   Future<void> _start() async {
+    stopTts();
+    resetTtsAutoRead();
     if (ref.read(restoreGateProvider)) {
       setState(() {
         _loading = false;
@@ -248,6 +254,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   }
 
   Future<void> _grade(Grade grade) async {
+    stopTts();
     final session = _session;
     final queue = _queue;
     if (session == null || _index >= queue.length) return;
@@ -348,6 +355,8 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
           );
       ref.read(dataRevisionProvider.notifier).bump();
       if (!mounted) return;
+      stopTts();
+      resetTtsAutoRead();
       setState(() {
         // 退回被撤销的那一张：_index 指向它，并重置答题态。
         _index = undo.index;
@@ -366,6 +375,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
 
   /// V1.1：把当前卡所在笔记埋到明天并跳过本卡（不写复习日志、不消耗名额）。
   Future<void> _buryCurrent() async {
+    stopTts();
     final session = _session;
     final queue = _queue;
     if (session == null || _index >= queue.length) return;
@@ -396,6 +406,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
 
   /// 把当前这张卡带进 AI 会话（不打断复习进度）。
   Future<void> _askAi() async {
+    stopTts();
     final queue = _queue;
     if (_index >= queue.length) return;
     final card = queue[_index];
@@ -427,6 +438,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
       ),
     );
     if (confirmed != true) return;
+    stopTts();
     _leaseTimer?.cancel();
     if (session != null) {
       await ref
@@ -442,11 +454,13 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
 
   @override
   Widget build(BuildContext context) {
+    cacheTts();
     final t = PaperTheme.of(context);
     final deck = ref.watch(currentDeckProvider);
     final settings = ref.watch(settingsProvider).valueOrNull;
     final reduceMotion = settings?.reducedMotion ?? false;
     final shuffleOptions = ref.watch(optionShuffleProvider).valueOrNull ?? true;
+    final currentCard = _index < _queue.length ? _queue[_index] : null;
 
     final decksAsync = ref.watch(decksProvider);
     if (!decksAsync.isLoading && !_autoKick) {
@@ -520,6 +534,11 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
                             size: 18,
                           ),
                         ),
+                        if (currentCard != null)
+                          TtsSpeakButton(
+                            card: currentCard,
+                            showAnswer: _showAnswer,
+                          ),
                         TextButton(
                           onPressed: (_session == null || _loading)
                               ? null
@@ -620,6 +639,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     }
 
     final card = queue[_index];
+    maybeAutoRead(card, _showAnswer, ref.watch(settingsProvider).valueOrNull);
     final maxWidth = MediaQuery.sizeOf(context).width;
     final cardMaxWidth = maxWidth >= 900 ? 800.0 : 600.0;
 
@@ -737,12 +757,16 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
       badgeLabels: [card.modelType.label, card.state.label],
       chipLabels: [for (final type in labels) type?.label ?? '全部'],
       isSelected: (i) => _typeFilter == labels[i],
-      onChipTap: (i) => setState(() {
-        _typeFilter = labels[i];
-        _index = 0;
-        _showAnswer = false;
-        _selectedOption = null;
-      }),
+      onChipTap: (i) {
+        stopTts();
+        resetTtsAutoRead();
+        setState(() {
+          _typeFilter = labels[i];
+          _index = 0;
+          _showAnswer = false;
+          _selectedOption = null;
+        });
+      },
       chipBuilder: (label, selected, onTap) =>
           ReviewTypeChip(label: label, selected: selected, onTap: onTap),
     );
@@ -808,10 +832,13 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         sessionSeed: _session?.sessionId ?? '',
         onSelected: answered
             ? null
-            : (original) => setState(() {
-                _selectedOption = original;
-                _showAnswer = true;
-              }),
+            : (original) {
+                stopTts();
+                setState(() {
+                  _selectedOption = original;
+                  _showAnswer = true;
+                });
+              },
       ),
       if (answered) ...[
         const SizedBox(height: 2),
@@ -849,7 +876,10 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     showAnswer: _showAnswer,
     reduceMotion: reduceMotion,
     onGrade: _grade,
-    onShowAnswer: () => setState(() => _showAnswer = true),
+    onShowAnswer: () {
+      stopTts();
+      setState(() => _showAnswer = true);
+    },
     // 有可撤销的评分时才给：空着 = 不画那个小按钮。
     onUndo: _undo == null ? null : _undoLast,
   );

@@ -20,6 +20,8 @@ import 'review_controls.dart';
 import 'review_repository.dart';
 import 'card_snapshot.dart';
 import 'review_stage.dart';
+import '../tts/tts_review_auto_read.dart';
+import '../tts/tts_speak_button.dart';
 
 /// 一次可撤销评分的完整记录（v3.18，混合页）。
 ///
@@ -56,7 +58,8 @@ class MixReviewPage extends ConsumerStatefulWidget {
   ConsumerState<MixReviewPage> createState() => _MixReviewPageState();
 }
 
-class _MixReviewPageState extends ConsumerState<MixReviewPage> {
+class _MixReviewPageState extends ConsumerState<MixReviewPage>
+    with TtsReviewAutoRead<MixReviewPage> {
   MixSessionStart? _session;
   List<CardItem> _cards = const [];
   int _index = 0;
@@ -105,6 +108,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
 
   @override
   void dispose() {
+    stopTts();
     _leaseTimer?.cancel();
     _undoTimer?.cancel();
     // v3.16：**离开页面不结束会话**，故意留着供下次恢复。
@@ -122,6 +126,8 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
   }
 
   Future<void> _start() async {
+    stopTts();
+    resetTtsAutoRead();
     if (ref.read(restoreGateProvider)) {
       setState(() {
         _loading = false;
@@ -247,6 +253,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
   }
 
   Future<void> _grade(Grade grade) async {
+    stopTts();
     final session = _session;
     final queue = _queue;
     if (session == null || _index >= queue.length) return;
@@ -351,6 +358,8 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
           );
       ref.read(dataRevisionProvider.notifier).bump();
       if (!mounted) return;
+      stopTts();
+      resetTtsAutoRead();
       setState(() {
         // 退回被撤销的那一张：_index 指向它，并重置答题态。
         _index = undo.index;
@@ -413,6 +422,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
       ),
     );
     if (confirmed != true) return;
+    stopTts();
     _leaseTimer?.cancel();
     _undoTimer?.cancel();
     if (session != null) {
@@ -429,10 +439,12 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
 
   @override
   Widget build(BuildContext context) {
+    cacheTts();
     final t = PaperTheme.of(context);
     final settings = ref.watch(settingsProvider).valueOrNull;
     final reduceMotion = settings?.reducedMotion ?? false;
     final shuffleOptions = ref.watch(optionShuffleProvider).valueOrNull ?? true;
+    final currentCard = _index < _queue.length ? _queue[_index] : null;
 
     // 首次进来就取卡；decks 加载完成再触发，避免拿到空科目表。
     final decksAsync = ref.watch(decksProvider);
@@ -468,6 +480,11 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
                             ),
                           ),
                         ),
+                        if (currentCard != null)
+                          TtsSpeakButton(
+                            card: currentCard,
+                            showAnswer: _showAnswer,
+                          ),
                         SizedBox(
                           height: 36,
                           child: TextButton(
@@ -579,6 +596,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
     }
 
     final card = queue[_index];
+    maybeAutoRead(card, _showAnswer, ref.watch(settingsProvider).valueOrNull);
     final deckId = _deckOfCard[card.id];
     final deckName = deckId == null ? null : _session?.deckNames[deckId];
     final maxWidth = MediaQuery.sizeOf(context).width;
@@ -629,12 +647,16 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
       // 给「飘带 + 科目胶囊」整体让位，避免宽屏不折行时胶囊压住筛选条。
       rightReserve: 62 + 140 + 8,
       isSelected: (i) => _typeFilter == labels[i],
-      onChipTap: (i) => setState(() {
-        _typeFilter = labels[i];
-        _index = 0;
-        _showAnswer = false;
-        _selectedOption = null;
-      }),
+      onChipTap: (i) {
+        stopTts();
+        resetTtsAutoRead();
+        setState(() {
+          _typeFilter = labels[i];
+          _index = 0;
+          _showAnswer = false;
+          _selectedOption = null;
+        });
+      },
       chipBuilder: (label, selected, onTap) =>
           ReviewTypeChip(label: label, selected: selected, onTap: onTap),
     );
@@ -694,10 +716,13 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
         sessionSeed: _session?.sessionId ?? '',
         onSelected: answered
             ? null
-            : (original) => setState(() {
-                _selectedOption = original;
-                _showAnswer = true;
-              }),
+            : (original) {
+                stopTts();
+                setState(() {
+                  _selectedOption = original;
+                  _showAnswer = true;
+                });
+              },
       ),
       if (answered) ...[
         const SizedBox(height: 2),
@@ -736,7 +761,10 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage> {
     showAnswer: _showAnswer,
     reduceMotion: reduceMotion,
     onGrade: _grade,
-    onShowAnswer: () => setState(() => _showAnswer = true),
+    onShowAnswer: () {
+      stopTts();
+      setState(() => _showAnswer = true);
+    },
     onUndo: _undo == null ? null : _undoLast,
     keyPrefix: 'mix-',
   );

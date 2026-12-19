@@ -2,6 +2,32 @@
 
 ## 未发布（pending）
 
+**TTS 朗读引擎（系统 / Edge / Azure / Kokoro 离线）与模型按需下载**
+
+- 设置新增「朗读与听写」页（`/settings/tts`）：总开关（默认关）、引擎（系统语音 / Edge 在线 / Azure 在线 / Kokoro 离线）、
+  首选语言、语速、正面/答案自动朗读、系统音色、Edge/Azure 音色、Azure Key/Region、Kokoro speaker 与镜像地址。
+  设置全部存 `app_settings`，不新增 schema；Azure Key 只存 `flutter_secure_storage`，不进数据库/备份/同步。
+- 新增朗读协调器：系统语音走 `flutter_tts 4.2.5`；Edge 走 `flutter_edge_tts 0.0.3`；Azure 走
+  `flutter_azure_tts 1.0.0`；Kokoro 走 `sherpa_onnx 2.0.4`。云端/离线合成结果按文本+音色+语速缓存为本地音频，
+  系统语音不缓存。TTS 与现有 AudioPlayback 共用 owner，同一时刻只发一种声音，离开复习页/销毁时停止。
+- 复习页/混合复习页顶部新增朗读按钮：未揭示读题目、揭示后读答案；选择题读题干/正确项；填空未揭示把空读作「空白」；
+  朗读前清理 HTML、LaTeX、代码块、URL 与 media 引用。自动朗读由总开关和正面/答案开关共同控制。
+- 云端引擎需要用户先打开「我了解文本会发送到 Microsoft」；首次切换引擎会弹确认。Edge 非官方公开 API，可能随上游变化；
+  系统语音/本地 Kokoro 不联网。默写/听写输入与判分尚未实现。
+- Kokoro 模型 **不随 APK 打包**，只在用户点击「下载模型」或「导入模型包」后安装：
+  `kokoro-int8-multi-lang-v1_1.tar.bz2`（147,052,523 字节，解压约 215MB，SHA-256
+  `259c9c8bc906d6078e4e0570421885dabb68b539c2f970fcbb890a58eeaf3e9c`），支持官方 GitHub 源、用户填写 https 镜像和本地导入；
+  下载/导入前都校验大小与 SHA-256，失败不改动已有模型；不自动下载。模型安装到应用支持目录 `tts/models/`。
+- 构建：`flutter_onnxruntime` 的 ONNX Runtime 1.28.0 与 `sherpa_onnx` 的 1.28.2 符号版本冲突；
+  `android/app/build.gradle.kts` 构建期从 AAR 取 1.28.0 的 `libonnxruntime.so`，并把 sherpa c-api 的
+  `VERS_1.28.2` 版本需求和 ELF hash 对齐到 1.28.0（生成物不进仓库）；同时补充 Android 11+ 的 TTS_SERVICE query。
+  升级 `flutter_onnxruntime` / `sherpa_onnx` 时必须重新验证该补丁。
+- 测试：`flutter analyze --no-pub` 无问题；`flutter test --no-pub` **777 通过 / 4 跳过**（新增 22 条）。
+  本地 release 构建约 92.2MB（96,730,571 字节，版本仍为 3.22.0+31，正式 release 签名）。
+- vivo V2148A 实测：同签名覆盖安装启动正常；系统语音试听无错误；手动放置 Kokoro 模型后离线试听成功生成
+  79,376 字节 WAV（测试后已删除手动模型/缓存并恢复为未启用/系统语音）。Edge/Azure 未实测，模型下载/导入 UI 未做真机全流程，未人工听辨音质。
+  详见 `docs/TTS朗读与模型下载.md`。未升版本、未合并 main、未发布。
+
 **同步口令抗离线暴力破解：Argon2id + 高熵随机口令**
 
 - 新同步包改用 Argon2id（m=64 MiB、t=3、p=4、16 字节随机 salt → 32 字节密钥）派生 AES-256-GCM 密钥；

@@ -39,6 +39,7 @@ import '../features/review/session_page.dart';
 import '../features/settings/reminder_page.dart';
 import '../features/settings/settings_detail_pages.dart';
 import '../features/settings/settings_page.dart';
+import '../features/tts/tts_settings_page.dart';
 import '../features/stats/stats_page.dart';
 import '../features/sync/sync_page.dart';
 import '../features/tags/tags_page.dart';
@@ -360,6 +361,10 @@ final appRouter = GoRouter(
     GoRoute(
       path: '/settings/reminder',
       builder: (context, state) => const ShelledPage(child: ReminderPage()),
+    ),
+    GoRoute(
+      path: '/settings/tts',
+      builder: (context, state) => const ShelledPage(child: TtsSettingsPage()),
     ),
     GoRoute(
       path: '/settings/appearance',

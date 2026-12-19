@@ -12,6 +12,8 @@
 | RustO 原生推理库 | `android/app/src/main/jniLibs/arm64-v8a/librusto.so` | `byrizki/rusto-rs` v0.4.1 Release 的 `rusto-android-release.aar`（手工解包，见 `docs/V3.4-选型.md`） | MIT（RustO）；其内置的 MNN 运行时为 Apache-2.0 |
 | 图标素材 | `android/app/src/main/res/**/ic_launcher*`、界面图标 | heroicons（UI 图标基于该套件） | MIT（heroicons） |
 
+> **不进仓库、运行时下载的模型**：Kokoro v1.1-zh int8（`kokoro-int8-multi-lang-v1_1`，Apache-2.0）由用户在「朗读与听写」中主动下载或导入，不随 APK/仓库分发；下载/导入时按固定 SHA-256 校验。详见 `docs/TTS朗读与模型下载.md`。
+
 > 模型和二进制文件的上游版权归各自作者所有；再分发或商用前请以上游仓库的 LICENSE 原文为准。
 > `RustO` 的 MNN 运行时与 ONNX Runtime 等原生库的许可同样受其上游文件约束。
 
@@ -21,6 +23,10 @@
 |---|---|---|
 | Flutter / Dart SDK | 应用框架 | BSD-3-Clause |
 | `flutter_onnxruntime` + ONNX Runtime | 本地向量模型推理 | MIT（wrapper）+ MIT（ONNX Runtime） |
+| `flutter_tts 4.2.5` | 系统 TTS 朗读 | MIT |
+| `flutter_edge_tts 0.0.3` | Edge 在线朗读（可选） | MIT；其中 Edge v2 认证移植代码为 LGPL-3.0-or-later（见包内 NOTICE） |
+| `flutter_azure_tts 1.0.0` | Azure 神经语音（可选，用户自带 Key） | MIT |
+| `sherpa_onnx 2.0.4`（含 `sherpa_onnx_android_arm64`） | Kokoro 离线 TTS 推理 | Apache-2.0；其捆绑的 ONNX Runtime 原生库为 MIT；本项目构建时与 `flutter_onnxruntime` 的 ONNX Runtime 1.28.0 对齐，见 `docs/TTS朗读与模型下载.md` |
 | `rusto_flutter` / `rusto` | 本地 OCR 推理 | MIT |
 | `fsrs` 2.0.1 | FSRS-6 调度引擎 | MIT（Open Spaced Repetition） |
 | `fsrs_dart` 0.3.0（含预编译 `libfsrs_dart` 原生库） | 实验性 FSRS-6 参数优化器（调用官方 `fsrs-rs` 7.0.0） | MIT（wrapper）；原生库 BSD-3-Clause（Open Spaced Repetition `fsrs-rs`） |

@@ -66,6 +66,12 @@ dependencies:
   # v3.2 音频只做「导入保留 + 播放」；audioplayers 的
   # onPosition/onDuration/onPlayerComplete 正好对应契约要求的四态。
   audioplayers: ^6.8.1
+  # v3.24 TTS：四引擎分层。系统语音零包体；Edge/Azure 走用户主动开启的云；
+  # Kokoro 离线模型只在用户点击下载/导入后安装，不打包进 APK。
+  flutter_tts: ^4.2.5
+  flutter_edge_tts: ^0.0.3
+  flutter_azure_tts: ^1.0.0
+  sherpa_onnx: ^2.0.4
   # v3.4 OCR：纯 Rust OCR（MNN int8 模型 3.4MB），不引 OpenCV/ONNX 原生栈。
   # 该包的 pub 产物**没有带 librusto.so**，二进制已手工放进
   # android/app/src/main/jniLibs/arm64-v8a/（见 docs/V3.4-选型.md）。
