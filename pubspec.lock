@@ -571,10 +571,9 @@ packages:
   flutter_onnxruntime:
     dependency: "direct main"
     description:
-      name: flutter_onnxruntime
-      sha256: "90559bd5bfb8c45164dd23a2df92eea2577b6df27385a2046032b44d17be4a8b"
-      url: "https://pub.flutter-io.cn"
-    source: hosted
+      path: "third_party/flutter_onnxruntime"
+      relative: true
+    source: path
     version: "1.10.0"
   flutter_plugin_android_lifecycle:
     dependency: transitive
@@ -656,10 +655,9 @@ packages:
   flutter_tts:
     dependency: "direct main"
     description:
-      name: flutter_tts
-      sha256: ce5eb209b40e95f2f4a1397116c87ab2fcdff32257d04ed7a764e75894c03775
-      url: "https://pub.flutter-io.cn"
-    source: hosted
+      path: "third_party/flutter_tts"
+      relative: true
+    source: path
     version: "4.2.5"
   flutter_web_plugins:
     dependency: transitive
@@ -1151,10 +1149,9 @@ packages:
   rusto_flutter:
     dependency: "direct main"
     description:
-      name: rusto_flutter
-      sha256: c5114833982418d47ba1fe184331e250810755d137378dd4c57eb8115ecca747
-      url: "https://pub.flutter-io.cn"
-    source: hosted
+      path: "third_party/rusto_flutter"
+      relative: true
+    source: path
     version: "0.4.1"
   share_plus:
     dependency: "direct main"

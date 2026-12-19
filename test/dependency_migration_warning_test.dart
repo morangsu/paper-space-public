@@ -30,25 +30,26 @@ const risks = <DependencyRisk>[
     package: 'flutter_onnxruntime',
     locked: '1.10.0',
     latestKnown: '1.10.0',
-    reason: '上游仍是自带 KGP 的插件，Flutter 未来版本会拒绝这种写法',
-    blocker: '无修复版可升；需上游迁移 Built-in Kotlin 或本地 patch',
-    migration: '盯上游 release；若 Flutter 升级出现构建失败，先本地 patch 插件 Gradle 配置',
+    reason: '上游仍声明 KGP；已用 third_party 本地副本移除',
+    blocker: '上游尚未发布 Built-in Kotlin 兼容版',
+    migration: '上游兼容后删除 third_party/flutter_onnxruntime 与 dependency_overrides',
   ),
   DependencyRisk(
     package: 'flutter_tts',
     locked: '4.2.5',
     latestKnown: '4.2.5',
-    reason: '最新版仍无条件应用 KGP；上游 Built-in Kotlin issue 仍 open',
-    blocker: '无修复版可升；需上游迁移或本地 Android-only patch',
-    migration: '盯 dlutton/flutter_tts#661 等 issue；升级 Flutter 前评估本地 patch',
+    reason:
+        '最新版仍无条件应用 KGP；上游 Built-in Kotlin issue 仍 open；已用 third_party 本地副本移除',
+    blocker: '上游尚未发布 Built-in Kotlin 兼容版',
+    migration: '盯 dlutton/flutter_tts#661 等 issue；上游兼容后删除 third_party 副本',
   ),
   DependencyRisk(
     package: 'rusto_flutter',
     locked: '0.4.1',
     latestKnown: '0.4.1',
-    reason: '同上：插件自带 KGP；且 librusto.so 是手工放进 jniLibs 的',
-    blocker: '无修复版可升；升级 Flutter 前需确认插件兼容',
-    migration: '同上，并保留 jniLibs/arm64-v8a/librusto.so 手工打包说明',
+    reason: '同上：插件自带 KGP；已用 third_party 本地副本移除；librusto.so 仍手工放 jniLibs',
+    blocker: '上游尚未发布 Built-in Kotlin 兼容版',
+    migration: '上游兼容后删除 third_party/rusto_flutter 副本，并保留 jniLibs 说明',
   ),
 ];
 
@@ -58,7 +59,11 @@ void main() {
     for (final r in risks) {
       expect(r.package.trim(), isNotEmpty, reason: '包名必填');
       expect(r.locked.trim(), isNotEmpty, reason: '${r.package} 需记录当前锁定版本');
-      expect(r.latestKnown.trim(), isNotEmpty, reason: '${r.package} 需记录已知上游版本');
+      expect(
+        r.latestKnown.trim(),
+        isNotEmpty,
+        reason: '${r.package} 需记录已知上游版本',
+      );
       expect(r.reason.trim(), isNotEmpty, reason: '${r.package} 需写原因');
       expect(r.blocker.trim(), isNotEmpty, reason: '${r.package} 需写阻塞点');
       expect(r.migration.trim(), isNotEmpty, reason: '${r.package} 需写迁移方向');
@@ -79,5 +84,17 @@ void main() {
     expect(pubspec, contains('sherpa_onnx: 2.0.4'));
     final gradle = File('android/app/build.gradle.kts').readAsStringSync();
     expect(gradle, contains('onnxruntime-android:1.28.0'));
+  });
+
+  test('Built-in Kotlin 本地补丁与 dependency_overrides 保持接线', () {
+    final pubspec = File('pubspec.yaml')
+        .readAsStringSync()
+        .replaceAll('\r\n', '\n');
+    for (final pkg in ['flutter_tts', 'rusto_flutter', 'flutter_onnxruntime']) {
+      expect(pubspec, contains('$pkg:\n    path: third_party/$pkg'));
+    }
+    expect(File('third_party/README.md').existsSync(), isTrue);
+    final gradle = File('android/gradle.properties').readAsStringSync();
+    expect(gradle, contains('android.builtInKotlin=true'));
   });
 }
