@@ -2,6 +2,16 @@
 
 ## 未发布（pending）
 
+**LGPL-3.0-or-later 合规复核（flutter_edge_tts，2026-12-19 晚）**
+
+- 组件事实：`flutter_edge_tts 0.0.3` 的 Edge v2 认证片段（`lib/src/utils/edge_tts_utils.dart`）为 LGPL-3.0-or-later，Copyright (C) 2025 rany；包其余为 MIT；Flutter/Dart AOT 将其静态编入 `libapp.so`，按 LGPLv3 §4(d)(0) 准备对应源码与完整应用源码/重建说明。
+- 仓库：新增 `LICENSES/GPL-3.0.txt`，将 `LICENSES/LGPL-3.0-or-later.txt` 改为 GNU 官方文本；新增 `third_party/flutter_edge_tts/`（未修改库源码，lib/pubspec/LICENSE/NOTICE/README/CHANGELOG/包内 LICENSES）；`dependency_overrides` 指向该目录，`pubspec.lock` 改为 `source: path`，构建直接使用仓库内源码。
+- 应用内：新增 `lib/core/license_notices.dart`，在 `main()` 注册 LGPL 条目（版权、对应源码、GPL/LGPL 全文）；设置 → 关于新增“开源许可与 LGPL 声明”卡片与“查看开源许可与对应源码”按钮；两份许可证作为 assets 打进 APK 并可离线阅读。
+- 文档/测试：新增 `docs/LGPL合规复核.md`（§4(a)–(e) 逐条核对、重建/替换/安装步骤、发布 tag 要求、非法律意见声明）；更新 `THIRD_PARTY_NOTICES.md`、`README.md`、`third_party/README.md`；新增 `test/license_compliance_test.dart`（3 条）与关于页许可页测试（1 条）。
+- 验证：`flutter analyze --no-pub` No issues；`flutter test --no-pub` **803 通过 / 5 跳过**；release APK **92.5MB / 97,024,023 字节**（SHA-256 `cf3b56d5…`，`3.22.0+31`，正式签名 `25b3dbfc…`，arm64-v8a）；APK 内两份许可 assets 已核对。
+- vivo V2148A：先备份 app 数据，按用户要求以 root 执行 `pm install -r --skip-verification` 安装成功；冷启动 `Status: ok`、TotalTime 751 ms，SQLite/WAL 保留。
+- **仍未关闭**：对外发布前需要律师意见；Release tag 必须指向实际构建 APK 的提交并在 Release 页面链接 LGPL 声明/对应源码；商业发行前复核 LGPL §4(e) 的 User Product/Installation Information 是否触发。未升版本、未合并 main、未发布。
+
 **TTS 体验优化与发布前验证（2026-12-19 晚）**
 
 - TTS 设置页：Azure 新增「保存并测试连接」（保存当前 Region/Key 后读取音色，成功/失败提示）；
@@ -9,7 +19,7 @@
 - 合成音频缓存上限 **64 MB**：每次写入后从最旧文件裁剪，保留刚写入的当前音频；仍可在设置页手动清除，缓存不进入备份/同步。
 - 发布前验证：新增默认跳过的真实 Edge 合成 live 用例 `test/edge_tts_live_test.dart`（`EDGE_TTS_LIVE=1`）；
   主机上通过应用 `EdgeTtsEngine` 封装返回非空 MP3（探针 25,920 字节）；Argon2id 生产参数主机计时约 295/225 ms，旧 PBKDF2 约 678/655 ms。
-- Edge 许可证：新增 `LICENSES/LGPL-3.0-or-later.txt` 与第三方声明，并加许可证守卫测试；LGPL 合规本身仍需发布前复核（或决定官方包不启用 Edge）。
+- Edge 许可证：新增 `LICENSES/LGPL-3.0-or-later.txt` 与第三方声明，并加许可证守卫测试；该轮尚未完成 LGPL 合规复核（后续见上一条 LGPL 合规复核）。
 - 范围决定：设备矩阵扩展（其他厂商 ROM / Android 14–16）现在和以后都不再排期、不作为发布门槛；
   需要人工听辨的步骤保留在 `docs/发布前验证与人工听辨清单.md` §3，由用户之后执行。
 - 测试：`flutter analyze --no-pub` No issues；`flutter test --no-pub` **799 通过 / 5 跳过**

@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../app/app_shell.dart';
 import '../../core/app_version.dart';
+import '../../core/license_notices.dart';
 import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/db/database.dart';
 import 'core/frame_trace.dart';
+import 'core/license_notices.dart';
 import 'core/onboarding_gate.dart';
 import 'core/providers.dart';
 import 'features/ai/embedding_index.dart';
@@ -38,6 +39,7 @@ Future<void> main() async {
   // 全局错误钩子：脱敏后记入内存环（不落盘），/error 页可查看。
   // 设计文档 §11 要求日志不得含卡片/笔记正文，钩子只记类型与首行摘要。
   installErrorHandlers();
+  ensureThirdPartyLicensesRegistered();
 
   final db = AppDatabase(openPaperDatabase('paper_space'));
   final settingsRepo = DriftSettingsRepository(db);

@@ -25,7 +25,7 @@
 | Flutter / Dart SDK | 应用框架 | BSD-3-Clause |
 | `flutter_onnxruntime` + ONNX Runtime | 本地向量模型推理 | MIT（wrapper）+ MIT（ONNX Runtime） |
 | `flutter_tts 4.2.5` | 系统 TTS 朗读 | MIT |
-| `flutter_edge_tts 0.0.3` | Edge 在线朗读（可选） | MIT；其中 Edge v2 认证移植代码为 LGPL-3.0-or-later（包内 NOTICE；许可证全文见 `LICENSES/LGPL-3.0-or-later.txt`） |
+| `flutter_edge_tts 0.0.3` | Edge 在线朗读（可选） | MIT；其中 Edge v2 认证移植代码为 LGPL-3.0-or-later（见下文 LGPL 声明；许可证全文见 `LICENSES/GPL-3.0.txt` 与 `LICENSES/LGPL-3.0-or-later.txt`） |
 | `flutter_azure_tts 1.0.0` | Azure 神经语音（可选，用户自带 Key） | MIT |
 | `sherpa_onnx 2.0.4`（含 `sherpa_onnx_android_arm64`） | Kokoro 离线 TTS 推理 | Apache-2.0；其捆绑的 ONNX Runtime 原生库为 MIT；本项目构建时与 `flutter_onnxruntime` 的 ONNX Runtime 1.28.0 对齐，见 `docs/TTS朗读与模型下载.md` |
 | `rusto_flutter` / `rusto` | 本地 OCR 推理 | MIT |
@@ -36,8 +36,28 @@
 
 完整依赖及锁定版本见 [pubspec.lock](pubspec.lock)；每个 Dart/Flutter 包的许可证全文随包保存在 pub 缓存 / 包归档内。应用内若展示「开源许可」页面，可直接读取 Flutter 的 LicenseRegistry 汇总。
 
+## LGPL-3.0-or-later 组件声明（flutter_edge_tts）
+
+本应用以 MIT 许可发布，包含 `flutter_edge_tts 0.0.3`（Edge 在线朗读，仅在用户明确开启后使用）。
+其中 `lib/src/utils/edge_tts_utils.dart` 的 Edge v2 Sec-MS-GEC 认证实现改编自 rany2/edge-tts
+（commit `bd44c1d1`），Copyright (C) 2025 rany <rany@riseup.net>，按 GNU Lesser General Public
+License v3 或更高版本授权；该包其余代码为 MIT，完整包声明见 `third_party/flutter_edge_tts/NOTICE` 与 `LICENSE`。
+
+- **许可证全文**：`LICENSES/GPL-3.0.txt`（GNU GPL v3）与 `LICENSES/LGPL-3.0-or-later.txt`（GNU LGPL v3）；
+  两者也随 APK 打包，可在「设置 → 关于 → 查看开源许可与对应源码」离线查看。
+- **对应源码（未修改，随仓库固定）**：`third_party/flutter_edge_tts/`（版本 0.0.3；
+  pub 归档 SHA-256 `542dbeebfe46009cd02d41d58435e4a22ff00e3e8b1ef8ee111b0177a49f57ed`；
+  `edge_tts_utils.dart` SHA-256 `86326ebb0174dc4b81aec3383ad938e989a30ed41b90e4a7be4bc0fdfde15384`）。
+  应用通过 `dependency_overrides` 直接以该源码构建。
+- **应用完整源码**：<https://github.com/morangsu/paper-space-public>（MIT；允许为重建/重新链接而修改）。
+- **重建与安装说明**：`docs/LGPL合规复核.md`（修改库源码、签名、备份/安装与恢复步骤）。
+- **发布对应关系**：Release tag 必须指向实际构建 APK 的提交，并在 Release 页面链接本声明；
+  当前尚未发布的 `pending` 包不构成对外发布版本。
+
+该声明与工程材料不构成法律意见；如用于商业发行或对合规有疑问，请由专业律师复核 LGPL §4/§6 与 User Product 安装信息要求。
+
 ## 说明
 
 - 应用不包含任何第三方用户的个人数据；仓库内的测试记录、文档截图路径等已做过发布前脱敏。
 - 若发现遗漏的第三方署名或许可信息，请在 issue 中指出，我们会尽快补充。
-- `flutter_edge_tts 0.0.3` 的 Edge v2 认证移植代码为 LGPL-3.0-or-later（上游仓库 <https://github.com/Moosphan/flutter_edge_tts>，许可证全文已随仓库放在 `LICENSES/LGPL-3.0-or-later.txt`）。该依赖为可选引擎，但代码会随 Flutter/Dart AOT 一起编译进 APK；发布前仍应复核 LGPL 合规（对应源码、许可文本与重建/替换说明），详见 `docs/TTS朗读与模型下载.md` 与 `docs/发布前验证与人工听辨清单.md`。
+- `flutter_edge_tts 0.0.3` 的 Edge v2 认证移植代码为 LGPL-3.0-or-later（上游仓库 <https://github.com/Moosphan/flutter_edge_tts>）。该依赖为可选引擎，但代码会随 Flutter/Dart AOT 一起编译进 APK；本次已按 LGPL §4 的 4(d)(0) 路线准备对应源码、许可全文、应用内声明与重建/替换说明，详见 `docs/LGPL合规复核.md`。

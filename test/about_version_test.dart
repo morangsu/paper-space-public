@@ -19,4 +19,20 @@ void main() {
     expect(find.text(appVersionString), findsOneWidget);
     expect(find.text('2.1.0'), findsNothing);
   });
+
+  testWidgets('关于页显示 LGPL 声明并可打开开源许可页', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildPaperTheme(c: paperLight, brightness: Brightness.light),
+        home: const AboutPage(),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('开源许可与 LGPL 声明'), findsOneWidget);
+    expect(find.textContaining('LGPL-3.0-or-later'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('about-licenses-button')));
+    await tester.pumpAndSettle();
+    expect(find.byType(LicensePage), findsOneWidget);
+  });
 }

@@ -86,8 +86,8 @@
 ## 5 测试与验证（2026-12-19）
 
 - `flutter analyze --no-pub` → No issues。
-- `flutter test --no-pub` → **799 通过 / 5 跳过**（5 个 live 用例默认跳过：4 个真实同步 + 1 个真实 Edge 合成）；TTS 相关新增 42 条：上一轮 22 条（文本提取 5、缓存/WAV 3、设置持久化 3、模型管理器 5、设置页 4、服务门控 1、复习页自动朗读 1），默写/听写 12 条，镜像优先/回退 2 条，按科目覆盖与快速切换 3 条，本轮缓存裁剪 1 条、Azure 测试连接 1 条、Edge 许可证守卫 1 条；另有依赖/构建测试 2 条。
-- 本地 release 构建（2026-12-19 晚，含本轮 TTS 改动）：`flutter build apk --release --no-pub` 成功，APK **92.4MB / 96,877,837 字节**（SHA-256 `5ebb8435…`），版本仍为 `3.22.0+31`，正式 release 签名 `25b3dbfc…`，只含 arm64-v8a；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；构建已启用 AGP Built-in Kotlin，不再输出 KGP 警告（`third_party/` 补丁说明见 `third_party/README.md`）。
+- `flutter test --no-pub` → **803 通过 / 5 跳过**（5 个 live 用例默认跳过：4 个真实同步 + 1 个真实 Edge 合成）；TTS 相关新增 42 条，本轮 LGPL 合规/关于页新增 4 条；另有依赖/构建测试 2 条。
+- 本地 release 构建（2026-12-19 晚，含 TTS 与 LGPL 合规材料）：`flutter build apk --release --no-pub` 成功，APK **92.5MB / 97,024,023 字节**（SHA-256 `cf3b56d5…`），版本仍为 `3.22.0+31`，正式 release 签名 `25b3dbfc…`，只含 arm64-v8a；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；APK 内确认 `assets/flutter_assets/LICENSES/GPL-3.0.txt` 与 `LGPL-3.0-or-later.txt`；构建已启用 AGP Built-in Kotlin，不再输出 KGP 警告。
 - 真实 Edge 合成（主机，2026-12-19）：`EDGE_TTS_LIVE=1 flutter test --no-pub test/edge_tts_live_test.dart` 通过；应用 `EdgeTtsEngine` 封装返回非空 MP3（另一次探针 25,920 字节）；默认全量测试中该用例跳过。未单独在真机执行 Edge 合成。
 - vivo V2148A（Android 13）实测：
   - 最终包同签名覆盖安装，启动进入总览，无崩溃；
@@ -104,4 +104,4 @@
 - 仅验证了合成和播放调用链，未做人工听辨音质；人工听辨步骤留在 [`docs/发布前验证与人工听辨清单.md`](发布前验证与人工听辨清单.md) §3，由用户之后执行；华为平板未连接未测。
 - 默写/听写已实现并通过主机单测/组件测试及真机单页冒烟；尚未做完整真机 UI 走查（输入法、窄屏键盘遮挡、混合复习页）与人工听辨。
 - 仅默认关闭朗读；自动朗读需用户打开总开关及对应自动朗读开关。
-- **Edge 许可证**：`flutter_edge_tts` 的 Edge v2 认证片段为 LGPL-3.0-or-later，许可证全文已随仓库放在 `LICENSES/LGPL-3.0-or-later.txt`，仍须发布前做完 LGPL 合规复核（源码、许可、重建/替换说明），或决定官方包不启用 Edge；详见发布前清单 §4。
+- **Edge 许可证**：`flutter_edge_tts` 的 Edge v2 认证片段为 LGPL-3.0-or-later。工程侧已按 LGPL §4(d)(0) 准备：`LICENSES/GPL-3.0.txt` + `LICENSES/LGPL-3.0-or-later.txt`、`third_party/flutter_edge_tts/` 对应源码（构建直接使用）、关于页声明与 LicensePage、修改/重建步骤；详见 `docs/LGPL合规复核.md`。对外发布前仍需律师复核并保证 Release tag/APK 对应，或决定官方包不启用 Edge。

@@ -3,7 +3,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 发布前许可证守卫：Edge 朗读依赖内含 LGPL-3.0-or-later 片段。
-/// 这里只保证许可证全文与第三方声明不丢失；是否满足 LGPL 合规仍需发布前复核。
+/// 这里只保证许可证全文与第三方声明不丢失；工程复核结论见 docs/LGPL合规复核.md。
+/// 对外发布前仍需律师意见与 Release tag/源码绑定。
 void main() {
   test('Edge TTS 的 LGPL 许可证全文与第三方声明存在', () async {
     final license = File('LICENSES/LGPL-3.0-or-later.txt');
