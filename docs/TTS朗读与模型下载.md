@@ -21,13 +21,14 @@
 
 `tts_enabled`、`tts_engine`、`tts_auto_read_front`、`tts_auto_read_back`、`tts_rate`、`tts_locale`、
 `tts_system_voice`、`tts_edge_voice`、`tts_azure_region`、`tts_azure_voice`、`tts_sherpa_speaker_id`、
-`tts_mirror_url`、`tts_cloud_consent`、`review_input_mode`。Azure Key 不在其中，单独存安全存储。
+`tts_mirror_url`、`tts_cloud_consent`、`review_input_mode`（全局默认）。Azure Key 不在其中，单独存安全存储。
 
 语音播放与现有卡片音频共用 `AudioPlayback` 单例：TTS 开始会抢占卡片音频，卡片音频开始会以 evicted 回调停止 TTS；离开复习页或页面销毁时停止朗读。
 
 ## 2.1 默写 / 听写模式
 
-- 入口：复习页和混合复习页底部「模式：普通」按钮；「设置 → 朗读与听写」也提供同一选择。模式存 `app_settings.review_input_mode`（`normal` / `dictation` / `listening`），默认普通。
+- 入口：复习页和混合复习页底部快速切换胶囊「全局 / 普通 / 默写 / 听写」；「设置 → 朗读与听写」设全局默认，「学习参数」可按科目覆盖。全局存 `app_settings.review_input_mode`（`normal` / `dictation` / `listening`，默认普通）；科目覆盖存 `decks.config_json.review_input_mode`（省略/非法 = 跟随全局，`DeckConfig` schema 仍为 3）。
+- 快速切换：单科复习页写当前科目覆盖；混合复习页写当前卡所属科目覆盖；点「全局」清除覆盖。已下载/输入的当前卡状态会重置，模式切换不写复习日志。
 - **默写**：显示题面，输入答案后点「核对答案」；**听写**：不显示题面，进入卡片时自动播放语音（需先启用朗读），可「重播」或「慢速」（当前语速 × 0.7，下限 0.5×）。未启用朗读时听写选项不可选；已选听写后又在设置里关闭朗读，卡片内会提示并可跳到朗读设置。
 - 卡片映射（确定性规则）：
   - 正反面：题面 = 正面，答案 = 反面；听写朗读反面。
@@ -77,14 +78,14 @@
 ## 5 测试与验证（2026-12-19）
 
 - `flutter analyze --no-pub` → No issues。
-- `flutter test --no-pub` → **791 通过 / 4 跳过**（4 个 live 同步测试仍跳过）；TTS 相关新增 36 条：上一轮 22 条（文本提取 5、缓存/WAV 3、设置持久化 3、模型管理器 5、设置页 4、服务门控 1、复习页自动朗读 1），本轮默写/听写 12 条（卡片映射与答案比对 7、复习页/混合复习页组件 4、设置页 1），镜像优先/回退 2 条。
-- 本地 release 构建：`flutter build apk --release --no-pub` 成功，APK **92.3MB / 96,796,475 字节**，版本仍为 `3.22.0+31`，正式 release 签名。
+- `flutter test --no-pub` → **794 通过 / 4 跳过**（4 个 live 同步测试仍跳过）；TTS 相关新增 39 条：上一轮 22 条（文本提取 5、缓存/WAV 3、设置持久化 3、模型管理器 5、设置页 4、服务门控 1、复习页自动朗读 1），默写/听写 12 条（卡片映射与答案比对 7、复习页/混合复习页组件 4、设置页 1），镜像优先/回退 2 条，按科目覆盖与快速切换 3 条。
+- 本地 release 构建：`flutter build apk --release --no-pub` 成功，APK **92.3MB / 96,796,327 字节**，版本仍为 `3.22.0+31`，正式 release 签名。
 - vivo V2148A（Android 13）实测：
   - 最终包同签名覆盖安装，启动进入总览，无崩溃；
   - 系统引擎试听按钮点击后无错误提示；
   - 手动放置 Kokoro 模型后选择离线引擎并点试听，成功生成 79,376 字节 WAV 缓存（模型加载/合成未崩溃）；
   - 测试后已删除手动放置的模型、缓存和测试 APK，并把设置恢复为「未启用 / 系统语音」。
-- 真机 UI 冒烟：`flutter test integration_test/dictation_ui_test.dart -d <deviceId>` 在 vivo V2148A 通过（切到默写 → 输入答案 → 核对正确 → 出现四档评分）；该用例使用内存库，不触碰设备用户数据。
+- 真机 UI 冒烟：`flutter test integration_test/dictation_ui_test.dart -d <deviceId>` 在 vivo V2148A 通过（底部快速切换「默写」胶囊 → 输入答案 → 核对正确 → 出现四档评分）；该用例使用内存库，不触碰设备用户数据。
 - 真机真实下载：`flutter test integration_test/model_download_live_test.dart -d <deviceId>` 在 vivo V2148A 通过；首次仅尝试官方源时 60 秒超时，改为内置镜像优先后下载进度 1%→100%，校验并通过 SHA-256 后安装，模型目录合计 **215,227,172 字节**（含构建/安装共 3 分 32 秒）。
 
 ## 6 未验证 / 后续
