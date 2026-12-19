@@ -231,7 +231,7 @@ git switch main && git pull --ff-only
 3. **OCR**：低置信度 partial 黄底分支只在单测覆盖，未用低置信度样本真机触发；OCR 冷/热耗时未单独量化；真实纸面拍照的识别质量未系统评测。
 4. **语义检索 / 大规模数据**：真实 bge 5000 卡真机 golden top1/top5 = 22/25，仍有固定漏召回；首次 5000 卡向量补齐约 66–116 秒；`probeClusters` 调参对语料敏感，回归下限为 18/25。统计在万级 `review_logs` 下的耗时尚未单独验证。
 5. **导入**：真实 Anki 导出的 cloze apkg 端到端导入目前只有合成 collection 测试，未做真实 apkg 回归。
-6. **依赖迁移**：已移除 EOL 的 `sqlite3_flutter_libs`；`flutter_local_notifications` 已升 23.2.0 并设置 `compileSdk 37`；Android 已启用 AGP Built-in Kotlin，`flutter_tts`、`rusto_flutter`、`flutter_onnxruntime` 使用 `third_party/` 本地补丁（上游尚未迁移，见 `third_party/README.md`）；`android.newDsl` 仍为 `false`，受 `audioplayers_android` 等旧插件阻塞。ONNX Runtime 相关版本已钉死并有补丁残留校验。细节与回退见 `docs/技术债清理.md`。
+6. **依赖迁移**：已移除 EOL 的 `sqlite3_flutter_libs`；`flutter_local_notifications` 已升 23.2.0 并设置 `compileSdk 37`；Android 已启用 AGP Built-in Kotlin 与 `android.newDsl=true`，`flutter_tts`、`rusto_flutter`、`flutter_onnxruntime`、`audioplayers_android` 使用 `third_party/` 本地补丁（前三个上游尚未迁移；audioplayers_android 移除旧 JUnit5 Gradle 插件，见 `third_party/README.md`）。ONNX Runtime 相关版本已钉死并有补丁残留校验。细节与回退见 `docs/技术债清理.md`。
 7. **发布与签名**：GitHub Release 的 APK 使用正式 release keystore（证书 SHA-256 `25b3dbfc…`）；CI 的 `build-release-apk` 仅以 debug 签名回退做编译校验，不产出对外发布包。v3.20.0 / v3.21.0 正式包曾覆盖安装到手机与平板；v3.22.0 发布验证见 `docs/交接-v3.22.md`。
 8. **用户明确排除**：跨时区/夏令时（中国统一 UTC+8）、小米 ROM（无设备）、TalkBack 全流程。
 9. **真机性能基线**：评分事务 P95 14.79 ms、取卡 P95 13.53 ms、日配额 P95 2.05 ms、引擎单次 <0.01 ms（2026-12-12 profile，`integration_test/perf_test.dart`）。

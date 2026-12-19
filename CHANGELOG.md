@@ -8,9 +8,9 @@
   `go_router 18.2.1`、`material_ui 1.14.0`、`path_provider 2.1.7`。
 - 设置 `compileSdk 37` 并升级 `flutter_local_notifications 23.2.0`（只用于权限/渠道查询，排程仍走
   `AlarmClockPlugin`）；23.x 已迁移 Built-in Kotlin。
-- 启用 AGP 9 Built-in Kotlin（`android.builtInKotlin=true`，`android.newDsl` 仍因 `audioplayers_android`
-  等旧插件保持 `false`）；`flutter_tts 4.2.5`、`rusto_flutter 0.4.1`、`flutter_onnxruntime 1.10.0`
-  使用 `third_party/` 本地补丁移除 KGP 应用，见 `third_party/README.md`。构建输出不再出现 KGP 警告。
+- 启用 AGP 9 Built-in Kotlin 与新 DSL（`android.builtInKotlin=true`、`android.newDsl=true`）；
+  `flutter_tts 4.2.5`、`rusto_flutter 0.4.1`、`flutter_onnxruntime 1.10.0` 使用 `third_party/` 本地补丁移除 KGP 应用；
+  `audioplayers_android 5.3.0` 使用本地补丁移除仅用于上游单测的旧 `android-junit5` Gradle 插件，见 `third_party/README.md`。构建输出不再出现 KGP 警告。
 - 固定 `flutter_onnxruntime 1.10.0` / `sherpa_onnx 2.0.4` / `onnxruntime-android 1.28.0`；
   `patchSherpaNativeLibs` 增加补丁后旧符号版本残留检查。
 - 测试：`flutter analyze --no-pub` 无问题；`flutter test --no-pub` **796 通过 / 4 跳过**；
