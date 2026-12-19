@@ -23,6 +23,7 @@
 - `flutter test --no-pub test/tts_settings_page_test.dart`：新增后 7 通过。
 - release APK：**96,762,927 字节 / 92.3MB**，SHA-256 `0564454a93312868174dc400817755f9fd0c642a4f1667862890d618b9b895c8`，版本 `3.22.0+31`，正式签名 `25b3dbfc…`，arm64-v8a；APK 内无 `LICENSES/` assets。
 - vivo V2148A：先备份 app 数据到 `build/backup_phone_bugfix_20261219/data.tar`（147,456 字节），按用户要求以 root 执行 `pm install -r --skip-verification` 安装成功；冷启动 `Status: ok`、TotalTime 601 ms，SQLite/WAL 保留。
+- GitHub Actions run `50485956845`（head `76698ee`）：`analyze-and-test` success（3 分 43 秒），push 时 `build-release-apk` skipped。
 
 ## 4 未修改的观察（风险提示，不是已复现 bug）
 
