@@ -175,6 +175,52 @@ void main() {
     expect(await manager.partialDownloadBytes(), 0);
   });
 
+  test('完整且校验通过的部分文件直接安装，不再重新下载', () async {
+    final supportDir = await support();
+    final tempDir = Directory(p.join(supportDir.path, 'tts', 'tmp'));
+    await tempDir.create(recursive: true);
+    final part = File(p.join(tempDir.path, 'test-model.download.part'));
+    await part.writeAsBytes(archiveBytes, flush: true);
+    var requested = false;
+    final client = MockClient((request) async {
+      requested = true;
+      return http.Response.bytes(archiveBytes, 200);
+    });
+    final manager = SherpaModelManager(
+      spec: _spec(archiveBytes),
+      client: client,
+      supportDirectory: () async => supportDir,
+    );
+    await manager.download();
+    expect(requested, isFalse);
+    expect((await manager.status()).installed, isTrue);
+    expect(await manager.partialDownloadBytes(), 0);
+  });
+
+  test('完整但校验失败的部分文件会被删除并重新下载', () async {
+    final supportDir = await support();
+    final tempDir = Directory(p.join(supportDir.path, 'tts', 'tmp'));
+    await tempDir.create(recursive: true);
+    final corrupt = Uint8List.fromList(archiveBytes);
+    corrupt[0] ^= 0xFF;
+    final part = File(p.join(tempDir.path, 'test-model.download.part'));
+    await part.writeAsBytes(corrupt, flush: true);
+    var requested = false;
+    final client = MockClient((request) async {
+      requested = true;
+      return http.Response.bytes(archiveBytes, 200);
+    });
+    final manager = SherpaModelManager(
+      spec: _spec(archiveBytes),
+      client: client,
+      supportDirectory: () async => supportDir,
+    );
+    await manager.download();
+    expect(requested, isTrue);
+    expect((await manager.status()).installed, isTrue);
+    expect(await manager.partialDownloadBytes(), 0);
+  });
+
   test('取消下载会停止并将部分文件保留给续传', () async {
     final supportDir = await support();
     final split = archiveBytes.length ~/ 2;

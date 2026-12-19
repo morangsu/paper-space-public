@@ -2,6 +2,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
@@ -10,6 +11,23 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'tts_models.dart';
+
+/// 在后台 isolate 解压模型包：bzip2 解压 147MB→约 215MB 是 CPU 密集操作，
+/// 放在 UI isolate 会阻塞主线程，真机上触发 ANR/闪退。
+Future<void> _extractArchiveInIsolate(
+  String archivePath,
+  String outputPath,
+  int maxSize,
+) {
+  return Isolate.run(() async {
+    await extractFileToDisk(
+      archivePath,
+      outputPath,
+      verify: true,
+      maxSize: maxSize,
+    );
+  });
+}
 
 /// 下载取消令牌：UI 取消后，下载循环在下一个 chunk 边界停止并保留部分文件。
 class TtsDownloadCancelToken {
@@ -227,6 +245,17 @@ class SherpaModelManager {
       throw TtsException('设备可用空间不足：下载并解压约需 400MB，当前仅约 ${mb}MB');
     }
     final partFile = await _partialFile();
+    // 上次已下完但安装阶段失败/被系统中断：完整且校验通过的 .part 直接安装，
+    // 不再重新下载 147MB。
+    if (await partFile.exists() && await partFile.length() == spec.sizeBytes) {
+      final digest = await _sha256File(partFile);
+      if (digest == spec.sha256) {
+        await _installArchive(partFile);
+        await _deleteIfExists(partFile);
+        return;
+      }
+      await _deleteIfExists(partFile);
+    }
     Object? lastError;
     for (final uri in urls) {
       if (cancelToken?.isCancelled == true) throw const TtsDownloadCancelled();
@@ -360,16 +389,16 @@ class SherpaModelManager {
 
   Future<void> _installArchive(File archive) async {
     final tempDir = await _tempDirectory();
+    await _cleanStaleExtractDirs(tempDir);
     final extractRoot = Directory(
       p.join(tempDir.path, 'extract_${DateTime.now().microsecondsSinceEpoch}'),
     );
     await extractRoot.create(recursive: true);
     try {
-      await extractFileToDisk(
+      await _extractArchiveInIsolate(
         archive.path,
         extractRoot.path,
-        verify: true,
-        maxSize: _maxExtractedBytes,
+        _maxExtractedBytes,
       );
       final extracted = Directory(p.join(extractRoot.path, spec.topDirectory));
       if (!await _isComplete(extracted)) {
@@ -385,6 +414,21 @@ class SherpaModelManager {
       }
     } finally {
       await _deleteIfExists(extractRoot, recursive: true);
+    }
+  }
+
+  /// 清理上次进程被杀/闪退留下的解压目录（保留 .download.part 供续传）。
+  Future<void> _cleanStaleExtractDirs(Directory tempDir) async {
+    if (!await tempDir.exists()) return;
+    await for (final entity in tempDir.list(followLinks: false)) {
+      if (entity is Directory &&
+          p.basename(entity.path).startsWith('extract_')) {
+        try {
+          await entity.delete(recursive: true);
+        } catch (_) {
+          // 清理失败不阻断安装；本次成功后会继续清理当前解压目录。
+        }
+      }
     }
   }
 
