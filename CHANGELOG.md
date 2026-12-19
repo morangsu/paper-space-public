@@ -16,6 +16,7 @@
 - 测试：`flutter analyze --no-pub` 无问题；`flutter test --no-pub` **796 通过 / 4 跳过**；
   本地 release 构建 92.3MB（96,812,277 字节），无 KGP 警告；
   vivo V2148A 真机插件冒烟通过（系统 TTS 语言列表、BGE ONNX 推理、RustO OCR）。
+  Argon2id 生产参数用例的超时从默认 30 秒放宽到 2 分钟，避免 CI 并发下的偶发超时。
   详见 `docs/技术债清理.md`。
 
 **TTS 朗读引擎（系统 / Edge / Azure / Kokoro 离线）与模型按需下载**
