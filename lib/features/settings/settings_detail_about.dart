@@ -69,14 +69,13 @@ class AboutPage extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                '开源许可与 LGPL 声明',
+                '开源许可',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 6),
               Text(
-                '本应用以 MIT 许可发布，包含 flutter_edge_tts 0.0.3（Edge 在线朗读，可选）。'
-                '其 Edge v2 认证片段为 LGPL-3.0-or-later，Copyright (C) 2025 rany；'
-                '许可证全文、对应源码与重建说明见应用内开源许可页和公开仓库。',
+                '本应用以 MIT 许可发布。第三方依赖的许可全文可在应用内查看；'
+                '完整第三方声明见仓库 THIRD_PARTY_NOTICES.md。',
                 style: TextStyle(
                   fontSize: 11,
                   height: 1.6,
@@ -86,18 +85,14 @@ class AboutPage extends StatelessWidget {
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 key: const ValueKey('about-licenses-button'),
-                onPressed: () {
-                  ensureThirdPartyLicensesRegistered();
-                  showLicensePage(
-                    context: context,
-                    applicationName: AppStrings.appName,
-                    applicationVersion: appVersionString,
-                    applicationLegalese:
-                        'MIT License · 含 LGPL-3.0-or-later 组件 flutter_edge_tts',
-                  );
-                },
+                onPressed: () => showLicensePage(
+                  context: context,
+                  applicationName: AppStrings.appName,
+                  applicationVersion: appVersionString,
+                  applicationLegalese: 'MIT License',
+                ),
                 icon: const Icon(Icons.description_outlined, size: 18),
-                label: const Text('查看开源许可与对应源码'),
+                label: const Text('查看开源许可'),
               ),
             ],
           ),

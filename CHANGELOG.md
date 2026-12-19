@@ -2,7 +2,17 @@
 
 ## 未发布（pending）
 
-**LGPL-3.0-or-later 合规复核（flutter_edge_tts，2026-12-19 晚）**
+**移除 Edge 在线引擎（2026-12-19 晚）**
+
+- 决定：移除 `flutter_edge_tts` 与 Edge 在线朗读。原因是其 Edge v2 认证片段为 LGPL-3.0-or-later、Dart AOT 静态编入导致合规需长期维护，且 Edge 是非官方端点；保留系统语音（默认）、Azure（用户自带 Key）与 Kokoro 离线（模型按需下载/导入）三引擎。
+- 依赖：移除 `flutter_edge_tts` 及其 `dependency_overrides`；`flutter pub get --offline` 同时移除仅由它引入的 `audio_decode`。`pubspec.lock` 现在不含这两个包。
+- 代码：删除 `edge_tts_engine.dart`、`license_notices.dart`；`TtsEngineKind`、`TtsService`、设置页云端同意文案、`AppSettings.ttsEdgeVoice` 与相关测试移除 Edge 分支。旧 `tts_engine=edge` 设置由 `fromWire` 回退系统语音（新增测试）；关于页保留通用“开源许可”入口（Flutter `LicensePage`）。
+- 合规材料：删除 `third_party/flutter_edge_tts/`、`LICENSES/`、Edge live 测试与 LGPL 专用测试；`docs/LGPL合规复核.md` 改为历史决策记录并列出重新引入须重做事项；`THIRD_PARTY_NOTICES.md` 移除 Edge/LGPL 声明。当前无 LGPL/AGPL 依赖。
+- 文档：README、`docs/TTS朗读与模型下载.md`、`docs/发布前验证与人工听辨清单.md`（删除 Edge 人工听辨小节）、`docs/交接-v3.23.md` 同步为三引擎口径。
+- 验证：`flutter analyze --no-pub` No issues；`flutter test --no-pub` **800 通过 / 4 跳过**；release APK **92.3MB / 96,762,927 字节**（SHA-256 `9b9fa34c007a72d0de89b82c21b93bdfb990e3b56bf148ff96eca499f7a96ee5`，`3.22.0+31`，正式签名 `25b3dbfc…`，arm64-v8a），APK 内无 `LICENSES/` assets（此前 97,024,023 字节 → 减少 261,096 字节）。
+- vivo V2148A：先备份 app 数据到 `build/backup_phone_noedge_20261219/data.tar`（147,456 字节），按用户要求以 root 执行 `pm install -r --skip-verification` 安装成功；唤醒后冷启动 `Status: ok`、TotalTime 458 ms，SQLite/WAL 保留。未升版本、未合并 main、未发布。
+
+**LGPL-3.0-or-later 合规复核（flutter_edge_tts，历史记录）**
 
 - 组件事实：`flutter_edge_tts 0.0.3` 的 Edge v2 认证片段（`lib/src/utils/edge_tts_utils.dart`）为 LGPL-3.0-or-later，Copyright (C) 2025 rany；包其余为 MIT；Flutter/Dart AOT 将其静态编入 `libapp.so`，按 LGPLv3 §4(d)(0) 准备对应源码与完整应用源码/重建说明。
 - 仓库：新增 `LICENSES/GPL-3.0.txt`，将 `LICENSES/LGPL-3.0-or-later.txt` 改为 GNU 官方文本；新增 `third_party/flutter_edge_tts/`（未修改库源码，lib/pubspec/LICENSE/NOTICE/README/CHANGELOG/包内 LICENSES）；`dependency_overrides` 指向该目录，`pubspec.lock` 改为 `source: path`，构建直接使用仓库内源码。

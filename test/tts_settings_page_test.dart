@@ -194,11 +194,11 @@ void main() {
     expect(loaded.reviewInputMode, ReviewInputMode.listening);
   });
 
-  testWidgets('切到 Edge 先弹出云端同意，确认后才改变引擎', (tester) async {
+  testWidgets('切到 Azure 先弹出云端同意，确认后才改变引擎', (tester) async {
     final h = await _pump(tester);
     await tester.tap(find.byKey(const ValueKey('tts-engine-dropdown')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Edge 在线').last);
+    await tester.tap(find.text('Azure 在线').last);
     await tester.pumpAndSettle();
     expect(find.text('开启云端朗读？'), findsOneWidget);
     await tester.tap(find.text('取消'));
@@ -207,12 +207,12 @@ void main() {
     expect(loaded.ttsEngine, TtsEngineKind.system);
     expect(loaded.ttsCloudConsent, isFalse);
 
-    await _selectEngine(tester, 'Edge 在线');
+    await _selectEngine(tester, 'Azure 在线');
     expect(find.text('开启云端朗读？'), findsOneWidget);
     await tester.tap(find.text('同意并开启'));
     await tester.pumpAndSettle();
     loaded = await h.container.read(settingsRepositoryProvider).load();
-    expect(loaded.ttsEngine, TtsEngineKind.edge);
+    expect(loaded.ttsEngine, TtsEngineKind.azure);
     expect(loaded.ttsCloudConsent, isTrue);
   });
 

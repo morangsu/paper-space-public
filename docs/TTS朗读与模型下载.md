@@ -8,7 +8,6 @@
 | 引擎 | 依赖 | 默认 | 行为与边界 |
 |---|---|---|---|
 | 系统语音 | `flutter_tts 4.2.5` | 是 | 调用设备 TTS，零包体、可离线（取决于系统音色）；中文音色和离线属性因设备而异 |
-| Edge 在线 | `flutter_edge_tts 0.0.3` | 否 | 微软 Edge 朗读端点；免 Key；必须用户确认后联网；非官方公开 API，稳定性受上游影响；包内含 LGPL-3.0 片段 |
 | Azure 在线 | `flutter_azure_tts 1.0.0` | 否 | Azure Speech 神经语音；用户自带 Key/Region；Key 存 `flutter_secure_storage`；按 Azure 字符计费 |
 | Kokoro 离线 | `sherpa_onnx 2.0.4` + 模型 | 否 | 本地 Kokoro v1.1-zh int8（中文 + 英文，103 音色）；模型不随 APK 打包，必须由用户触发下载/导入 |
 
@@ -20,8 +19,10 @@
 ## 2 设置项（`app_settings`，不改 schema）
 
 `tts_enabled`、`tts_engine`、`tts_auto_read_front`、`tts_auto_read_back`、`tts_rate`、`tts_locale`、
-`tts_system_voice`、`tts_edge_voice`、`tts_azure_region`、`tts_azure_voice`、`tts_sherpa_speaker_id`、
+`tts_system_voice`、`tts_azure_region`、`tts_azure_voice`、`tts_sherpa_speaker_id`、
 `tts_mirror_url`、`tts_cloud_consent`、`review_input_mode`（全局默认）。Azure Key 不在其中，单独存安全存储。
+
+> Edge 在线引擎已移除：不再依赖 `flutter_edge_tts`，旧 `tts_engine=edge` 设置会回退到系统语音；历史复核与决策见 [`docs/LGPL合规复核.md`](LGPL合规复核.md)。
 
 语音播放与现有卡片音频共用 `AudioPlayback` 单例：TTS 开始会抢占卡片音频，卡片音频开始会以 evicted 回调停止 TTS；离开复习页或页面销毁时停止朗读。
 
@@ -44,7 +45,7 @@
 - Azure 设置区新增「保存并测试连接」：先保存当前 Region/Key（Key 仍只进安全存储），再读取 Azure 音色；成功提示「Azure 连接成功，读到 N 个音色」，失败显示可读错误。
 - Kokoro 模型下载在有进度时显示「下载中 N%」，下载/导入/删除失败统一用红色错误文字（不再靠错误文本是否包含「失败」判断）；「试听当前引擎」执行期间禁用，避免连点抢占播放。
 - 合成音频缓存上限 64 MB，每次写入后从最旧文件开始裁剪，刚写入的当前音频不删；仍可在设置页手动「清除朗读缓存」。缓存不进入备份/同步，也不含 Key。
-- 真实 Edge 合成有默认跳过的主机 live 测试：`EDGE_TTS_LIVE=1 flutter test --no-pub test/edge_tts_live_test.dart`；其余测试不依赖外网。
+- Edge 在线引擎已移除，不再有 Edge 试听/live 测试；其余测试不依赖外网。
 - 人工听辨不在自动测试内，统一见 [`docs/发布前验证与人工听辨清单.md`](发布前验证与人工听辨清单.md) §3。
 
 ## 3 Kokoro 离线模型
@@ -86,9 +87,8 @@
 ## 5 测试与验证（2026-12-19）
 
 - `flutter analyze --no-pub` → No issues。
-- `flutter test --no-pub` → **803 通过 / 5 跳过**（5 个 live 用例默认跳过：4 个真实同步 + 1 个真实 Edge 合成）；TTS 相关新增 42 条，本轮 LGPL 合规/关于页新增 4 条；另有依赖/构建测试 2 条。
-- 本地 release 构建（2026-12-19 晚，含 TTS 与 LGPL 合规材料）：`flutter build apk --release --no-pub` 成功，APK **92.5MB / 97,024,023 字节**（SHA-256 `cf3b56d5…`），版本仍为 `3.22.0+31`，正式 release 签名 `25b3dbfc…`，只含 arm64-v8a；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；APK 内确认 `assets/flutter_assets/LICENSES/GPL-3.0.txt` 与 `LGPL-3.0-or-later.txt`；构建已启用 AGP Built-in Kotlin，不再输出 KGP 警告。
-- 真实 Edge 合成（主机，2026-12-19）：`EDGE_TTS_LIVE=1 flutter test --no-pub test/edge_tts_live_test.dart` 通过；应用 `EdgeTtsEngine` 封装返回非空 MP3（另一次探针 25,920 字节）；默认全量测试中该用例跳过。未单独在真机执行 Edge 合成。
+- `flutter test --no-pub` → **800 通过 / 4 跳过**（4 个 live 用例默认跳过：真实 WebDAV / GitHub / Gitee / 主数据同步）；TTS 相关新增 42 条；旧 `tts_engine=edge` 回退测试 1 条；另有依赖/构建测试 2 条。LGPL 专项测试已随 Edge 移除删除。
+- 本地 release 构建（2026-12-19 晚，Edge 已移除）：`flutter build apk --release --no-pub` 成功，APK **92.3MB / 96,762,927 字节**（SHA-256 `9b9fa34c…`），版本仍为 `3.22.0+31`，正式 release 签名 `25b3dbfc…`，只含 arm64-v8a；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；APK 内已无 `LICENSES/` assets；构建已启用 AGP Built-in Kotlin，不再输出 KGP 警告。
 - vivo V2148A（Android 13）实测：
   - 最终包同签名覆盖安装，启动进入总览，无崩溃；
   - 系统引擎试听按钮点击后无错误提示；
@@ -99,9 +99,9 @@
 
 ## 6 未验证 / 后续
 
-- Edge 在线合成：主机真实 live 测试通过（应用封装，2026-12-19）；真机走查未单独执行。Azure 真实合成未测（无 Key）；「保存并测试连接」已实现并通过组件单测。
+- Azure 真实合成未测（无 Key）；「保存并测试连接」已实现并通过组件单测。Edge 在线引擎已移除。
 - 模型下载已在真机集成测试中走完按钮/进度/成功文案/安装状态与 SHA-256；模型导入的 `FilePicker` UI 仍未在真机走；官方源直连不作为可靠路径。
 - 仅验证了合成和播放调用链，未做人工听辨音质；人工听辨步骤留在 [`docs/发布前验证与人工听辨清单.md`](发布前验证与人工听辨清单.md) §3，由用户之后执行；华为平板未连接未测。
 - 默写/听写已实现并通过主机单测/组件测试及真机单页冒烟；尚未做完整真机 UI 走查（输入法、窄屏键盘遮挡、混合复习页）与人工听辨。
 - 仅默认关闭朗读；自动朗读需用户打开总开关及对应自动朗读开关。
-- **Edge 许可证**：`flutter_edge_tts` 的 Edge v2 认证片段为 LGPL-3.0-or-later。工程侧已按 LGPL §4(d)(0) 准备：`LICENSES/GPL-3.0.txt` + `LICENSES/LGPL-3.0-or-later.txt`、`third_party/flutter_edge_tts/` 对应源码（构建直接使用）、关于页声明与 LicensePage、修改/重建步骤；详见 `docs/LGPL合规复核.md`。对外发布前仍需律师复核并保证 Release tag/APK 对应，或决定官方包不启用 Edge。
+- **LGPL**：Edge 在线引擎已整体移除，应用不再包含 LGPL/AGPL 依赖；决策与历史复核见 [`docs/LGPL合规复核.md`](LGPL合规复核.md)。

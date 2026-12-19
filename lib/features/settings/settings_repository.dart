@@ -22,7 +22,6 @@ class AppSettings {
     this.ttsRate = 1.0,
     this.ttsLocale = 'zh-CN',
     this.ttsSystemVoice = '',
-    this.ttsEdgeVoice = '',
     this.ttsAzureRegion = '',
     this.ttsAzureVoice = '',
     this.ttsSherpaSpeakerId = 3,
@@ -59,7 +58,6 @@ class AppSettings {
   final double ttsRate;
   final String ttsLocale;
   final String ttsSystemVoice;
-  final String ttsEdgeVoice;
   final String ttsAzureRegion;
   final String ttsAzureVoice;
   final int ttsSherpaSpeakerId;
@@ -98,7 +96,6 @@ class AppSettings {
     double? ttsRate,
     String? ttsLocale,
     String? ttsSystemVoice,
-    String? ttsEdgeVoice,
     String? ttsAzureRegion,
     String? ttsAzureVoice,
     int? ttsSherpaSpeakerId,
@@ -124,7 +121,6 @@ class AppSettings {
     ttsRate: ttsRate ?? this.ttsRate,
     ttsLocale: ttsLocale ?? this.ttsLocale,
     ttsSystemVoice: ttsSystemVoice ?? this.ttsSystemVoice,
-    ttsEdgeVoice: ttsEdgeVoice ?? this.ttsEdgeVoice,
     ttsAzureRegion: ttsAzureRegion ?? this.ttsAzureRegion,
     ttsAzureVoice: ttsAzureVoice ?? this.ttsAzureVoice,
     ttsSherpaSpeakerId: ttsSherpaSpeakerId ?? this.ttsSherpaSpeakerId,
@@ -161,7 +157,6 @@ class DriftSettingsRepository implements SettingsRepository {
   static const _ttsRateKey = 'tts_rate';
   static const _ttsLocaleKey = 'tts_locale';
   static const _ttsSystemVoiceKey = 'tts_system_voice';
-  static const _ttsEdgeVoiceKey = 'tts_edge_voice';
   static const _ttsAzureRegionKey = 'tts_azure_region';
   static const _ttsAzureVoiceKey = 'tts_azure_voice';
   static const _ttsSherpaSpeakerKey = 'tts_sherpa_speaker_id';
@@ -198,7 +193,6 @@ class DriftSettingsRepository implements SettingsRepository {
           ? 'zh-CN'
           : map[_ttsLocaleKey]!.trim(),
       ttsSystemVoice: map[_ttsSystemVoiceKey] ?? '',
-      ttsEdgeVoice: map[_ttsEdgeVoiceKey] ?? '',
       ttsAzureRegion: map[_ttsAzureRegionKey] ?? '',
       ttsAzureVoice: map[_ttsAzureVoiceKey] ?? '',
       ttsSherpaSpeakerId: (int.tryParse(map[_ttsSherpaSpeakerKey] ?? '') ?? 3)
@@ -240,7 +234,6 @@ class DriftSettingsRepository implements SettingsRepository {
       await _put(_ttsRateKey, settings.ttsRate.toStringAsFixed(2));
       await _put(_ttsLocaleKey, settings.ttsLocale);
       await _put(_ttsSystemVoiceKey, settings.ttsSystemVoice);
-      await _put(_ttsEdgeVoiceKey, settings.ttsEdgeVoice);
       await _put(_ttsAzureRegionKey, settings.ttsAzureRegion);
       await _put(_ttsAzureVoiceKey, settings.ttsAzureVoice);
       await _put(_ttsSherpaSpeakerKey, settings.ttsSherpaSpeakerId.toString());

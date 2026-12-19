@@ -95,7 +95,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
         builder: (context) => AlertDialog(
           title: const Text('开启云端朗读？'),
           content: const Text(
-            '使用 Edge 或 Azure 朗读时，卡片文字会发送到 Microsoft 的服务，需要联网。Azure 还需要填写你自己的 Speech Key。敏感内容建议继续使用系统语音或本地 Kokoro。',
+            '使用 Azure 朗读时，卡片文字会发送到 Microsoft 的服务，需要联网，并需要填写你自己的 Speech Key。敏感内容建议继续使用系统语音或本地 Kokoro。',
           ),
           actions: [
             TextButton(
@@ -699,48 +699,6 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
                                     icon: const Icon(Icons.refresh),
                                   ),
                                 ],
-                              ),
-                            ],
-                            if (engine == TtsEngineKind.edge) ...[
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: _dropdown<String>(
-                                      label: 'Edge 音色',
-                                      value: settings.ttsEdgeVoice,
-                                      items: _voiceItems(
-                                        settings.ttsEdgeVoice,
-                                        '自动（zh-CN-XiaoxiaoNeural）',
-                                      ),
-                                      onChanged: (value) {
-                                        if (value == null) return;
-                                        controller.mutate(
-                                          (s) =>
-                                              s.copyWith(ttsEdgeVoice: value),
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                  IconButton(
-                                    key: const ValueKey(
-                                      'tts-edge-voices-refresh',
-                                    ),
-                                    tooltip: '刷新在线音色',
-                                    onPressed: _voicesLoading
-                                        ? null
-                                        : () => _loadVoices(TtsEngineKind.edge),
-                                    icon: const Icon(Icons.refresh),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                'Edge 使用微软 Edge 朗读端点，免 Key 但非官方公开 API，可能随服务变化；只建议作为可选增强。',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  height: 1.6,
-                                  color: t.colors.hint,
-                                ),
                               ),
                             ],
                             if (engine == TtsEngineKind.azure) ...[

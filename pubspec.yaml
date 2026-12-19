@@ -66,10 +66,9 @@ dependencies:
   # v3.2 音频只做「导入保留 + 播放」；audioplayers 的
   # onPosition/onDuration/onPlayerComplete 正好对应契约要求的四态。
   audioplayers: ^6.8.1
-  # v3.24 TTS：四引擎分层。系统语音零包体；Edge/Azure 走用户主动开启的云；
+  # v3.24 TTS：三引擎分层。系统语音零包体；Azure 走用户主动开启的云；
   # Kokoro 离线模型只在用户点击下载/导入后安装，不打包进 APK。
   flutter_tts: ^4.2.5
-  flutter_edge_tts: ^0.0.3
   flutter_azure_tts: ^1.0.0
   # 与 flutter_onnxruntime 的 ORT 版本对齐；升级前必须复测 android/app/build.gradle.kts 的补丁。
   sherpa_onnx: 2.0.4
@@ -113,7 +112,7 @@ dev_dependencies:
   build_runner: ^2.17.1
   drift_dev: ^2.36.0
 
-# Built-in Kotlin 兼容补丁 + LGPL 对应源码（见 third_party/README.md 与 docs/LGPL合规复核.md）。
+# Built-in Kotlin 兼容补丁（上游未迁移，见 third_party/README.md）。
 dependency_overrides:
   flutter_tts:
     path: third_party/flutter_tts
@@ -123,9 +122,6 @@ dependency_overrides:
     path: third_party/flutter_onnxruntime
   audioplayers_android:
     path: third_party/audioplayers_android
-  # 未改业务代码；把 LGPL 组件源码固定在仓库内，应用按此源码编译，用户可修改后重建。
-  flutter_edge_tts:
-    path: third_party/flutter_edge_tts
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
@@ -149,9 +145,6 @@ flutter:
     - assets/models/ocr/small-int8/det.mnn
     - assets/models/ocr/small-int8/rec.mnn
     - assets/models/ocr/small-int8/dict.txt
-    # 许可文本随应用分发，设置 → 关于 → 开源许可可离线阅读。
-    - LICENSES/GPL-3.0.txt
-    - LICENSES/LGPL-3.0-or-later.txt
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

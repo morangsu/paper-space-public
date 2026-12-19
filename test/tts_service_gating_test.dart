@@ -41,14 +41,12 @@ void main() {
 
   test('未启用朗读 / 未同意云端时不调用任何引擎', () async {
     var settings = const AppSettings();
-    final edge = _FakeEngine(TtsEngineKind.edge);
     final azure = _FakeEngine(TtsEngineKind.azure);
     final sherpa = _FakeEngine(TtsEngineKind.sherpa);
     final service = TtsService(
       settings: () => settings,
       secrets: InMemoryTtsSecretStore(),
       modelManager: _FakeModelManager(),
-      edgeEngine: edge,
       azureEngine: azure,
       sherpaEngine: sherpa,
     );
@@ -64,11 +62,11 @@ void main() {
         ),
       ),
     );
-    expect(edge.calls + azure.calls + sherpa.calls, 0);
+    expect(azure.calls + sherpa.calls, 0);
 
     settings = settings.copyWith(
       ttsEnabled: true,
-      ttsEngine: TtsEngineKind.edge,
+      ttsEngine: TtsEngineKind.azure,
     );
     await expectLater(
       service.speak('你好'),
@@ -80,6 +78,6 @@ void main() {
         ),
       ),
     );
-    expect(edge.calls + azure.calls + sherpa.calls, 0);
+    expect(azure.calls + sherpa.calls, 0);
   });
 }

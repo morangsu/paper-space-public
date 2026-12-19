@@ -2,11 +2,10 @@ import 'dart:typed_data';
 
 /// TTS 引擎类型（v3.24）。
 ///
-/// `system` 使用系统原生 TTS；`edge`/`azure` 是用户主动开启的云端语音；
+/// `system` 使用系统原生 TTS；`azure` 是用户主动开启的云端语音；
 /// `sherpa` 是下载/导入模型后的本地 Kokoro 离线语音。
 enum TtsEngineKind {
   system('system', '系统语音', cloud: false),
-  edge('edge', 'Edge 在线', cloud: true),
   azure('azure', 'Azure 在线', cloud: true),
   sherpa('sherpa', 'Kokoro 离线', cloud: false);
 
@@ -43,7 +42,7 @@ class TtsStatus {
       status == TtsPlaybackStatus.speaking;
 }
 
-/// 可选音色。`id` 对系统是 voice name，对 Edge/Azure 是 shortName。
+/// 可选音色。`id` 对系统是 voice name，对 Azure 是 shortName。
 class TtsVoiceOption {
   const TtsVoiceOption({
     required this.id,

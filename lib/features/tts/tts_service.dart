@@ -7,7 +7,6 @@ import '../cards/audio_playback.dart';
 import '../cards/models.dart';
 import '../settings/settings_repository.dart';
 import 'azure_tts_engine.dart';
-import 'edge_tts_engine.dart';
 import 'sherpa_model_manager.dart';
 import 'sherpa_tts_engine.dart';
 import 'tts_audio_cache.dart';
@@ -26,14 +25,12 @@ class TtsService extends ChangeNotifier {
     required TtsSecretStore secrets,
     required SherpaModelManager modelManager,
     TtsAudioCache? cache,
-    TtsSynthEngine? edgeEngine,
     TtsSynthEngine? azureEngine,
     TtsSynthEngine? sherpaEngine,
   }) : _settings = settings, // ignore: prefer_initializing_formals
        _secrets = secrets, // ignore: prefer_initializing_formals
        _modelManager = modelManager, // ignore: prefer_initializing_formals
        _cache = cache ?? TtsAudioCache(),
-       _edge = edgeEngine ?? EdgeTtsEngine(),
        _azure = azureEngine ?? AzureTtsEngine(),
        _sherpa = sherpaEngine ?? SherpaTtsEngine();
 
@@ -41,7 +38,6 @@ class TtsService extends ChangeNotifier {
   final TtsSecretStore _secrets;
   final SherpaModelManager _modelManager;
   final TtsAudioCache _cache;
-  final TtsSynthEngine _edge;
   final TtsSynthEngine _azure;
   final TtsSynthEngine _sherpa;
 
@@ -109,8 +105,6 @@ class TtsService extends ChangeNotifier {
           return a.label.compareTo(b.label);
         });
         return result;
-      case TtsEngineKind.edge:
-        return _edge.listVoices(TtsSpeechOptions(locale: s.ttsLocale));
       case TtsEngineKind.azure:
         final key = await _secrets.readAzureKey() ?? '';
         if (key.trim().isEmpty) {
@@ -155,15 +149,6 @@ class TtsService extends ChangeNotifier {
       switch (kind) {
         case TtsEngineKind.system:
           await _speakSystem(text, s, generation, effectiveRate);
-        case TtsEngineKind.edge:
-          await _speakSynthesized(
-            kind,
-            _edge,
-            text,
-            s,
-            generation,
-            effectiveRate,
-          );
         case TtsEngineKind.azure:
           await _speakSynthesized(
             kind,
@@ -300,12 +285,6 @@ class TtsService extends ChangeNotifier {
           locale: s.ttsLocale,
           voice: s.ttsSystemVoice,
         );
-      case TtsEngineKind.edge:
-        return TtsSpeechOptions(
-          rate: rate,
-          locale: s.ttsLocale,
-          voice: s.ttsEdgeVoice,
-        );
       case TtsEngineKind.azure:
         final key = await _secrets.readAzureKey() ?? '';
         return TtsSpeechOptions(
@@ -411,7 +390,6 @@ class TtsService extends ChangeNotifier {
     _activeKind = null;
     if (owner != null) unawaited(_playback.release(owner));
     unawaited(_systemTts?.stop() ?? Future<void>.value());
-    unawaited(_edge.dispose());
     unawaited(_azure.dispose());
     unawaited(_sherpa.dispose());
     super.dispose();
