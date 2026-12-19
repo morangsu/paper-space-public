@@ -53,7 +53,7 @@
 3. 把生成物放到 `build/app/patched-sherpa-jni/arm64-v8a/` 并通过 `sourceSets.main.jniLibs.srcDir` 参与打包；
 4. 用 `packaging.jniLibs.pickFirsts` 吃掉各 ABI 的重复 `libonnxruntime.so` 冲突，最终只产出 arm64-v8a。
 
-**维护注意**：升级 `flutter_onnxruntime` 或 `sherpa_onnx` 后必须重新验证这个补丁；任务会检查版本字符串长度，长度不一致会直接失败。若上游改成同一 ORT 版本，应删除该补丁和 `onnxRuntimeAar` 配置。真机验证：系统/启动、AI 的 ONNX Runtime 加载和 Kokoro 合成均已走通（见下）。
+**维护注意**：升级 `flutter_onnxruntime` 或 `sherpa_onnx` 后必须重新验证这个补丁；任务会检查版本字符串长度，长度不一致会直接失败。若上游改成同一 ORT 版本，应删除该补丁和 `onnxRuntimeAar` 配置。真机验证：App 启动（`flutter_onnxruntime` 插件注册不崩溃）和 Kokoro 合成均已走通；未实际跑 AI 向量推理（见下）。
 
 ## 5 测试与验证（2026-12-19）
 
