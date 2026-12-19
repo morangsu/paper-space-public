@@ -4,13 +4,17 @@
 
 **发布收口与 3.23.0 候选包**
 
-- 版本升至 `3.23.0+32`；`flutter analyze --no-pub` No issues；`flutter test --no-pub` **817 通过 / 4 跳过**。
-- release APK **96,828,559 字节 / 92.3MB**，SHA-256 `0c498206a4677579fe8c17ed070252c19fb06bb424e9f44f636c8c515beaa285`，`3.23.0` / `32`，正式签名 `25b3dbfc…`，arm64-v8a；APK Signature Scheme v2 验证通过；`allowBackup=false`，含 `INTERNET`、`POST_NOTIFICATIONS`；APK 内无 `assets/flutter_assets/LICENSES/` assets。
+- 版本升至 `3.23.0+32`；`flutter analyze --no-pub` No issues；`flutter test --no-pub` **819 通过 / 4 跳过**。
+- release APK **96,828,559 字节 / 92.3MB**，SHA-256 `fe01f1e61450d49a2b6171a2bf871366023c991180d8157ea0da3721bb80daf8`，`3.23.0` / `32`，正式签名 `25b3dbfc…`，arm64-v8a；APK Signature Scheme v2 验证通过；`allowBackup=false`，含 `INTERNET`、`POST_NOTIFICATIONS`；APK 内无 `assets/flutter_assets/LICENSES/` assets。
 - vivo V2148A：备份到 `build/backup_phone_v323_20261219/data.tar`（159,744 字节）后以 root 执行 `pm install -r --skip-verification` 覆盖安装成功；冷启动 `TotalTime: 487 ms`；SQLite `integrity_check=ok`、`user_version=8`，数据保留（测试机为空库）。
 - 升级路径：vivo 上从已发布正式包 v3.22.0（`versionCode=31`）覆盖安装到 3.23.0+32 成功；旧包冷启动 671 ms，新包覆盖后冷启动 594 ms，测试机为空库。
+- **Kokoro 模型安装闪退修复**：用户真机测试反馈「模型下载完成后导入前闪退」。根因是 `archive` 的 bzip2 解压 147MB→约 215MB 在 UI isolate 执行，阻塞主线程触发 ANR；同时 `.download.part` 已完整时仍会删除重下。修复：解压移到 `Isolate.run` 后台 isolate，启动时清理上次残留的 `extract_*` 目录，完整且 SHA-256 通过的 `.part` 直接安装。新增 2 条回归测试（完整 .part 直接安装、校验失败重新下载）；vivo 真机重新安装修复包后模型安装成功、中文/英文试听生成 WAV、无崩溃。
+- 4 个 live 同步测试已用临时私有仓库/WebDAV 实测通过：GitHub `morangsu/paper-space-sync-live-20261219`、Gitee `morangsu/paper-space-sync-live-20261219`（测试包已清理，仓库待用户删除）、坚果云 WebDAV 单端与三端（测试文件已清理，空目录因服务端拒绝 DELETE 保留）。
+- 用户人工听辨：系统语音、Azure、复习自动朗读（Azure）、听写（Azure）通过；Kokoro 中文/英文原为「下载后闪退」，修复后真机安装与合成通过，音质听辨待用户确认。
+- 华为 DBY-W09（Android 12）：备份到 `build/backup_tablet_v323_20261219/data.tar`（2,194,944 字节）后 root 覆盖安装 3.23.0+32 成功；冷启动 `TotalTime: 347 ms`；SQLite `integrity_check=ok`、`user_version=8`。
 - 新增 `docs/v3.24-待办.md`：记录 Azure TTS 默认语速省略 `<prosody>` 的计费优化（每次约省 30 个计费字符），留待 v3.24 解冻后处理。
 - 待用户执行：人工听辨、Azure 真实 Key 实测、Argon2id 真机耗时/旧版互通、双机真实云端自动同步等，见 `docs/发布前验证与人工听辨清单.md`。
-- CI：workflow_dispatch run `50495393985`（head `163ea28`）`analyze-and-test` success（3 分 54 秒）、`build-release-apk` success（9 分 30 秒）；push 触发的同 head run 被 workflow_dispatch 的 concurrency 取消。
+- CI：Kokoro 修复后 workflow_dispatch run `50500182405`（head `447748b`）`analyze-and-test` success（3 分 52 秒）、`build-release-apk` success（10 分 17 秒）；此前候选包 run `50495393985`（head `163ea28`）两个 job 也 success。
 
 **体验补全与设计冻结（2026-12-19 晚）**
 

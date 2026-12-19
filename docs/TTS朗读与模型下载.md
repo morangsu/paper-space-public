@@ -88,8 +88,9 @@
 ## 5 测试与验证（2026-12-19）
 
 - `flutter analyze --no-pub` → No issues。
-- `flutter test --no-pub` → **817 通过 / 4 跳过**（4 个 live 用例默认跳过：真实 WebDAV / GitHub / Gitee / 主数据同步）；TTS 相关新增 43 条；模型下载取消/续传/空间预检 3 条 + 继续下载文案 1 条；旧 `tts_engine=edge` 回退 1 条；另有依赖/构建 2 条、Bug 回归 2 条、刷题布局 1 条、Markdown 5 条、模拟考 3 条、备份提醒 3 条。LGPL 专项测试已随 Edge 移除删除。
-- 本地 release 构建（2026-12-19 晚，发布收口）：`flutter build apk --release --no-pub` 成功，APK **92.3MB / 96,828,559 字节**（SHA-256 `0c498206…`），版本 `3.23.0+32`，正式 release 签名 `25b3dbfc…`，只含 arm64-v8a；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；APK 内已无 `LICENSES/` assets；构建已启用 AGP Built-in Kotlin，不再输出 KGP 警告。
+- `flutter test --no-pub` → **819 通过 / 4 跳过**（4 个 live 用例默认跳过：真实 WebDAV / GitHub / Gitee / 主数据同步；live 用例已另用临时仓库/WebDAV 实测通过）；TTS 相关新增 45 条；模型下载取消/续传/空间预检 3 条 + 继续下载文案 1 条 + 完整 `.part` 直接安装/校验失败重下 2 条；旧 `tts_engine=edge` 回退 1 条；另有依赖/构建 2 条、Bug 回归 4 条、刷题布局 1 条、Markdown 5 条、模拟考 3 条、备份提醒 3 条。LGPL 专项测试已随 Edge 移除删除。
+- 本地 release 构建（2026-12-19 晚，发布收口 + Kokoro 修复）：`flutter build apk --release --no-pub` 成功，APK **92.3MB / 96,828,559 字节**（SHA-256 `fe01f1e6…`），版本 `3.23.0+32`，正式 release 签名 `25b3dbfc…`，只含 arm64-v8a；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；APK 内已无 `LICENSES/` assets；构建已启用 AGP Built-in Kotlin，不再输出 KGP 警告。
+- Kokoro 修复：真机反馈「模型下载完成后导入前闪退」。根因是 bzip2 解压 147MB→约 215MB 在 UI isolate 执行导致 ANR；改为 `Isolate.run` 后台解压、清理残留 `extract_*` 目录、完整 `.part` 校验通过后直接安装。vivo 真机重新安装修复包后模型安装成功、中文/英文试听生成 WAV（79,372 / 76,268 字节）、无崩溃。
 - vivo V2148A（Android 13）实测：
   - 最终包同签名覆盖安装，启动进入总览，无崩溃；
   - 系统引擎试听按钮点击后无错误提示；
@@ -100,9 +101,9 @@
 
 ## 6 未验证 / 后续
 
-- Azure 真实合成未测（无 Key）；「保存并测试连接」已实现并通过组件单测。Edge 在线引擎已移除。
+- Azure 真实合成已由用户用真实 Key 验证通过（2026-12-19）；「保存并测试连接」已实现并通过组件单测。Edge 在线引擎已移除。
 - 模型下载已在真机集成测试中走完按钮/进度/成功文案/安装状态与 SHA-256；模型导入的 `FilePicker` UI 仍未在真机走；官方源直连不作为可靠路径。
-- 仅验证了合成和播放调用链，未做人工听辨音质；人工听辨步骤留在 [`docs/发布前验证与人工听辨清单.md`](发布前验证与人工听辨清单.md) §3，由用户之后执行；华为平板未连接未测。
+- 用户已人工听辨系统语音、Azure、复习自动朗读与听写（Azure）通过；Kokoro 修复后的中文/英文合成已生成 WAV，但音质听辨待用户确认；人工听辨步骤见 [`docs/发布前验证与人工听辨清单.md`](发布前验证与人工听辨清单.md) §3；华为平板已安装 3.23.0+32 并冷启动通过。
 - 默写/听写已实现并通过主机单测/组件测试及真机单页冒烟；尚未做完整真机 UI 走查（输入法、窄屏键盘遮挡、混合复习页）与人工听辨。
 - 仅默认关闭朗读；自动朗读需用户打开总开关及对应自动朗读开关。
 - **LGPL**：Edge 在线引擎已整体移除，应用不再包含 LGPL/AGPL 依赖；决策与历史复核见 [`docs/LGPL合规复核.md`](LGPL合规复核.md)。
