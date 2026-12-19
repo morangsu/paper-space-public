@@ -184,6 +184,7 @@ git switch main && git pull --ff-only
 
 - 数据格式规范：[题库完整格式要求](docs/题库完整格式要求.md)、[复习库完整格式要求](docs/复习库完整格式要求.md)
 - 刷题功能：[刷题模拟考与薄弱分析](docs/刷题模拟考与薄弱分析.md)、[刷题同步与选项随机](docs/刷题同步与选项随机.md)
+- FSRS 参数优化：[FSRS 参数优化 spike 报告](docs/FSRS参数优化-spike报告.md)
 - 设计文档：`../学习复习App-技术设计文档.md`（末尾「附录 A：M1a 落地记录」记录本轮落地差异）
 - 视觉真相源：`../design/prototypes/v1/index.html`（frozen-verified，14/14）
 - FSRS 实测与门禁：`../docs/spike/fsrs6-dart.md`、`../docs/spike/fixtures/`
