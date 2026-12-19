@@ -13,6 +13,9 @@
 - 4 个 live 同步测试已用临时私有仓库/WebDAV 实测通过：GitHub `morangsu/paper-space-sync-live-20261219`、Gitee `morangsu/paper-space-sync-live-20261219`（测试包已清理，仓库待用户删除）、坚果云 WebDAV 单端与三端（测试文件已清理，空目录因服务端拒绝 DELETE 保留）。
 - 用户人工听辨：系统语音、Azure、复习自动朗读（Azure）、听写（Azure）通过；Kokoro 中文/英文原为「下载后闪退」，修复后真机安装与合成通过，音质听辨待用户确认。
 - 华为 DBY-W09（Android 12）：备份到 `build/backup_tablet_v323_20261219/data.tar`（2,194,944 字节）后 root 覆盖安装 3.23.0+32 成功；冷启动 `TotalTime: 347 ms`；SQLite `integrity_check=ok`、`user_version=8`。
+- Argon2id 真机计时：华为 DBY-W09 生产参数（64 MiB / 3 次 / 4 并行）封包 **4458 ms** / 解封 **3533 ms**（1000 字节 JSON 载荷）；临时 integration_test 已删除，`pubspec.lock` 已还原。
+- App 层双机同步（WebDAV，vivo + 华为）：手机保存本机包 35,484 KB；平板合并新增 1024 篇笔记/1024 张卡；手机复习 1 张卡后冷启动自动同步，平板冷启动自动同步合并到 1 条复习日志（reps=1），双方均上传包。平板启动日志出现一次 `SyncIoException`，但数据已合并并上传；测试包已删除，设备已恢复「同步文件」并关闭自动同步。
+- 旧版互通：尝试 v3.22.0（PBKDF2）与新版包互通未完成（旧版启动自动同步报 `SyncIoException`，UI 自动化无法触发手动合并）；按用户指示放弃旧版互通，不再作为发布门槛。
 - 新增 `docs/v3.24-待办.md`：记录 Azure TTS 默认语速省略 `<prosody>` 的计费优化（每次约省 30 个计费字符），留待 v3.24 解冻后处理。
 - 待用户执行：人工听辨、Azure 真实 Key 实测、Argon2id 真机耗时/旧版互通、双机真实云端自动同步等，见 `docs/发布前验证与人工听辨清单.md`。
 - CI：AI 显示修正后 workflow_dispatch run `50502908317`（head `0e5c0ea`）`analyze-and-test` success（3 分 48 秒）、`build-release-apk` success（9 分 45 秒）；此前 Kokoro 修复 run `50500182405`（head `447748b`）两个 job 也 success。
