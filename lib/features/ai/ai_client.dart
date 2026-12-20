@@ -5,6 +5,42 @@ import 'package:http/http.dart' as http;
 
 import 'ai_context.dart';
 
+bool _isLoopbackAiHost(String host) {
+  var h = host.trim().toLowerCase();
+  if (h.startsWith('[') && h.endsWith(']')) {
+    h = h.substring(1, h.length - 1);
+  }
+  if (h == 'localhost' || h == '::1') return true;
+  final parts = h.split('.');
+  if (parts.length != 4) return false;
+  for (final part in parts) {
+    if (part.isEmpty || !RegExp(r'^\d{1,3}$').hasMatch(part)) return false;
+    final n = int.parse(part);
+    if (n < 0 || n > 255) return false;
+  }
+  return parts[0] == '127';
+}
+
+/// 校验 AI Base URL：必须 HTTPS；仅本机回环地址允许 http，便于本地测试。
+/// 拒绝把 API Key 通过明文 HTTP 或非法 URL 发出去。
+String? aiBaseUrlValidationError(String raw) {
+  final value = raw.trim();
+  if (value.isEmpty) return 'Base URL 不能为空';
+  final uri = Uri.tryParse(value);
+  if (uri == null || uri.host.isEmpty) return 'Base URL 格式不对';
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme != 'https' && scheme != 'http') {
+    return 'Base URL 要以 https:// 开头';
+  }
+  if (scheme == 'http' && !_isLoopbackAiHost(uri.host)) {
+    return 'Base URL 需要 HTTPS（明文 HTTP 会暴露 API Key）';
+  }
+  if (uri.userInfo.isNotEmpty) {
+    return 'Base URL 不要包含账号密码';
+  }
+  return null;
+}
+
 /// 云端调用失败的可展示错误。
 class AiClientError implements Exception {
   const AiClientError(this.message, {this.statusCode});
@@ -120,6 +156,8 @@ class OpenAiCompatibleClient implements AiClient {
     AiChatRequest request, {
     required String apiKey,
   }) async {
+    final baseError = aiBaseUrlValidationError(baseUrl);
+    if (baseError != null) throw AiClientError(baseError);
     final uri = _endpoint();
     final payload = <String, dynamic>{
       'model': request.model,

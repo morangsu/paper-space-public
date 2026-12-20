@@ -183,5 +183,20 @@ void main() {
       ),
     );
     expect(withImage, contains('src="data:image/png;base64,iVBORw0KGgo="'));
+
+    final injected = buildPracticePrintHtml(
+      bank.copyWith(
+        questions: [
+          _single('q1').copyWith(
+            images: const [
+              'data:image/png;base64" onerror="alert(1),AAAA',
+              'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+            ],
+          ),
+        ],
+      ),
+    );
+    expect(injected, isNot(contains('onerror')));
+    expect(injected, isNot(contains('svg+xml')));
   });
 }

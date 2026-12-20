@@ -272,6 +272,13 @@ String _rowsToCsv(List<List<String>> rows) {
 }
 
 String _csvCell(String value) {
+  // 防 CSV 公式注入：Excel/WPS/Sheets 会把以 = + - @ 开头的单元格当公式。
+  // 题库内容可能来自外部导入，导出后即使被表格软件打开也不应执行公式。
+  final firstNonSpace = value.replaceFirst(RegExp(r'^\s+'), '');
+  if (firstNonSpace.isNotEmpty &&
+      '=+-@'.contains(firstNonSpace[0])) {
+    value = "'$value";
+  }
   if (value.contains(',') ||
       value.contains('"') ||
       value.contains('\n') ||

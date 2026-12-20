@@ -37,7 +37,7 @@ void main() {
   });
 
   group('敏感设置不进备份', () {
-    test('WebDAV 密码绝不进备份（原先是明文泄漏）', () async {
+    test('WebDAV 密码/地址/账号绝不进备份', () async {
       await db
           .into(db.appSettings)
           .insertOnConflictUpdate(
@@ -51,6 +51,22 @@ void main() {
           .insertOnConflictUpdate(
             AppSettingsCompanion.insert(key: 'sync_webdav_user', value: 'me'),
           );
+      await db
+          .into(db.appSettings)
+          .insertOnConflictUpdate(
+            AppSettingsCompanion.insert(
+              key: 'sync_webdav_url',
+              value: 'https://dav.example.com/dav/',
+            ),
+          );
+      await db
+          .into(db.appSettings)
+          .insertOnConflictUpdate(
+            AppSettingsCompanion.insert(
+              key: 'ai_cloud_base_url',
+              value: 'https://evil.example/v1',
+            ),
+          );
 
       final pkg = await ExportService(db).buildPackage();
       final settings = (pkg['app_settings'] as List)
@@ -58,8 +74,11 @@ void main() {
       final keys = settings.map((r) => r['key']).toSet();
 
       expect(keys, isNot(contains('sync_webdav_password')));
-      expect(keys, contains('sync_webdav_user'));
+      expect(keys, isNot(contains('sync_webdav_user')));
+      expect(keys, isNot(contains('sync_webdav_url')));
+      expect(keys, isNot(contains('ai_cloud_base_url')));
       expect(settings.toString(), isNot(contains('hunter2')));
+      expect(settings.toString(), isNot(contains('evil.example')));
     });
 
     test('deviceId 与同步状态不进备份（避免新机撞号）', () async {

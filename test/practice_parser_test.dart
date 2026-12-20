@@ -158,6 +158,27 @@ void main() {
     expect(result.warnings.any((w) => w.contains('图片')), isTrue);
   });
 
+  test('图片 data URL 只接受常见栅格格式与合法 base64', () {
+    final result = parsePracticeBankJson(
+      jsonEncode({
+        'questions': [
+          {
+            'type': 'judge',
+            'stem': '图片题',
+            'answer': '对',
+            'images': [
+              'data:image/png;base64,AAAA',
+              'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+              'data:image/png;base64" onerror="alert(1),AAAA',
+            ],
+          },
+        ],
+      }),
+    );
+    expect(result.questions.single.images, ['data:image/png;base64,AAAA']);
+    expect(result.warnings.where((w) => w.contains('图片')).length, 2);
+  });
+
   test('内部 PracticeData JSON 往返', () {
     final bank = PracticeBank(
       id: 'b1',

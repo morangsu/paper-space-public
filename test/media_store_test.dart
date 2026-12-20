@@ -80,4 +80,22 @@ void main() {
     final ref = await store.import(src.path);
     expect(ref.endsWith('.webp'), isTrue);
   });
+
+  test('拒绝路径穿越的 media 引用（读/删/写都不能逃出 media 目录）', () async {
+    final outside = File(p.join(tmp.path, 'secret.txt'));
+    await outside.writeAsString('keep');
+
+    expect(MediaStore.refToName('media:../secret.txt'), isNull);
+    expect(MediaStore.refToName('media:/etc/passwd'), isNull);
+    expect(MediaStore.refToName('media:a/b.png'), isNull);
+    expect(MediaStore.refToName('media:..\\secret.txt'), isNull);
+    expect(await store.resolve('media:../secret.txt'), isNull);
+
+    await store.delete('media:../secret.txt');
+    expect(await outside.exists(), isTrue);
+    expect(await outside.readAsString(), 'keep');
+
+    await store.writeNamed('../evil.txt', [1, 2]);
+    expect(await File(p.join(tmp.path, 'evil.txt')).exists(), isFalse);
+  });
 }

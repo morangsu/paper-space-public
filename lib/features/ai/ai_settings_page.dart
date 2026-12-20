@@ -5,6 +5,7 @@ import '../../core/providers.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import 'ai_repository.dart';
+import 'ai_client.dart';
 import 'ai_secret_store.dart';
 import 'prompt_store.dart';
 import 'package:paper_space/core/widgets/native_text_field.dart';
@@ -359,6 +360,17 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
   }
 
   Future<void> _saveCloud() async {
+    final effectiveBase = _baseUrl.text.trim().isEmpty
+        ? _provider.defaultBaseUrl
+        : _baseUrl.text.trim();
+    final baseError = aiBaseUrlValidationError(effectiveBase);
+    if (baseError != null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(baseError)));
+      return;
+    }
     final key = _apiKey.text.trim();
     if (key.isNotEmpty) {
       await ref.read(aiSecretStoreProvider).saveApiKey(key);

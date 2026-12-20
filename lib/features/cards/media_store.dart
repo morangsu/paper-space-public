@@ -25,8 +25,22 @@ class MediaStore {
   static bool isMediaRef(String value) => value.startsWith(scheme);
 
   /// 从字段值取出相对文件名（不是 media: 引用则返回 null）。
-  static String? refToName(String value) =>
-      isMediaRef(value) ? value.substring(scheme.length) : null;
+  ///
+  /// 只接受 media 目录内的单层文件名；拒绝 `../`、绝对路径和分隔符，
+  /// 避免导入/恢复/同步来的 `media:../...` 读到或删到应用私有目录里的其他文件。
+  static String? refToName(String value) {
+    if (!isMediaRef(value)) return null;
+    final name = value.substring(scheme.length);
+    return isSafeMediaName(name) ? name : null;
+  }
+
+  static bool isSafeMediaName(String name) {
+    if (name.isEmpty || name == '.' || name == '..') return false;
+    if (name.contains('/') || name.contains('\\') || name.contains('\x00')) {
+      return false;
+    }
+    return true;
+  }
 
   Future<Directory> _mediaDir() async {
     final cached = _resolved;
@@ -65,7 +79,7 @@ class MediaStore {
   /// 备份包里的图片名就是引用值里的那一段，
   /// 所以直接按名落盘即可让库里的 `media:<name>` 原样生效，不需要重算 hash。
   Future<void> writeNamed(String name, List<int> bytes) async {
-    if (name.isEmpty || name.contains('/') || name.contains('\\')) return;
+    if (!isSafeMediaName(name)) return;
     final dir = await _mediaDir();
     final target = File(p.join(dir.path, name));
     if (await target.exists()) return;

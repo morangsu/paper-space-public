@@ -426,6 +426,13 @@ List<String> _parseImages(
   int index,
   List<String> warnings,
 ) {
+  const allowedDataPrefixes = {
+    'data:image/png;base64',
+    'data:image/jpeg;base64',
+    'data:image/jpg;base64',
+    'data:image/gif;base64',
+    'data:image/webp;base64',
+  };
   final rawImages = raw['images'] ?? raw['image'] ?? raw['图片'];
   final items = rawImages is List ? rawImages : (rawImages == null ? const [] : [rawImages]);
   final out = <String>[];
@@ -434,12 +441,17 @@ List<String> _parseImages(
     if (value.isEmpty) continue;
     if (value.startsWith('data:image/')) {
       final comma = value.indexOf(',');
+      final header = comma >= 0
+          ? value.substring(0, comma).trim().toLowerCase()
+          : '';
       final payload = comma >= 0 ? value.substring(comma + 1) : '';
-      if (comma < 0 || !_looksLikeBase64(payload)) {
+      if (comma < 0 ||
+          !allowedDataPrefixes.contains(header) ||
+          !_looksLikeBase64(payload)) {
         warnings.add('第 $index 题图片不是合法 base64，已忽略');
         continue;
       }
-      out.add(value);
+      out.add('$header,$payload');
       continue;
     }
     if (_looksLikeBase64(value)) {

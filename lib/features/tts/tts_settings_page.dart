@@ -10,6 +10,7 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../review/review_input_mode.dart';
 import '../settings/settings_repository.dart';
+import 'azure_tts_engine.dart';
 import 'sherpa_model_manager.dart';
 import 'tts_models.dart';
 import 'package:paper_space/core/widgets/native_text_field.dart';
@@ -168,23 +169,33 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
     }
   }
 
-  Future<void> _saveAzure({bool quiet = false}) async {
+  Future<bool> _saveAzure({bool quiet = false}) async {
     final key = _azureKeyController.text.trim();
     final region = _azureRegionController.text.trim();
+    if (region.isNotEmpty && !isValidAzureRegion(region)) {
+      if (!mounted) return false;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Azure Region 格式不对（只允许字母、数字和连字符）'),
+        ),
+      );
+      return false;
+    }
     if (key.isNotEmpty) {
       await ref.read(ttsSecretStoreProvider).saveAzureKey(key);
     }
     await ref
         .read(settingsProvider.notifier)
         .mutate((s) => s.copyWith(ttsAzureRegion: region));
-    if (!mounted) return;
+    if (!mounted) return false;
     _azureKeyController.clear();
     await _loadAzureKeyStatus();
-    if (!mounted) return;
+    if (!mounted) return false;
     if (!quiet) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Azure 设置已保存（Key 不回显）')));
     }
+    return true;
   }
 
   Future<void> _testAzure() async {
@@ -195,7 +206,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
           .showSnackBar(const SnackBar(content: Text('请先填写 Speech Key')));
       return;
     }
-    await _saveAzure(quiet: true);
+    if (!await _saveAzure(quiet: true)) return;
     if (!mounted) return;
     await _loadVoices(TtsEngineKind.azure, announceSuccess: true);
   }

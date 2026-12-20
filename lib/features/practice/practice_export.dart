@@ -188,10 +188,44 @@ String _escapeHtml(String value) => value
 String? _htmlImageSrc(String value) {
   final image = value.trim();
   if (image.isEmpty) return null;
-  if (image.startsWith('data:image/')) return image;
-  final mime = image.startsWith('/9j/') ? 'image/jpeg'
-      : image.startsWith('R0lGOD') ? 'image/gif'
-      : image.startsWith('UklGR') ? 'image/webp'
+  const allowedPrefixes = {
+    'data:image/png;base64',
+    'data:image/jpeg;base64',
+    'data:image/jpg;base64',
+    'data:image/gif;base64',
+    'data:image/webp;base64',
+  };
+  if (image.startsWith('data:image/')) {
+    final comma = image.indexOf(',');
+    if (comma <= 0) return null;
+    final header = image.substring(0, comma).trim().toLowerCase();
+    if (!allowedPrefixes.contains(header)) return null;
+    final payload = image.substring(comma + 1).replaceAll(RegExp(r'\s+'), '');
+    if (!_looksLikeImageBase64(payload)) return null;
+    return _escapeHtml('$header,$payload');
+  }
+  if (!_looksLikeImageBase64(image)) return null;
+  final mime = image.startsWith('/9j/')
+      ? 'image/jpeg'
+      : image.startsWith('R0lGOD')
+      ? 'image/gif'
+      : image.startsWith('UklGR')
+      ? 'image/webp'
       : 'image/png';
-  return 'data:$mime;base64,$image';
+  return _escapeHtml('data:$mime;base64,$image');
+}
+
+bool _looksLikeImageBase64(String input) {
+  if (input.isEmpty || !RegExp(r'^[A-Za-z0-9+/]+={0,2}$').hasMatch(input)) {
+    return false;
+  }
+  final remainder = input.length % 4;
+  if (remainder == 1) return false;
+  final padded = remainder == 0 ? input : input + '=' * (4 - remainder);
+  try {
+    base64Decode(padded);
+    return true;
+  } on FormatException {
+    return false;
+  }
 }

@@ -161,4 +161,37 @@ void main() {
     expect(wrongCsv, contains('单选'));
     expect(wrongCsv, isNot(contains('主观题')));
   });
+
+  test('CSV 导出中和 = + - @ 开头的公式注入', () {
+    final q = _q(
+      's',
+      '=1+1',
+      PracticeQuestionType.single,
+      correctOptions: [0],
+      stem: '+SUM(A1)',
+    );
+    final bank = PracticeBank(
+      id: 'b',
+      title: 't',
+      source: '',
+      createdAt: 0,
+      questions: [q],
+    );
+    final data = PracticeData(
+      banks: [bank],
+      stats: {
+        statsKey('b', 's'): const PracticeQuestionStats(
+          attempts: 1,
+          wrong: 1,
+          lastAnswer: '@A',
+          lastWrongAt: 1766000000000,
+        ),
+      },
+    );
+    final chapterCsv = buildChapterStatsCsv(bank, data);
+    expect(chapterCsv, contains("'=1+1"));
+    final wrongCsv = buildWrongQuestionsCsv(bank, data);
+    expect(wrongCsv, contains("'+SUM(A1)"));
+    expect(wrongCsv, contains("'@A"));
+  });
 }

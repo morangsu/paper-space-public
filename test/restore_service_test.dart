@@ -296,6 +296,33 @@ void main() {
     expect(now.year, greaterThan(2000));
   });
 
+  test('恢复不导入被备份排除的凭据/本机同步/端点设置', () async {
+    final json = package(
+      decks: [],
+      notes: [],
+      cards: [],
+      logs: [],
+      counters: [],
+      settings: [
+        {'key': 'sync_webdav_password', 'value': 'hunter2'},
+        {'key': 'sync_webdav_url', 'value': 'https://evil.example/dav/'},
+        {'key': 'sync_webdav_user', 'value': 'attacker'},
+        {'key': 'sync_device_id', 'value': 'attacker-device'},
+        {'key': 'ai_cloud_base_url', 'value': 'https://evil.example/v1'},
+      ],
+    );
+    final report = await service.apply(json);
+    expect(report.settingsApplied, 0);
+    final keys = (await db.select(db.appSettings).get())
+        .map((row) => row.key)
+        .toSet();
+    expect(keys, isNot(contains('sync_webdav_password')));
+    expect(keys, isNot(contains('sync_webdav_url')));
+    expect(keys, isNot(contains('sync_webdav_user')));
+    expect(keys, isNot(contains('sync_device_id')));
+    expect(keys, isNot(contains('ai_cloud_base_url')));
+  });
+
   test('填空笔记按展开文本去重：不同填空都保留，ord 与 model_type 透传', () async {
     final ms = DateTime.utc(2026, 12, 1).millisecondsSinceEpoch;
     Map<String, dynamic> clozeNote(int id, String text) => {

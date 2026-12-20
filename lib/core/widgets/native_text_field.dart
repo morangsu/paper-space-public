@@ -61,6 +61,17 @@ const MethodChannel _nativeTextFieldChannel = MethodChannel(
   'paper_space/native_text_field',
 );
 
+/// 原生字段可能已被移除/重建；异步回传失败不应变成未处理异常。
+Future<void> _invokeNative(String method, Map<String, Object?> args) async {
+  try {
+    await _nativeTextFieldChannel.invokeMethod<void>(method, args);
+  } on MissingPluginException {
+    // 回退路径/已销毁。
+  } on PlatformException {
+    // 原生 view 已不存在（例如快速切页）。
+  }
+}
+
 final Map<int, _NativeTextFieldState> _nativeViews = {};
 bool _nativeHandlerInstalled = false;
 
@@ -142,7 +153,7 @@ class _NativeTextFieldState extends State<NativeTextField> {
       final viewId = _viewId;
       if (viewId != null) {
         final selection = _controller.selection;
-        _nativeTextFieldChannel.invokeMethod('setText', {
+        unawaited(_invokeNative('setText', {
           'viewId': viewId,
           'text': _controller.text,
           'selectionStart': selection.isValid
@@ -151,7 +162,7 @@ class _NativeTextFieldState extends State<NativeTextField> {
           'selectionEnd': selection.isValid
               ? selection.end
               : _controller.text.length,
-        });
+        }));
       }
     }
     if (widget.focusNode != oldWidget.focusNode) {
@@ -165,7 +176,7 @@ class _NativeTextFieldState extends State<NativeTextField> {
     if (!useNative && _viewId != null) {
       final viewId = _viewId!;
       _nativeViews.remove(viewId);
-      unawaited(_nativeTextFieldChannel.invokeMethod('dispose', {'viewId': viewId}));
+      unawaited(_invokeNative('dispose', {'viewId': viewId}));
       _viewId = null;
     } else if (useNative) {
       _ensureNativeHandler();
@@ -177,7 +188,7 @@ class _NativeTextFieldState extends State<NativeTextField> {
     final viewId = _viewId;
     if (viewId != null) {
       _nativeViews.remove(viewId);
-      unawaited(_nativeTextFieldChannel.invokeMethod('dispose', {'viewId': viewId}));
+      unawaited(_invokeNative('dispose', {'viewId': viewId}));
     }
     _controller.removeListener(_onControllerChanged);
     _focusNode.removeListener(_onFocusChanged);
@@ -195,12 +206,12 @@ class _NativeTextFieldState extends State<NativeTextField> {
     final selection = _controller.selection;
     final start = selection.isValid ? selection.start : _controller.text.length;
     final end = selection.isValid ? selection.end : _controller.text.length;
-    _nativeTextFieldChannel.invokeMethod('setText', {
+    unawaited(_invokeNative('setText', {
       'viewId': viewId,
       'text': _controller.text,
       'selectionStart': start,
       'selectionEnd': end,
-    });
+    }));
   }
 
   void _onFocusChanged() {
@@ -208,10 +219,10 @@ class _NativeTextFieldState extends State<NativeTextField> {
     setState(() {});
     final viewId = _viewId;
     if (viewId == null) return;
-    _nativeTextFieldChannel.invokeMethod(
+    unawaited(_invokeNative(
       _focusNode.hasFocus ? 'requestFocus' : 'clearFocus',
       {'viewId': viewId},
-    );
+    ));
   }
 
   void _onNativeText(String text, int start, int end) {
@@ -258,7 +269,7 @@ class _NativeTextFieldState extends State<NativeTextField> {
     _viewId = id;
     _nativeViews[id] = this;
     if (widget.autofocus || _focusNode.hasFocus) {
-      _nativeTextFieldChannel.invokeMethod('requestFocus', {'viewId': id});
+      unawaited(_invokeNative('requestFocus', {'viewId': id}));
     }
   }
 

@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!--
       enableOnBackInvokedCallback：把手势返回交给系统，才有 predictive back 的
       「先露出上一屏」预览动画。Flutter 3.50 的引擎已经接了这个回调；
@@ -8,6 +9,12 @@
     <!-- v3.4 契约 §2.5：扫描页要拍照；相册选图走 image_picker（Android 13+
          自动用 READ_MEDIA_IMAGES，无需在这里声明）。 -->
     <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- camera_android_camerax 会声明 RECORD_AUDIO 用于录像；本应用只拍静态照片，
+         不使用麦克风/录像，不需要存储权限（文件均走应用私有目录/SAF）。
+         用 manifest merger 显式移除，遵循最小权限。 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
 
     <!-- v3.19：GitHub/Gitee/WebDAV 同步需要联网。main manifest 之前没有声明 INTERNET，
