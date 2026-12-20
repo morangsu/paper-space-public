@@ -12,6 +12,7 @@ import '../review/review_input_mode.dart';
 import '../settings/settings_repository.dart';
 import 'sherpa_model_manager.dart';
 import 'tts_models.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 class TtsSettingsPage extends ConsumerStatefulWidget {
   const TtsSettingsPage({super.key});
@@ -738,7 +739,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
                               ),
                             ],
                             if (engine == TtsEngineKind.azure) ...[
-                              TextField(
+                              NativeTextField(
                                 key: const ValueKey('tts-azure-region-field'),
                                 controller: _azureRegionController,
                                 decoration: const InputDecoration(
@@ -746,9 +747,10 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
                                 ),
                               ),
                               const SizedBox(height: 8),
-                              TextField(
+                              NativeTextField(
                                 key: const ValueKey('tts-azure-key-field'),
                                 controller: _azureKeyController,
+                                native: false,
                                 obscureText: true,
                                 decoration: InputDecoration(
                                   labelText: 'Speech Key',
@@ -931,7 +933,7 @@ class _TtsSettingsPageState extends ConsumerState<TtsSettingsPage> {
                                 ),
                               ],
                               const SizedBox(height: 8),
-                              TextField(
+                              NativeTextField(
                                 key: const ValueKey('tts-mirror-field'),
                                 controller: _mirrorController,
                                 decoration: const InputDecoration(

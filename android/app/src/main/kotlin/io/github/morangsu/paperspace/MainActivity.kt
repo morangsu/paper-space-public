@@ -30,6 +30,25 @@ class MainActivity : FlutterActivity() {
             AlarmClockPlugin.CHANNEL,
         ).setMethodCallHandler(AlarmClockPlugin(applicationContext))
 
+        val nativeTextFieldChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            NativeTextFieldViewFactory.CHANNEL,
+        )
+        nativeTextFieldChannel.setMethodCallHandler { call, result ->
+            val viewId = call.argument<Int>("viewId")
+            val view = viewId?.let { NativeTextFieldViewFactory.views[it] }
+            if (view == null) {
+                result.error("NO_VIEW", "Unknown native text field: $viewId", null)
+                return@setMethodCallHandler
+            }
+            view.handle(call.method, call.arguments as? Map<*, *>)
+            result.success(null)
+        }
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            NativeTextFieldViewFactory.VIEW_TYPE,
+            NativeTextFieldViewFactory(nativeTextFieldChannel),
+        )
+
         val channel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             INTENT_CHANNEL,

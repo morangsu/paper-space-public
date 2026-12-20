@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:paper_space/core/providers.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 import 'package:paper_space/core/theme/tokens.dart';
 import 'package:paper_space/features/practice/practice_database.dart';
 import 'package:paper_space/features/practice/practice_sync_page.dart';
@@ -208,7 +209,7 @@ void main() {
     await tester.tap(generate);
     await tester.pump();
 
-    final field = tester.widget<TextField>(
+    final field = tester.widget<NativeTextField>(
       find.byKey(const ValueKey('practice-sync-passphrase')),
     );
     expect(field.controller!.text, matches(RegExp(r'^[0-9a-f]{32}$')));

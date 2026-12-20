@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/tokens.dart';
 import 'templates.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 /// 新建 / 编辑模板的对话框（v3.1 契约 §2.9）。
 ///
@@ -138,7 +139,7 @@ class _TemplateEditorDialogState extends State<TemplateEditorDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TextField(
+              NativeTextField(
                 controller: _name,
                 decoration: const InputDecoration(
                   labelText: '模板名',
@@ -185,7 +186,7 @@ class _TemplateEditorDialogState extends State<TemplateEditorDialog> {
                           ),
                         ),
                         Expanded(
-                          child: TextField(
+                          child: NativeTextField(
                             controller: draft.label,
                             decoration: InputDecoration(
                               labelText: '字段 ${i + 1}',

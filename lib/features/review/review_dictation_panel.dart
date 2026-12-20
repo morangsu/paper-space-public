@@ -6,6 +6,7 @@ import '../../core/theme/tokens.dart';
 import '../cards/cloze_view.dart';
 import '../cards/models.dart';
 import 'review_input_mode.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 /// 复习页/混合复习页共用的默写、听写输入区。
 ///
@@ -109,7 +110,7 @@ class _ReviewDictationPanelState extends ConsumerState<ReviewDictationPanel> {
               _audioControls(busy),
               const SizedBox(height: 12),
             ],
-            TextField(
+            NativeTextField(
               key: const ValueKey('dictation-input'),
               controller: widget.controller,
               readOnly: widget.submitted,

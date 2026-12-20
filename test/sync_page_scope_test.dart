@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:paper_space/app/app.dart';
 import 'package:paper_space/app/app_router.dart';
 import 'package:paper_space/core/db/database.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 import 'package:paper_space/core/providers.dart';
 import 'package:paper_space/features/sync/sync_secret_store.dart';
 import 'package:paper_space/features/sync/sync_settings.dart';
@@ -173,7 +174,7 @@ void main() {
     await tester.tap(generate);
     await tester.pump();
 
-    final field = tester.widget<TextField>(
+    final field = tester.widget<NativeTextField>(
       find.byKey(const ValueKey('sync-passphrase')),
     );
     expect(field.controller!.text, matches(RegExp(r'^[0-9a-f]{32}$')));

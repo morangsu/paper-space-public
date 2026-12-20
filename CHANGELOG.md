@@ -1,5 +1,14 @@
 # 更新记录
 
+## 未发布（pending）
+
+**手写笔输入（v3.24 开发中，2026-12-20）**
+
+- 新增 `NativeTextField`：Android release 中普通文本输入框改用原生 `EditText` PlatformView，支持华为全局手写（直接写在输入框内显示笔迹并转文字）；通过 `paper_space/native_text_field` 通道同步文本、选区、焦点和提交事件。
+- 密码/密钥（`native: false`）、数字键盘、只读、禁用、带 `inputFormatters` 的字段保留 Flutter `TextField`；主机测试、iOS 和 debug 构建回退 Flutter。
+- 卡库搜索、卡片编辑、刷题主观题/填空、同步地址/账号、AI 输入等普通文本字段已替换；Flutter 侧用 `InputDecorator` 保留边框/label/prefix/suffix/helper/error。
+- 验证：`flutter analyze --no-pub` No issues；`flutter test --no-pub` **821 通过 / 4 跳过**；华为 DBY-W09 原生 EditText 真实 M-Pencil 有笔迹有文字，`NativeTextField` 搜索框/卡片正面模拟手写出现笔迹与文字「一」。详见 `docs/手写笔输入.md`。
+
 ## 3.23.0 — 2026-12-20
 
 **发布收口与 3.23.0 候选包**

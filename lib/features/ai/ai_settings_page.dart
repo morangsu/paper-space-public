@@ -7,6 +7,7 @@ import '../../core/theme/tokens.dart';
 import 'ai_repository.dart';
 import 'ai_secret_store.dart';
 import 'prompt_store.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 /// /settings/ai —— 设置 · AI（契约 §3.8）。
 ///
@@ -249,7 +250,7 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
           ),
           const SizedBox(height: 12),
           // 契约 §7.16：必须有独立的「模型名」输入框。
-          TextField(
+          NativeTextField(
             controller: _model,
             decoration: InputDecoration(
               labelText: '模型名',
@@ -264,7 +265,7 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 10),
-          TextField(
+          NativeTextField(
             controller: _baseUrl,
             decoration: InputDecoration(
               labelText: 'Base URL',
@@ -275,8 +276,9 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
             ),
           ),
           const SizedBox(height: 10),
-          TextField(
+          NativeTextField(
             controller: _apiKey,
+            native: false,
             obscureText: true,
             decoration: InputDecoration(
               labelText: 'API Key',
@@ -503,7 +505,7 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(PromptStore.labels[id] ?? id),
-        content: TextField(
+        content: NativeTextField(
           controller: controller,
           maxLines: 6,
           minLines: 3,
@@ -712,12 +714,12 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(
+            NativeTextField(
               controller: titleController,
               decoration: const InputDecoration(labelText: '标题', isDense: true),
             ),
             const SizedBox(height: 10),
-            TextField(
+            NativeTextField(
               controller: contentController,
               minLines: 2,
               maxLines: 4,
@@ -833,7 +835,7 @@ class _PurgeDialogState extends State<_PurgeDialog> {
               style: const TextStyle(fontSize: 13, height: 1.6),
             ),
             const SizedBox(height: 12),
-            TextField(
+            NativeTextField(
               controller: _controller,
               onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(

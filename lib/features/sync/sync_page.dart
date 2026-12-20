@@ -14,6 +14,7 @@ import 'sync_passphrase.dart';
 import 'sync_provider.dart';
 import 'sync_service.dart';
 import 'sync_settings.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 /// /sync：三种介质的双向同步（附录 I / J）。
 ///
@@ -558,7 +559,7 @@ class _SyncPageState extends ConsumerState<SyncPage> {
               style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
             ),
             const SizedBox(height: 10),
-            TextField(
+            NativeTextField(
               controller: _url,
               keyboardType: TextInputType.url,
               decoration: const InputDecoration(
@@ -566,13 +567,14 @@ class _SyncPageState extends ConsumerState<SyncPage> {
               ),
             ),
             const SizedBox(height: 8),
-            TextField(
+            NativeTextField(
               controller: _user,
               decoration: const InputDecoration(hintText: '账号（邮箱）'),
             ),
             const SizedBox(height: 8),
-            TextField(
+            NativeTextField(
               controller: _password,
+              native: false,
               obscureText: _obscurePassword,
               decoration: InputDecoration(
                 hintText: '应用密码',
@@ -628,23 +630,24 @@ class _SyncPageState extends ConsumerState<SyncPage> {
               style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
             ),
             const SizedBox(height: 10),
-            TextField(
+            NativeTextField(
               controller: _githubRepo,
               decoration: const InputDecoration(hintText: '仓库 owner/repo'),
             ),
             const SizedBox(height: 8),
-            TextField(
+            NativeTextField(
               controller: _githubBranch,
               decoration: const InputDecoration(hintText: '分支（默认 main）'),
             ),
             const SizedBox(height: 8),
-            TextField(
+            NativeTextField(
               controller: _githubDir,
               decoration: const InputDecoration(hintText: '目录（可空=仓库根）'),
             ),
             const SizedBox(height: 8),
-            TextField(
+            NativeTextField(
               controller: _githubToken,
+              native: false,
               obscureText: _obscurePassword,
               decoration: InputDecoration(
                 hintText: 'Fine-grained Token（Contents 读写）',
@@ -691,23 +694,24 @@ class _SyncPageState extends ConsumerState<SyncPage> {
               style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
             ),
             const SizedBox(height: 10),
-            TextField(
+            NativeTextField(
               controller: _giteeRepo,
               decoration: const InputDecoration(hintText: '仓库 owner/repo'),
             ),
             const SizedBox(height: 8),
-            TextField(
+            NativeTextField(
               controller: _giteeBranch,
               decoration: const InputDecoration(hintText: '分支（默认 master）'),
             ),
             const SizedBox(height: 8),
-            TextField(
+            NativeTextField(
               controller: _giteeDir,
               decoration: const InputDecoration(hintText: '目录（可空=仓库根）'),
             ),
             const SizedBox(height: 8),
-            TextField(
+            NativeTextField(
               controller: _giteeToken,
+              native: false,
               obscureText: _obscurePassword,
               decoration: const InputDecoration(hintText: '私人令牌（projects 权限）'),
             ),
@@ -762,9 +766,10 @@ class _SyncPageState extends ConsumerState<SyncPage> {
             style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
           ),
           const SizedBox(height: 12),
-          TextField(
+          NativeTextField(
             key: const ValueKey('sync-passphrase'),
             controller: _passphrase,
+            native: false,
             obscureText: _obscurePassphrase,
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
@@ -1164,7 +1169,7 @@ class _DeviceNameDialogState extends State<_DeviceNameDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('设备名'),
-      content: TextField(
+      content: NativeTextField(
         controller: _controller,
         autofocus: true,
         maxLength: 24,
@@ -1245,15 +1250,17 @@ class _RotatePassphraseDialogState extends State<_RotatePassphraseDialog> {
             style: TextStyle(fontSize: 12, height: 1.5),
           ),
           const SizedBox(height: 12),
-          TextField(
+          NativeTextField(
             controller: _next,
+            native: false,
             obscureText: true,
             autofocus: true,
             decoration: const InputDecoration(hintText: '新口令（至少 6 位）'),
           ),
           const SizedBox(height: 8),
-          TextField(
+          NativeTextField(
             controller: _confirm,
+            native: false,
             obscureText: true,
             decoration: const InputDecoration(hintText: '再输一遍新口令'),
           ),

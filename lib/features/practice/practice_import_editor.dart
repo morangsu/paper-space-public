@@ -5,6 +5,7 @@ import '../../core/theme/tokens.dart';
 import 'practice_edit.dart';
 import 'practice_import.dart';
 import 'practice_models.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 /// 导入预览：支持逐题编辑、移除与批量修正，确认后返回编辑好的导入结果。
 class PracticeImportPreviewDialog extends StatefulWidget {
@@ -103,12 +104,13 @@ class _PracticeImportPreviewDialogState
     final distinct = _questions.map((q) => q.chapter.trim()).toSet();
     final initial = distinct.length == 1 ? distinct.first : '';
     var value = initial;
+    final chapterController = TextEditingController(text: initial);
     final chapter = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('全部设为同一章节'),
-        content: TextFormField(
-          initialValue: initial,
+        content: NativeTextField(
+          controller: chapterController,
           autofocus: true,
           decoration: const InputDecoration(
             labelText: '章节名称',
@@ -173,7 +175,7 @@ class _PracticeImportPreviewDialogState
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextField(
+            NativeTextField(
               controller: _titleController,
               decoration: InputDecoration(
                 labelText: '题库名称',
@@ -182,7 +184,7 @@ class _PracticeImportPreviewDialogState
               ),
             ),
             const SizedBox(height: 8),
-            TextField(
+            NativeTextField(
               controller: _sourceController,
               decoration: const InputDecoration(
                 labelText: '来源/说明（可选）',
@@ -666,7 +668,7 @@ class _PracticeQuestionEditorDialogState
                 ),
               ),
               Expanded(
-                child: TextField(
+                child: NativeTextField(
                   controller: _optionControllers[i],
                   decoration: InputDecoration(
                     isDense: true,
@@ -713,7 +715,7 @@ class _PracticeQuestionEditorDialogState
             children: [
               SizedBox(width: 44, child: Text('空${i + 1}')),
               Expanded(
-                child: TextField(
+                child: NativeTextField(
                   controller: _blankControllers[i],
                   decoration: const InputDecoration(
                     isDense: true,
@@ -781,13 +783,13 @@ class _PracticeQuestionEditorDialogState
                 ],
               ),
               const SizedBox(height: 8),
-              TextField(
+              NativeTextField(
                 controller: _chapterController,
                 decoration: const InputDecoration(labelText: '章节', isDense: true),
                 onChanged: (_) => setState(() => _error = null),
               ),
               const SizedBox(height: 8),
-              TextField(
+              NativeTextField(
                 controller: _stemController,
                 minLines: 2,
                 maxLines: 5,
@@ -824,7 +826,7 @@ class _PracticeQuestionEditorDialogState
               ],
               if (_type == PracticeQuestionType.fill) ..._blankFields(t),
               if (_type == PracticeQuestionType.subjective) ...[
-                TextField(
+                NativeTextField(
                   controller: _referenceController,
                   minLines: 2,
                   maxLines: 5,
@@ -835,7 +837,7 @@ class _PracticeQuestionEditorDialogState
                   onChanged: (_) => setState(() => _error = null),
                 ),
                 const SizedBox(height: 8),
-                TextField(
+                NativeTextField(
                   controller: _pointsController,
                   minLines: 2,
                   maxLines: 6,
@@ -846,7 +848,7 @@ class _PracticeQuestionEditorDialogState
                   onChanged: (_) => setState(() => _error = null),
                 ),
                 const SizedBox(height: 8),
-                TextField(
+                NativeTextField(
                   controller: _maxScoreController,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
@@ -857,7 +859,7 @@ class _PracticeQuestionEditorDialogState
                 ),
                 const SizedBox(height: 8),
               ],
-              TextField(
+              NativeTextField(
                 controller: _explanationController,
                 minLines: 2,
                 maxLines: 5,

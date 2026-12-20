@@ -16,6 +16,7 @@ import 'ai_repository.dart';
 import 'ai_secret_store.dart';
 import 'ai_session_list.dart';
 import 'typing_dots.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 part 'ai_session_memories.dart';
 
@@ -995,7 +996,7 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Expanded(
-            child: TextField(
+            child: NativeTextField(
               controller: _input,
               enabled: enabled,
               minLines: 1,
@@ -1076,7 +1077,7 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
                   ),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: TextField(
+                    child: NativeTextField(
                       controller: promptController,
                       minLines: 2,
                       maxLines: 4,
@@ -1180,12 +1181,12 @@ class _AiSessionPageState extends ConsumerState<AiSessionPage> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(
+            NativeTextField(
               controller: titleController,
               decoration: const InputDecoration(labelText: '标题', isDense: true),
             ),
             const SizedBox(height: 10),
-            TextField(
+            NativeTextField(
               controller: contentController,
               minLines: 2,
               maxLines: 5,

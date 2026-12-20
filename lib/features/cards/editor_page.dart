@@ -12,6 +12,7 @@ import 'audio_field.dart';
 import 'image_field.dart';
 import 'models.dart';
 import 'templates.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 class EditorPage extends ConsumerStatefulWidget {
   const EditorPage({super.key, this.cardId, this.initialFront, this.initialBack});
@@ -449,7 +450,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                                 ..._choiceFields(t),
                               const SizedBox(height: 20),
                               const _FieldLabel('标签（逗号分隔，可选）'),
-                              TextField(
+                              NativeTextField(
                                 controller: _tags,
                                 decoration: const InputDecoration(
                                   hintText: '例：语法, 易错',
@@ -529,7 +530,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                 setState(() => _templateFields[field.key]?.text = value),
           )
         else
-          TextField(
+          NativeTextField(
             controller: _templateFields[field.key],
             maxLines: 4,
             minLines: 2,
@@ -543,7 +544,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
 
   List<Widget> _basicFields() => [
     const _FieldLabel(AppStrings.frontLabel),
-    TextField(
+    NativeTextField(
       controller: _front,
       maxLines: 4,
       minLines: 3,
@@ -552,7 +553,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     ),
     const SizedBox(height: 20),
     const _FieldLabel(AppStrings.backLabel),
-    TextField(
+    NativeTextField(
       controller: _back,
       maxLines: 6,
       minLines: 3,
@@ -562,7 +563,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
 
   List<Widget> _choiceFields(PaperTheme t) => [
     const _FieldLabel('题干'),
-    TextField(
+    NativeTextField(
       controller: _question,
       maxLines: 3,
       minLines: 2,
@@ -595,7 +596,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
                 children: [
                   Radio<int>(value: i),
                   Expanded(
-                    child: TextField(
+                    child: NativeTextField(
                       controller: _options[i],
                       decoration: InputDecoration(hintText: '选项 ${i + 1}'),
                     ),
@@ -640,7 +641,7 @@ class _EditorPageState extends ConsumerState<EditorPage> {
     final count = template?.ords.length ?? 0;
     return [
       const _FieldLabel('填空文本'),
-      TextField(
+      NativeTextField(
         controller: _cloze,
         maxLines: 12,
         minLines: 4,
