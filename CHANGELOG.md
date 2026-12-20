@@ -1,6 +1,6 @@
 # 更新记录
 
-## 3.24.0+33（pending，待发布）
+## 3.24.0 — 2026-12-20
 
 **手写笔输入（v3.24 开发中，2026-12-20）**
 
@@ -25,10 +25,11 @@
 - KDF 参数上限收紧为当前生产参数（Argon2id 64 MiB / 3 次 / 4 并行，PBKDF2 210000 次），拒绝远端参数放大；新增边界回归测试。
 - Kokoro 模型安装改为同目录 staging + backup 替换：解压、校验或替换失败保留旧模型；下次安装/下载前恢复中断的 backup 并清理残留 staging。新增 2 条回归测试。
 - CI 增加 `flutter test --coverage` 与 `tool/check_coverage.py` 门禁（`lib/**` 剔除生成代码 ≥65%）；本地 `flutter analyze --no-pub` No issues、**831 通过 / 4 跳过**，行覆盖率 **66.3%**。
-- 版本升至 `3.24.0+33`（pending，未合并 main、未发布）。
+- 版本升至 `3.24.0+33`；PR #9 已合并 `main`（merge commit `8bd0cf6`），tag `v3.24.0`，GitHub Release <https://github.com/morangsu/paper-space-public/releases/tag/v3.24.0>，附件 `paper-space-3.24.0.apk` 与 `.sha256`。
 - 本地 release APK：**96,894,023 字节**，SHA-256 `e5cbef988e20f5c1a54539f1f63e7e6e00dce50872916867553934e65dec62ae`，`3.24.0` / `33`，正式签名 `25b3dbfc…`，arm64-v8a；vivo V2148A 与华为 DBY-W09 覆盖安装成功，冷启动 `Status: ok`、`LaunchState: COLD`（手机 660 ms / 平板 309 ms），无 FATAL / E/flutter。
 - 真机复核：卡库搜索在手机/平板均为原生 `android.widget.EditText`；手机输入测试串过滤为空状态；平板 adb 文本注入未进入该字段（系统 IME served view 非该 EditText，需真实手写笔/手动键盘复测）；vivo Azure 1.5× 真机合成生成 22,464 字节 MP3（默认 1.0× 为 25,920 字节），测试后语速已恢复 1.0×。
 - 测试：`flutter analyze --no-pub` No issues；`flutter test --no-pub --coverage` **831 通过 / 4 跳过**；覆盖率 **66.3%**；CI run `50590376368`（head `d82ece7`）`analyze-and-test` / `build-release-apk` 均 success。
+- 发布 CI：PR run `50592139338`（head `3e58d58`）`analyze-and-test` / `build-release-apk` 均 success；合并后 main run `50593384684` `analyze-and-test` success、`guard-main`（run `50593384632`）success。
 
 ## 3.23.0 — 2026-12-20
 
