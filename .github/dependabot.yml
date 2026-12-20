@@ -6,6 +6,9 @@ updates:
   # security updates 手动评审，不开启自动版本升级，避免误升级补丁包。
   - package-ecosystem: "github-actions"
     directory: "/"
+    # 依赖 PR 先进入长期开发分支 pending，再由 pending → main 的统一流程验证；
+    # 直接指向 main 会被 guard-main 的“仅同仓库 pending 来源”规则拦截。
+    target-branch: "pending"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -25,3 +28,8 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      # Actions 大版本升级需人工评估兼容性/Node 运行时后再改。
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"

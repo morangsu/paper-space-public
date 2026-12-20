@@ -60,7 +60,8 @@ jobs:
             echo "::error::tag $tag 指向的提交不在 main 历史中"
             exit 1
           fi
-          version="$(sed -n 's/^version: *//p' pubspec.yaml | head -n1)"
+          # pubspec.yaml 可能是 CRLF；Linux runner 的 sed 会保留 \r，需去掉后再校验。
+          version="$(sed -n 's/^version: *//p' pubspec.yaml | head -n1 | tr -d '\r')"
           expected="${tag#v}"
           if [[ "$version" != "${expected}+"* ]]; then
             echo "::error::pubspec.yaml 版本 $version 与 tag $tag 不一致"
