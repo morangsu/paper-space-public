@@ -137,7 +137,9 @@ jobs:
           PY
 
       - name: Build release APK
-        run: flutter build apk --release --no-pub
+        # 不要加 --no-pub：flutter pub get 会生成包含 integration_test 的
+        # GeneratedPluginRegistrant；release 构建需自行刷新并排除 dev 插件。
+        run: flutter build apk --release
 
       - name: Clean signing material
         if: always()
