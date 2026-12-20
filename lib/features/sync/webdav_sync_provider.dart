@@ -7,6 +7,31 @@ import 'package:xml/xml.dart';
 import 'sync_models.dart';
 import 'sync_provider.dart';
 
+/// 本机回环地址允许 http，方便本地测试与调试；其他地址必须 HTTPS。
+bool isLoopbackWebDavHost(String host) {
+  var h = host.trim().toLowerCase();
+  if (h.startsWith('[') && h.endsWith(']')) {
+    h = h.substring(1, h.length - 1);
+  }
+  return h == 'localhost' || h == '::1' || h.startsWith('127.');
+}
+
+/// WebDAV 地址校验：拒绝明文 HTTP 和缺少主机名的地址。
+String? webDavUrlValidationError(String raw) {
+  final value = raw.trim();
+  if (value.isEmpty) return 'WebDAV 地址不能为空';
+  final uri = Uri.tryParse(value);
+  if (uri == null || uri.host.isEmpty) return 'WebDAV 地址格式不对';
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme != 'https' && scheme != 'http') {
+    return 'WebDAV 地址要以 https:// 开头';
+  }
+  if (scheme == 'http' && !isLoopbackWebDavHost(uri.host)) {
+    return 'WebDAV 需要 HTTPS 地址（明文 HTTP 会暴露账号密码）';
+  }
+  return null;
+}
+
 /// WebDAV 配置：地址 + 账号 + 应用密码（坚果云/Nextcloud 都走这套）。
 class WebDavConfig {
   const WebDavConfig({
@@ -72,11 +97,40 @@ class WebDavSyncProvider implements SyncProvider, SyncPackageDeleter {
     return {'authorization': 'Basic $token'};
   }
 
-  Uri get directoryUri =>
-      Uri.parse('${config.normalizedBase}${config.directory}/');
+  Uri get directoryUri {
+    final uri = Uri.tryParse('${config.normalizedBase}${config.directory}/');
+    if (uri == null) {
+      throw const SyncIoException('WebDAV 地址或同步目录格式不对');
+    }
+    return uri;
+  }
 
   Uri fileUri(String deviceId) =>
       Uri.parse('${directoryUri}paper_space.$deviceId$suffix');
+
+  /// 每个真正发出的请求都校验协议和同源，防止旧配置、恶意 PROPFIND href
+  /// 把 Basic Auth 带到明文 HTTP 或其他站点。
+  Uri _requireSecureUri(Uri uri) {
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme != 'https' &&
+        !(scheme == 'http' && isLoopbackWebDavHost(uri.host))) {
+      throw const SyncIoException('WebDAV 需要 HTTPS 地址（明文 HTTP 会暴露账号密码）');
+    }
+    final base = Uri.tryParse(config.normalizedBase);
+    if (base == null || base.host.isEmpty) {
+      throw const SyncIoException('WebDAV 地址格式不对');
+    }
+    if (uri.host.toLowerCase() != base.host.toLowerCase() ||
+        _effectivePort(uri) != _effectivePort(base)) {
+      throw const SyncIoException('WebDAV 返回了其他站点的地址，已拒绝');
+    }
+    return uri;
+  }
+
+  static int _effectivePort(Uri uri) {
+    if (uri.hasPort) return uri.port;
+    return uri.scheme.toLowerCase() == 'https' ? 443 : 80;
+  }
 
   @override
   Future<bool> isReady() async {
@@ -110,7 +164,7 @@ class WebDavSyncProvider implements SyncProvider, SyncPackageDeleter {
   @override
   Future<void> writeLocal(String deviceId, String text) async {
     await _ensureDirectory();
-    final uri = fileUri(deviceId);
+    final uri = _requireSecureUri(fileUri(deviceId));
     late http.Response response;
     try {
       response = await _client
@@ -139,10 +193,11 @@ class WebDavSyncProvider implements SyncProvider, SyncPackageDeleter {
       throw const SyncFormatException('非法设备标识');
     }
     await _ensureDirectory();
+    final uri = _requireSecureUri(fileUri(deviceId));
     late http.Response response;
     try {
       response = await _client
-          .delete(fileUri(deviceId), headers: _authHeaders)
+          .delete(uri, headers: _authHeaders)
           .timeout(timeout);
     } on TimeoutException {
       throw const SyncIoException('WebDAV 删除旧同步包超时');
@@ -180,11 +235,12 @@ class WebDavSyncProvider implements SyncProvider, SyncPackageDeleter {
   }
 
   Future<List<String>> _list() async {
+    final uri = _requireSecureUri(directoryUri);
     late http.Response response;
     try {
       response = await _client
           .send(
-            http.Request('PROPFIND', directoryUri)
+            http.Request('PROPFIND', uri)
               ..headers.addAll({..._authHeaders, 'depth': '1'})
               ..body = _propfindBody,
           )
@@ -225,9 +281,12 @@ class WebDavSyncProvider implements SyncProvider, SyncPackageDeleter {
   }
 
   Future<String?> _get(Uri uri) async {
+    final secureUri = _requireSecureUri(uri);
     late http.Response response;
     try {
-      response = await _client.get(uri, headers: _authHeaders).timeout(timeout);
+      response = await _client
+          .get(secureUri, headers: _authHeaders)
+          .timeout(timeout);
     } on TimeoutException {
       throw const SyncIoException('WebDAV 读取超时');
     } on Exception {
@@ -244,10 +303,11 @@ class WebDavSyncProvider implements SyncProvider, SyncPackageDeleter {
   }
 
   Future<int> _propfind(Uri uri) async {
+    final secureUri = _requireSecureUri(uri);
     try {
       final response = await _client
           .send(
-            http.Request('PROPFIND', uri)
+            http.Request('PROPFIND', secureUri)
               ..headers.addAll({..._authHeaders, 'depth': '0'})
               ..body = _propfindBody,
           )
@@ -262,9 +322,10 @@ class WebDavSyncProvider implements SyncProvider, SyncPackageDeleter {
   }
 
   Future<int> _mkcol(Uri uri) async {
+    final secureUri = _requireSecureUri(uri);
     try {
       final response = await _client
-          .send(http.Request('MKCOL', uri)..headers.addAll(_authHeaders))
+          .send(http.Request('MKCOL', secureUri)..headers.addAll(_authHeaders))
           .timeout(timeout)
           .then(http.Response.fromStream);
       return response.statusCode;
@@ -278,18 +339,25 @@ class WebDavSyncProvider implements SyncProvider, SyncPackageDeleter {
   /// href 可能是绝对路径（/dav/paper_space/x.json）也可能带主机名。
   /// 以 / 开头的是「主机根路径」，要贴回 origin 而不是 base path，否则会重复一层 /dav/。
   Uri _resolve(String href) {
-    final parsed = Uri.parse(href);
-    if (parsed.hasScheme) return parsed;
+    Uri parsed;
+    try {
+      parsed = Uri.parse(href);
+    } on FormatException {
+      throw const SyncIoException('WebDAV 返回了非法地址');
+    }
+    if (parsed.hasScheme) return _requireSecureUri(parsed);
     final base = Uri.parse(config.normalizedBase);
     if (href.startsWith('/')) {
-      return Uri(
-        scheme: base.scheme,
-        host: base.host,
-        port: base.hasPort ? base.port : null,
-        path: href,
+      return _requireSecureUri(
+        Uri(
+          scheme: base.scheme,
+          host: base.host,
+          port: base.hasPort ? base.port : null,
+          path: href,
+        ),
       );
     }
-    return base.resolve(href);
+    return _requireSecureUri(base.resolve(href));
   }
 
   static const String _propfindBody = '''<?xml version="1.0" encoding="utf-8"?>

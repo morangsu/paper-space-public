@@ -14,6 +14,7 @@ import 'sync_passphrase.dart';
 import 'sync_provider.dart';
 import 'sync_service.dart';
 import 'sync_settings.dart';
+import 'webdav_sync_provider.dart';
 import 'package:paper_space/core/widgets/native_text_field.dart';
 
 /// /sync：三种介质的双向同步（附录 I / J）。
@@ -222,8 +223,9 @@ class _SyncPageState extends ConsumerState<SyncPage> {
 
   Future<void> _saveWebDav() async {
     final url = _url.text.trim();
-    if (!url.startsWith('http://') && !url.startsWith('https://')) {
-      _toast('WebDAV 地址要以 http(s):// 开头');
+    final urlError = webDavUrlValidationError(url);
+    if (urlError != null) {
+      _toast(urlError);
       return;
     }
     if (_user.text.trim().isEmpty || _password.text.isEmpty) {
@@ -554,12 +556,13 @@ class _SyncPageState extends ConsumerState<SyncPage> {
           ],
           if (medium == mediumWebDav) ...[
             Text(
-              '填 WebDAV 地址（坚果云填 https://dav.jianguoyun.com/dav/）、账号与应用密码；'
-              '账号只存本机数据库，密码存系统安全存储，不上传、不写日志。',
+              '填 WebDAV 地址（坚果云填 https://dav.jianguoyun.com/dav/），只支持 HTTPS；'
+              '账号与应用密码只存本机（密码存系统安全存储），不上传、不写日志。',
               style: TextStyle(fontSize: 11, height: 1.6, color: t.colors.hint),
             ),
             const SizedBox(height: 10),
             NativeTextField(
+              key: const ValueKey('sync-webdav-url'),
               controller: _url,
               keyboardType: TextInputType.url,
               decoration: const InputDecoration(
@@ -568,11 +571,13 @@ class _SyncPageState extends ConsumerState<SyncPage> {
             ),
             const SizedBox(height: 8),
             NativeTextField(
+              key: const ValueKey('sync-webdav-user'),
               controller: _user,
               decoration: const InputDecoration(hintText: '账号（邮箱）'),
             ),
             const SizedBox(height: 8),
             NativeTextField(
+              key: const ValueKey('sync-webdav-password'),
               controller: _password,
               native: false,
               obscureText: _obscurePassword,

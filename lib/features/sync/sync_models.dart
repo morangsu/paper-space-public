@@ -20,22 +20,25 @@ const String syncCipher = 'aes-gcm-256';
 
 /// 旧 PBKDF2 包默认迭代次数。
 const int syncPbkdf2Iterations = 210000;
-const int syncPbkdf2MaxIterations = 10000000;
+
+/// 只接受本版本实际会生成的 KDF 参数，避免同步目录里的恶意/异常包
+/// 用超大代价在输入口令前拖死旧设备。未来提升默认参数时同步提高这里。
+const int syncPbkdf2MaxIterations = syncPbkdf2Iterations;
 
 /// 新同步包的 Argon2id 默认参数（memory 单位 KiB）：64 MiB / 3 次 / 4 并行。
 const int syncArgon2MemoryKiB = 65536;
 const int syncArgon2Iterations = 3;
 const int syncArgon2Parallelism = 4;
-const int syncArgon2MaxMemoryKiB = 262144;
-const int syncArgon2MaxIterations = 10;
-const int syncArgon2MaxParallelism = 16;
+const int syncArgon2MaxMemoryKiB = syncArgon2MemoryKiB;
+const int syncArgon2MaxIterations = syncArgon2Iterations;
+const int syncArgon2MaxParallelism = syncArgon2Parallelism;
 
 /// 同步包 KDF 参数。新包默认 Argon2id；旧包仍以 PBKDF2 读取。
 class SyncKdfParams {
   const SyncKdfParams.pbkdf2({this.iterations = syncPbkdf2Iterations})
-      : algorithm = syncKdfPbkdf2,
-        memoryKiB = null,
-        parallelism = null;
+    : algorithm = syncKdfPbkdf2,
+      memoryKiB = null,
+      parallelism = null;
 
   const SyncKdfParams.argon2id({
     this.memoryKiB = syncArgon2MemoryKiB,

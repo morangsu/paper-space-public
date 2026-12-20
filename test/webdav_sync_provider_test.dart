@@ -16,6 +16,7 @@ class FakeDav {
   final bool requireAuth;
   final Map<String, String> files = {};
   final Set<String> dirs = {'/dav/'};
+  String? hrefOverride;
 
   late HttpServer _server;
   StreamSubscription<HttpRequest>? _sub;
@@ -59,6 +60,11 @@ class FakeDav {
             if (file.startsWith(dirPath) &&
                 !file.substring(dirPath.length).contains('/')) {
               body.write('<d:response><d:href>$file</d:href></d:response>');
+              if (hrefOverride != null) {
+                body.write(
+                  '<d:response><d:href>$hrefOverride</d:href></d:response>',
+                );
+              }
             }
           }
         }
@@ -189,6 +195,54 @@ void main() {
       config: config(user: '', password: ''),
     );
     expect(await empty.isReady(), isFalse);
+  });
+
+  test('WebDAV 地址只接受 HTTPS 或本机回环 http', () {
+    expect(webDavUrlValidationError('https://dav.example.com/dav/'), isNull);
+    expect(webDavUrlValidationError('http://127.0.0.1:1234/dav/'), isNull);
+    expect(
+      webDavUrlValidationError('http://dav.example.com/dav/'),
+      contains('HTTPS'),
+    );
+    expect(webDavUrlValidationError('ftp://dav.example.com/'), isNotNull);
+    expect(webDavUrlValidationError(''), isNotNull);
+  });
+
+  test('拒绝非本机 HTTP WebDAV 配置，不发请求', () async {
+    final insecure = WebDavSyncProvider(
+      config: const WebDavConfig(
+        baseUrl: 'http://dav.example.com/dav/',
+        username: 'u',
+        password: 'p',
+      ),
+    );
+    await expectLater(
+      insecure.writeLocal('dev-1', encodeSyncEnvelope(envelope())),
+      throwsA(
+        isA<SyncIoException>().having(
+          (e) => e.message,
+          'message',
+          contains('HTTPS'),
+        ),
+      ),
+    );
+  });
+
+  test('拒绝目录响应中指向其他站点的 href', () async {
+    dav.files['/dav/paper_space/paper_space.dev-1.sync.json'] =
+        encodeSyncEnvelope(envelope());
+    dav.hrefOverride =
+        'https://evil.example/dav/paper_space/paper_space.dev-1.sync.json';
+    await expectLater(
+      provider.readAll(),
+      throwsA(
+        isA<SyncIoException>().having(
+          (e) => e.message,
+          'message',
+          contains('其他站点'),
+        ),
+      ),
+    );
   });
 
   test('按设备 ID 删除旧包（不存在视为成功，非法 ID 拒绝）', () async {

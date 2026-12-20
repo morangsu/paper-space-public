@@ -111,29 +111,19 @@ class HostSyncProvider implements SyncProvider, SyncPackageDeleter {
     final encoded = segments.map(Uri.encodeComponent).join('/');
     final query = <String, String>{
       if (ref != null && ref.isNotEmpty) 'ref': ref,
-      if (config.host == syncHostGitee) 'access_token': config.token,
     };
     return Uri.parse('${config.apiBase}/repos/$encoded')
         .replace(queryParameters: query.isEmpty ? null : query);
   }
 
   Uri _repoUri() =>
-      Uri.parse('${config.apiBase}/repos/${config.normalizedRepo}').replace(
-        queryParameters: config.host == syncHostGitee
-            ? {'access_token': config.token}
-            : null,
-      );
+      Uri.parse('${config.apiBase}/repos/${config.normalizedRepo}');
 
   Future<bool> _branchExists(String branch) async {
     final repo = config.normalizedRepo;
-    final uri =
-        Uri.parse(
-          '${config.apiBase}/repos/$repo/branches/${Uri.encodeComponent(branch)}',
-        ).replace(
-          queryParameters: config.host == syncHostGitee
-              ? {'access_token': config.token}
-              : null,
-        );
+    final uri = Uri.parse(
+      '${config.apiBase}/repos/$repo/branches/${Uri.encodeComponent(branch)}',
+    );
     try {
       final response = await _getWithRetry(uri, headers: _headers);
       if (response.statusCode == 401 || response.statusCode == 403) {
@@ -163,10 +153,7 @@ class HostSyncProvider implements SyncProvider, SyncPackageDeleter {
       }
       if (response.statusCode == 404) {
         // 目录可能还没建；但分支名写错也要明确判为不可用。
-        final repoResponse = await _getWithRetry(
-          _repoUri(),
-          headers: _headers,
-        );
+        final repoResponse = await _getWithRetry(_repoUri(), headers: _headers);
         if (repoResponse.statusCode == 401 || repoResponse.statusCode == 403) {
           throw SyncAuthException('$_label 拒绝了 Token，或 Token 没有读该仓库的权限');
         }
@@ -454,7 +441,6 @@ class HostSyncProvider implements SyncProvider, SyncPackageDeleter {
       'content': content,
       'branch': branch,
       'sha': ?sha,
-      if (config.host == syncHostGitee) 'access_token': config.token,
     });
     final headers = {
       ..._headers,

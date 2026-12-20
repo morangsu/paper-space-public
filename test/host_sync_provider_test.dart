@@ -42,6 +42,7 @@ class FakeHost {
   final Map<String, String> shas = {};
   final List<Map<String, dynamic>> writes = [];
   final List<String> deletes = [];
+  final List<Uri> requests = [];
   int conflictOnceOnPut = 0;
   late HttpServer _server;
 
@@ -62,9 +63,9 @@ class FakeHost {
   }
 
   Future<void> _handle(HttpRequest request) async {
+    requests.add(request.uri);
     final auth = request.headers.value('authorization') ?? '';
-    final queryToken = request.uri.queryParameters['access_token'] ?? '';
-    if (auth != 'Bearer $requiredToken' && queryToken != requiredToken) {
+    if (auth != 'Bearer $requiredToken') {
       _json(request.response, 401, {'message': 'bad credentials'});
       return;
     }
@@ -276,17 +277,28 @@ void main() {
       expect(all.map((p) => p.info.deviceId).toList(), ['dev-2', 'dev-1']);
     });
 
-    test('Gitee 新建用 POST、更新用 PUT，Token 走查询参数', () async {
+    test('Gitee 新建用 POST、更新用 PUT，Token 只走 Authorization 头', () async {
       final provider = giteeProvider();
       await provider.writeLocal('dev-1', _samplePackage());
       expect(gitee.writes.single['method'], 'POST');
       expect(gitee.writes.single['path'], 'sync/paper_space.dev-1.sync.json');
+      expect(
+        (gitee.writes.single['body'] as Map).containsKey('access_token'),
+        isFalse,
+      );
       await provider.writeLocal(
         'dev-1',
         _samplePackage(exportedAt: DateTime.utc(2026, 12, 16, 9)),
       );
       expect(gitee.writes.last['method'], 'PUT');
       expect((gitee.writes.last['body'] as Map)['sha'], 'sha-1');
+      expect(
+        gitee.requests.every(
+          (uri) => !uri.queryParameters.containsKey('access_token'),
+        ),
+        isTrue,
+        reason: 'Token 不应出现在 URL 查询参数中',
+      );
     });
 
     test('Gitee 读取 contents 响应中的 base64 content', () async {
