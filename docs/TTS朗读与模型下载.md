@@ -91,6 +91,7 @@
 - `flutter test --no-pub` → **831 通过 / 4 跳过**（2026-12-20 v3.24 加固后；4 个 live 用例默认跳过：真实 WebDAV / GitHub / Gitee / 主数据同步；live 用例已另用临时仓库/WebDAV 实测通过）；TTS 相关新增 45 条；模型下载取消/续传/空间预检 3 条 + 继续下载文案 1 条 + 完整 `.part` 直接安装/校验失败重下 2 条；旧 `tts_engine=edge` 回退 1 条；另有依赖/构建 2 条、Bug 回归 4 条、刷题布局 1 条、Markdown 5 条、模拟考 3 条、备份提醒 3 条。LGPL 专项测试已随 Edge 移除删除。
 - 本地 release 构建（2026-12-19 晚，发布收口 + Kokoro 修复 + AI 显示修正）：`flutter build apk --release --no-pub` 成功，APK **92.3MB / 96,828,487 字节**（SHA-256 `f327a7c8…`），版本 `3.23.0+32`，正式 release 签名 `25b3dbfc…`，只含 arm64-v8a；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；APK 内已无 `LICENSES/` assets；构建已启用 AGP Built-in Kotlin，不再输出 KGP 警告。
 - Azure SSML 计费优化（2026-12-20，v3.24）：`third_party/flutter_azure_tts` 本地补丁在默认语速 1.0 时省略 `<prosody>`；`test/azure_tts_ssml_test.dart` 断言默认语速不含 prosody、非 1.0 仍保留；手机真机默认语速 Azure 合成成功生成 25,920 字节 MP3（`tts_cache`）。
+- Azure 变速真机（2026-12-20，v3.24）：vivo V2148A 将语速调到 1.5× 后点「试听当前引擎」，Azure 真实合成生成 **22,464 字节** MP3（默认 1.0× 为 25,920 字节），无 `TtsException` / `E/flutter`；测试后语速已恢复 1.0×。
 - Kokoro 模型安装原子化（2026-12-20，v3.24）：同目录 staging + backup 替换与中断恢复；`test/sherpa_model_manager_test.dart` 新增 2 条（内容不完整的新包保留旧模型、backup/staging 遗留现场恢复旧模型）。
 - Kokoro 修复：真机反馈「模型下载完成后导入前闪退」。根因是 bzip2 解压 147MB→约 215MB 在 UI isolate 执行导致 ANR；改为 `Isolate.run` 后台解压、清理残留 `extract_*` 目录、完整 `.part` 校验通过后直接安装。vivo 真机重新安装修复包后模型安装成功、中文/英文试听生成 WAV（79,372 / 76,268 字节）、无崩溃。
 - vivo V2148A（Android 13）实测：
@@ -103,7 +104,7 @@
 
 ## 6 未验证 / 后续
 
-- Azure 真实合成已由用户用真实 Key 验证通过（2026-12-19）；「保存并测试连接」已实现并通过组件单测。Edge 在线引擎已移除。
+- Azure 真实合成已由用户用真实 Key 验证通过（2026-12-19）；v3.24 手机端默认语速 1.0× 与 1.5× 真机合成均已验证；「保存并测试连接」已实现并通过组件单测。Edge 在线引擎已移除。
 - 模型下载已在真机集成测试中走完按钮/进度/成功文案/安装状态与 SHA-256；模型导入的 `FilePicker` UI 仍未在真机走；官方源直连不作为可靠路径。
 - 用户已人工听辨系统语音、Azure、Kokoro 中文/英文、复习自动朗读与听写（Azure）通过；人工听辨步骤见 [`docs/发布前验证与人工听辨清单.md`](发布前验证与人工听辨清单.md) §3；华为平板已安装 3.23.0+32 并冷启动通过。
 - 默写/听写已实现并通过主机单测/组件测试及真机单页冒烟；尚未做完整真机 UI 走查（输入法、窄屏键盘遮挡、混合复习页）与人工听辨。
