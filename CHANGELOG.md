@@ -1,5 +1,21 @@
 # 更新记录
 
+## 未发布（pending，v3.24.0 发布后审查修复）
+
+**Bug 与安全修复（2026-12-20，待发布）**
+
+- 修复 `MediaStore` 路径穿越：`media:../...` 不再能读取/删除/写入 `media/` 目录外的文件；新增回归测试。
+- 修复练习打印版 HTML 图片注入：仅接受 png/jpeg/gif/webp 的 base64 data URL 并转义输出；导入侧同步收紧；新增回归测试。
+- 备份导出排除 WebDAV 地址/账号与 AI 自定义 Base URL；恢复过程跳过全部 `backupExcludedSettingKeys`（含旧备份中的密码/设备身份/同步配置）；新增回归测试。
+- AI Base URL 强制 HTTPS（仅本机回环允许 http，拒绝 userinfo），客户端与设置页双校验；新增测试。
+- Azure Region 只允许字母/数字/连字符；SSML 文本做 XML 转义；新增测试。
+- 练习 CSV 导出中和 `= + - @` 公式注入；新增测试。
+- WebDAV/AI 回环判定修正 `127.*` 前缀绕过，改为严格 IPv4 回环判断。
+- Android manifest 移除未使用的 `RECORD_AUDIO`、`WRITE_EXTERNAL_STORAGE`、`READ_EXTERNAL_STORAGE` 权限（由 camera_android_camerax 带入）；`aapt2` 已验证。
+- `NativeTextField` 的平台通道调用统一捕获 `MissingPluginException`/`PlatformException`，避免 view 销毁竞态产生未处理异步异常。
+- 验证：`flutter analyze --no-pub` No issues；`dart analyze --fatal-infos lib test` No issues；`flutter test --no-pub --coverage` **839 通过 / 4 跳过**；覆盖率 **66.3%**；release 构建通过（审计包 96,893,915 字节，SHA-256 `2497c445…`，未发布）。
+- 详细记录见 [`docs/Bug与安全检查-v3.24.md`](docs/Bug与安全检查-v3.24.md)。
+
 ## 3.24.0 — 2026-12-20
 
 **手写笔输入（v3.24 开发中，2026-12-20）**
