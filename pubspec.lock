@@ -488,10 +488,9 @@ packages:
   flutter_azure_tts:
     dependency: "direct main"
     description:
-      name: flutter_azure_tts
-      sha256: "130b1bb36de0ef5e090d76d172920b63e7381fd85eb6acf76a2cbbc6de2859ea"
-      url: "https://pub.flutter-io.cn"
-    source: hosted
+      path: "third_party/flutter_azure_tts"
+      relative: true
+    source: path
     version: "1.0.0"
   flutter_driver:
     dependency: transitive

@@ -122,6 +122,8 @@ dependency_overrides:
     path: third_party/flutter_onnxruntime
   audioplayers_android:
     path: third_party/audioplayers_android
+  flutter_azure_tts:
+    path: third_party/flutter_azure_tts
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

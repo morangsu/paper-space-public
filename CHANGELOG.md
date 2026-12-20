@@ -10,6 +10,13 @@
 - 验证：`flutter analyze --no-pub` No issues；`flutter test --no-pub` **821 通过 / 4 跳过**；华为 DBY-W09 原生 EditText 真实 M-Pencil 有笔迹有文字，`NativeTextField` 搜索框/卡片正面模拟手写出现笔迹与文字「一」。详见 `docs/手写笔输入.md`。
 - CI：workflow_dispatch run `50582274866`（head `4cec608`）`analyze-and-test` / `build-release-apk` 均 success；pending 构建 96,893,951 字节，SHA-256 `7ee0c176…`。
 
+**Azure TTS 计费优化（v3.24，2026-12-20）**
+
+- `third_party/flutter_azure_tts` 本地补丁：默认语速 1.0 时 SSML 省略 `<prosody>`（Azure 只对 `<speak>`/`<voice>` 免计费，每次约省 30 个计费字符）；非 1.0 语速仍保留 `<prosody rate='...'>`。
+- 新增 `test/azure_tts_ssml_test.dart` 2 条断言；全量 `flutter analyze --no-pub` No issues，`flutter test --no-pub` **823 通过 / 4 跳过**。
+- 真机验证：vivo V2148A 默认语速 Azure 合成成功生成 25,920 字节 MP3；1.5× 等非默认语速由 SSML 单测覆盖。
+- 文档：`docs/v3.24-待办.md` 标记完成，`docs/TTS朗读与模型下载.md`、`third_party/README.md`、`THIRD_PARTY_NOTICES.md` 同步说明。
+
 ## 3.23.0 — 2026-12-20
 
 **发布收口与 3.23.0 候选包**

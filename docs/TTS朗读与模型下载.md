@@ -8,7 +8,7 @@
 | 引擎 | 依赖 | 默认 | 行为与边界 |
 |---|---|---|---|
 | 系统语音 | `flutter_tts 4.2.5` | 是 | 调用设备 TTS，零包体、可离线（取决于系统音色）；中文音色和离线属性因设备而异 |
-| Azure 在线 | `flutter_azure_tts 1.0.0` | 否 | Azure Speech 神经语音；用户自带 Key/Region；Key 存 `flutter_secure_storage`；按 Azure 字符计费 |
+| Azure 在线 | `flutter_azure_tts 1.0.0`（本地补丁） | 否 | Azure Speech 神经语音；用户自带 Key/Region；Key 存 `flutter_secure_storage`；按 Azure 字符计费；默认语速 1.0 时 SSML 省略 `<prosody>`，每次约省 30 个计费字符 |
 | Kokoro 离线 | `sherpa_onnx 2.0.4` + 模型 | 否 | 本地 Kokoro v1.1-zh int8（中文 + 英文，103 音色）；模型不随 APK 打包，必须由用户触发下载/导入 |
 
 - 默认**关闭朗读**；首次使用需在「设置 → 朗读与听写」打开总开关。
@@ -90,6 +90,7 @@
 - `flutter analyze --no-pub` → No issues。
 - `flutter test --no-pub` → **820 通过 / 4 跳过**（4 个 live 用例默认跳过：真实 WebDAV / GitHub / Gitee / 主数据同步；live 用例已另用临时仓库/WebDAV 实测通过）；TTS 相关新增 45 条；模型下载取消/续传/空间预检 3 条 + 继续下载文案 1 条 + 完整 `.part` 直接安装/校验失败重下 2 条；旧 `tts_engine=edge` 回退 1 条；另有依赖/构建 2 条、Bug 回归 4 条、刷题布局 1 条、Markdown 5 条、模拟考 3 条、备份提醒 3 条。LGPL 专项测试已随 Edge 移除删除。
 - 本地 release 构建（2026-12-19 晚，发布收口 + Kokoro 修复 + AI 显示修正）：`flutter build apk --release --no-pub` 成功，APK **92.3MB / 96,828,487 字节**（SHA-256 `f327a7c8…`），版本 `3.23.0+32`，正式 release 签名 `25b3dbfc…`，只含 arm64-v8a；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；APK 内已无 `LICENSES/` assets；构建已启用 AGP Built-in Kotlin，不再输出 KGP 警告。
+- Azure SSML 计费优化（2026-12-20，v3.24）：`third_party/flutter_azure_tts` 本地补丁在默认语速 1.0 时省略 `<prosody>`；`test/azure_tts_ssml_test.dart` 断言默认语速不含 prosody、非 1.0 仍保留；手机真机默认语速 Azure 合成成功生成 25,920 字节 MP3（`tts_cache`）。
 - Kokoro 修复：真机反馈「模型下载完成后导入前闪退」。根因是 bzip2 解压 147MB→约 215MB 在 UI isolate 执行导致 ANR；改为 `Isolate.run` 后台解压、清理残留 `extract_*` 目录、完整 `.part` 校验通过后直接安装。vivo 真机重新安装修复包后模型安装成功、中文/英文试听生成 WAV（79,372 / 76,268 字节）、无崩溃。
 - vivo V2148A（Android 13）实测：
   - 最终包同签名覆盖安装，启动进入总览，无崩溃；

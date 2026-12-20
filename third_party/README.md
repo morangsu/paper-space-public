@@ -10,6 +10,7 @@ Built-in Kotlin（去掉显式 `apply plugin: 'kotlin-android'`，改用
 | `rusto_flutter/` | `rusto_flutter` (byrizki/rusto-rs) | 0.4.1 | 见包内 LICENSE | 同上；`librusto.so` 仍由 `android/app/src/main/jniLibs/arm64-v8a/` 手工提供 |
 | `flutter_onnxruntime/` | `flutter_onnxruntime` (masicai/flutter_onnxruntime) | 1.10.0 | MIT | 移除条件 KGP 应用；保留原 Kotlin/ORT 配置 |
 | `audioplayers_android/` | `audioplayers_android` (bluefireteam/audioplayers) | 5.3.0 | MIT | 移除仅用于插件自身单测的旧 `android-junit5` Gradle 插件，兼容 AGP 9 新 DSL |
+| `flutter_azure_tts/` | `flutter_azure_tts` (ghuyfel/flutter_azure_tts) | 1.0.0 | MIT | SSML 默认语速 1.0 时省略 `<prosody>`，减少 Azure 计费字符（仅改 `lib/src/ssml/ssml.dart`） |
 
 
 ## 为什么需要
@@ -25,6 +26,6 @@ Built-in Kotlin（去掉显式 `apply plugin: 'kotlin-android'`，改用
 
 1. 升级任一插件前，先检查上游是否已发布 Built-in Kotlin 兼容版；若已兼容，删除本目录对应副本和
    `pubspec.yaml` 的 `dependency_overrides`，回到官方 pub 版本。
-2. 升级时只改 `android/build.gradle`，不要改业务代码；保留包内 LICENSE 与 CHANGELOG。
+2. 升级时只做必要的构建/协议补丁（如 `android/build.gradle`、Azure SSML 计费优化），不要改无关业务代码；保留包内 LICENSE 与 CHANGELOG。
 3. 每次升级后运行 `flutter analyze --no-pub`、`flutter test --no-pub`、
    `flutter build apk --release --no-pub`，并确认构建输出不再出现 KGP 警告。
