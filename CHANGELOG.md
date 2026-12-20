@@ -16,6 +16,7 @@
 - 新增 `test/azure_tts_ssml_test.dart` 2 条断言；全量 `flutter analyze --no-pub` No issues，`flutter test --no-pub` **823 通过 / 4 跳过**。
 - 真机验证：vivo V2148A 默认语速 Azure 合成成功生成 25,920 字节 MP3；1.5× 等非默认语速由 SSML 单测覆盖。
 - 文档：`docs/v3.24-待办.md` 标记完成，`docs/TTS朗读与模型下载.md`、`third_party/README.md`、`THIRD_PARTY_NOTICES.md` 同步说明。
+- CI：workflow_dispatch run `50585076317`（head `d01a940`）`analyze-and-test` / `build-release-apk` 均 success。
 
 ## 3.23.0 — 2026-12-20
 
