@@ -321,4 +321,25 @@ void main() {
     expect(loaded.ttsAzureRegion, 'eastasia');
     expect(find.text('Azure 连接成功，读到 1 个音色'), findsOneWidget);
   });
+
+  testWidgets('Azure Region 非法时拒绝保存和测试，不发请求', (tester) async {
+    final h = await _pump(tester);
+    await _selectEngine(tester, 'Azure 在线');
+    await tester.tap(find.text('同意并开启'));
+    await tester.pumpAndSettle();
+    final region = find.byKey(const ValueKey('tts-azure-region-field'));
+    final key = find.byKey(const ValueKey('tts-azure-key-field'));
+    await _scrollTo(tester, region);
+    await tester.enterText(region, 'evil.example/path');
+    await tester.enterText(key, 'secret-azure-key');
+    final test = find.byKey(const ValueKey('tts-azure-test'));
+    await _scrollTo(tester, test);
+    await tester.tap(test);
+    await tester.pumpAndSettle();
+    expect(h.tts.loadVoicesCalls, 0);
+    expect(await h.secrets.readAzureKey(), isNull);
+    final loaded = await h.container.read(settingsRepositoryProvider).load();
+    expect(loaded.ttsAzureRegion, isEmpty);
+    expect(find.textContaining('Azure Region 格式不对'), findsWidgets);
+  });
 }

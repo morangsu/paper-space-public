@@ -668,7 +668,10 @@ class RestoreService {
       final key = _str(row, 'key');
       var value = _str(row, 'value');
       if (key == null || value == null) continue;
-      if (_uiOnlySettings.contains(key)) continue;
+      if (_uiOnlySettings.contains(key) ||
+          backupExcludedSettingKeys.contains(key)) {
+        continue;
+      }
       if (key == 'current_deck_id') {
         final oldDeckId = int.tryParse(value);
         final mapped = oldDeckId == null ? null : deckMap[oldDeckId];

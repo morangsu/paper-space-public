@@ -36,6 +36,10 @@ const int backupSchemaVersion = 8;
 /// 注：AI 云端密钥不在库里（走 Keystore），因此不在此列。
 const Set<String> backupExcludedSettingKeys = {
   'sync_webdav_password',
+  // WebDAV 地址/账号属于本机同步配置，且自定义地址恢复后可能把用户后续输入的密码
+  // 引导到非预期端点；与 GitHub/Gitee 的仓库配置一样不随备份带走。
+  'sync_webdav_url',
+  'sync_webdav_user',
   // GitHub/Gitee 的 Token 走安全存储；仓库/分支/目录是本机同步配置，不随备份带走。
   'sync_github_repo',
   'sync_github_branch',
@@ -54,6 +58,9 @@ const Set<String> backupExcludedSettingKeys = {
   'sync_auto_sync',
   'sync_incremental',
   'sync_push_state_v1',
+  // 云端 AI 的自定义 Base URL 与本机 Key 绑定；密钥本身不在备份里，端点也不应被
+  // 外部备份静默改写（否则用户在新机填入 Key 时可能把 Key 发到非预期地址）。
+  'ai_cloud_base_url',
 };
 
 class BackupManifest {

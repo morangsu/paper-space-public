@@ -1,11 +1,12 @@
 # 纸间 · PaperSpace
 
-本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.24.0+33**（正式发布 v3.24.0；后续开发在 `pending`）。Android 单 module、单包名
+本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.24.1+34**（`pending` 待发布；最新正式发布 v3.24.0）。Android 单 module、单包名
 `io.github.morangsu.paperspace`、显示名「纸间」、minSdk 24。
 
 正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（当前发布 v3.24.0 / 3.24.0+33，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
 
 > **v3.24.0（已发布）**：原生 `EditText` 手写输入；Azure TTS 默认语速省略 `<prosody>` 计费优化；同步安全加固（WebDAV 仅 HTTPS、Gitee Token 仅走请求头、KDF 参数上限收紧）；Kokoro 模型安装 staging + 回滚；CI 增加覆盖率门禁（`lib/**` 剔除生成代码 ≥65%）。
+> **v3.24.1（pending，待发布）**：发布后审查修复，见 [Bug 与安全检查](docs/Bug与安全检查-v3.24.md)（媒体路径穿越、HTML/CSV/SSML 注入、AI/Azure 端点校验、备份恢复排除键、未使用权限移除等）。
 
 ## 功能概览（按版本分块）
 
@@ -214,6 +215,7 @@ git switch main && git pull --ff-only
 - 发布前验证：[发布前验证与人工听辨清单](docs/发布前验证与人工听辨清单.md)、[Bug 检查记录](docs/Bug检查记录-v3.23.md)
 - 发布收口：[设计冻结声明](docs/设计冻结-v3.23.md)
 - 当前开发与加固：[v3.24 交接](docs/交接-v3.24.md)、[软件成熟度评估（v3.24）](docs/软件成熟度评估-v3.24.md)
+- 发布后审查：[Bug 与安全检查（v3.24）](docs/Bug与安全检查-v3.24.md)
 - FSRS 参数：[FSRS 参数优化（自定义权重与实验性优化器）](docs/FSRS参数优化.md)、[spike 报告](docs/FSRS参数优化-spike报告.md)
 - 设计文档：`../学习复习App-技术设计文档.md`（末尾「附录 A：M1a 落地记录」记录本轮落地差异）
 - 视觉真相源：`../design/prototypes/v1/index.html`（frozen-verified，14/14）

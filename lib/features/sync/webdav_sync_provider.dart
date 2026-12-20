@@ -13,7 +13,15 @@ bool isLoopbackWebDavHost(String host) {
   if (h.startsWith('[') && h.endsWith(']')) {
     h = h.substring(1, h.length - 1);
   }
-  return h == 'localhost' || h == '::1' || h.startsWith('127.');
+  if (h == 'localhost' || h == '::1') return true;
+  final parts = h.split('.');
+  if (parts.length != 4) return false;
+  for (final part in parts) {
+    if (part.isEmpty || !RegExp(r'^\d{1,3}$').hasMatch(part)) return false;
+    final n = int.parse(part);
+    if (n < 0 || n > 255) return false;
+  }
+  return parts[0] == '127';
 }
 
 /// WebDAV 地址校验：拒绝明文 HTTP 和缺少主机名的地址。

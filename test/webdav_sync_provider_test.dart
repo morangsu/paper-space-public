@@ -204,6 +204,10 @@ void main() {
       webDavUrlValidationError('http://dav.example.com/dav/'),
       contains('HTTPS'),
     );
+    expect(
+      webDavUrlValidationError('http://127.0.0.1.evil.example/dav/'),
+      contains('HTTPS'),
+    );
     expect(webDavUrlValidationError('ftp://dav.example.com/'), isNotNull);
     expect(webDavUrlValidationError(''), isNotNull);
   });

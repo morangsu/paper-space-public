@@ -125,6 +125,47 @@ void main() {
       expect(seen.path, '/v1/chat/completions');
     });
 
+    test('拒绝非本机 http Base URL，不发出携带 Key 的请求', () async {
+      var requested = false;
+      final client = OpenAiCompatibleClient(
+        baseUrl: 'http://api.example.com/v1',
+        httpClient: MockClient((request) async {
+          requested = true;
+          return http.Response('', 200);
+        }),
+      );
+      await expectLater(
+        client.complete(
+          AiChatRequest(plan: _plan(), userMessage: 'q', model: 'm'),
+          apiKey: 'sk-secret',
+        ),
+        throwsA(
+          isA<AiClientError>().having(
+            (e) => e.message,
+            'message',
+            contains('HTTPS'),
+          ),
+        ),
+      );
+      expect(requested, isFalse);
+    });
+
+    test('Base URL 校验：https 与回环 http 允许，其它 http/账号密码拒绝', () {
+      expect(aiBaseUrlValidationError('https://api.example.com/v1'), isNull);
+      expect(aiBaseUrlValidationError('http://127.0.0.1:9/v1'), isNull);
+      expect(aiBaseUrlValidationError('http://api.example.com/v1'), isNotNull);
+      expect(
+        aiBaseUrlValidationError('http://127.0.0.1.evil.example/v1'),
+        isNotNull,
+      );
+      expect(aiBaseUrlValidationError('ftp://api.example.com/v1'), isNotNull);
+      expect(
+        aiBaseUrlValidationError('https://user:pass@api.example.com/v1'),
+        isNotNull,
+      );
+      expect(aiBaseUrlValidationError(''), isNotNull);
+    });
+
     test('末尾多余斜杠会被去掉', () async {
       late Uri seen;
       final client = OpenAiCompatibleClient(

@@ -27,4 +27,10 @@ void main() {
     final ssml = Ssml(voice: _voice(), text: '你好', speed: 1.5).buildSsml;
     expect(ssml, contains("<prosody rate='1.5'>你好</prosody>"));
   });
+
+  test('SSML 文本转义 XML 特殊字符', () {
+    final ssml = Ssml(voice: _voice(), text: 'A&B <C>', speed: 1.0).buildSsml;
+    expect(ssml, contains('>A&amp;B &lt;C&gt;</voice>'));
+    expect(ssml, isNot(contains('A&B')));
+  });
 }

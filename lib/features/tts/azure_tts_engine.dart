@@ -6,6 +6,15 @@ import 'package:flutter_azure_tts/flutter_azure_tts.dart';
 import 'tts_engine.dart';
 import 'tts_models.dart';
 
+final RegExp _azureRegionPattern = RegExp(
+  r'^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$',
+);
+
+/// Azure 区域名只允许字母、数字和连字符；Regi. 会拼进请求主机名，
+/// 不能放行斜杠、`@`、空白等可能改变 URL 解析的字符。
+bool isValidAzureRegion(String region) =>
+    _azureRegionPattern.hasMatch(region.trim());
+
 /// Microsoft Azure 官方神经语音（社区 Dart 封装，不走 Azure SDK）。
 ///
 /// Key 与 Region 由 TtsService 传入；Key 只存 secure storage，这里只在内存中使用。
@@ -26,6 +35,9 @@ class AzureTtsEngine implements TtsSynthEngine {
     final region = options.region.trim();
     if (key.isEmpty || region.isEmpty) {
       throw const TtsException('请先在「朗读与听写」中填写并保存 Azure Key 与 Region');
+    }
+    if (!isValidAzureRegion(region)) {
+      throw const TtsException('Azure Region 格式不对（只允许字母、数字和连字符）');
     }
     final fingerprint = _fingerprint(region, key);
     if (_initializedFor == fingerprint) return;
