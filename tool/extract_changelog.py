@@ -12,8 +12,10 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def extract_notes(changelog: str, version: str) -> str:
     version = version.lstrip("v")
+    # 正式小节标题一般是 `## X.Y.Z — 日期`；也兼容历史 pending 标题
+    # `## X.Y.Z+N（pending，待发布）`，但禁止前缀误匹配 `X.Y.10`。
     pattern = re.compile(
-        rf"^##\s+{re.escape(version)}(?:\s|$).*?(?=^##\s|\Z)",
+        rf"^##\s+{re.escape(version)}(?=[+\s]|$).*?(?=^##\s|\Z)",
         re.MULTILINE | re.DOTALL,
     )
     match = pattern.search(changelog)
