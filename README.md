@@ -170,30 +170,39 @@ Gradle 仓库配置为「阿里云/腾讯镜像 → storage.googleapis.com/downl
 ## 发版（release）
 
 - 当前正式 APK：<https://github.com/morangsu/paper-space-public/releases/latest>（`v3.24.1` / `3.24.1+34`，96,893,915 字节，SHA-256 `111e1b59…`，arm64-v8a，release 签名证书 SHA-256 `25b3dbfc…`；校验和文件随 Release 附件发布）。
+- **自动发布**：在 `pending` 更新 `pubspec.yaml` 与 `CHANGELOG.md`（`## X.Y.Z — YYYY-MM-DD` 小节）→ `pending → main` PR 通过全部必需检查并合并 → 在 `main` 打 tag 并推送：
+
+```bash
+git tag -a vX.Y.Z -m "vX.Y.Z"
+git push origin vX.Y.Z
+```
+
+  `Release` workflow 使用 environment `release` 中的加密签名 Secrets，自动构建正式签名 APK、运行 `tool/verify_release_apk.py` 校验并生成 `.sha256` / `release-manifest.json`，随后创建或更新 GitHub Release。完整流程、Secrets 名称与校验项见 [仓库安全与发布自动化](docs/仓库安全与发布自动化.md)。
 - 本地重新构建：
 
 ```bash
 bash tool/init_release_keystore.sh     # 仅首次：生成仓库外的 keystore + android/key.properties
 export PUB_HOSTED_URL=https://pub.flutter-io.cn
 flutter build apk --release --no-pub   # 产物 build/app/outputs/flutter-apk/app-release.apk
+python3 tool/verify_release_apk.py build/app/outputs/flutter-apk/app-release.apk --tag vX.Y.Z --out-dir dist
 ```
 
 签名材料都在仓库外（`../.secrets/paper_space/`）；`android/key.properties`、`*.jks` 已 gitignore，
 缺少它们时自动回退 debug 签名，保证 clone 下来即可 `flutter run`。
-CI 的 `build-release-apk` 使用 debug 签名回退，仅作编译校验；对外发布的 APK 必须使用正式 release keystore 签名并在发布前验证签名。
+PR 的 `build-release-apk` 使用 debug 签名回退，仅作编译校验；对外发布的 APK 只能由 `release.yml` 使用正式 release keystore 签名并通过 `tool/verify_release_apk.py` 校验（证书、版本、SDK、ABI、权限与 `allowBackup`）。
 当前 `pending` 交接与未验证项见 `docs/交接-v3.24.md`；v3.23 发布记录见 `docs/交接-v3.23.md`，v3.22.0 发布清单见 `docs/交接-v3.22.md`，更早的版本级发布说明见 `docs/交接-v3.21.md`、`docs/V1-发布说明.md` 与 `CHANGELOG.md`。
 
 ## 分支与 CI
 
-- `main`：稳定支。**只接受来自 `pending` 的 PR 合并**，不直推。
+- `main`：稳定支。**只接受来自同仓库 `pending` 的 PR 合并**，已启用分支保护（`enforce_admins=true`）：要求分支与 `main` 最新提交同步、通过四个必需检查并解决全部讨论；禁止 force push 与删除分支。`v*` tag 由 `protect-release-tags` ruleset 禁止移动/删除。
 - `pending`：日常开发支。改动先提交到这里，CI 绿了再开 PR 合回 `main`。
 - `ci.yml`：
-  - push 到 `main`/`pending`（仅文档/说明改动不触发）：`analyze-and-test`（`flutter analyze` + 带覆盖率的 `flutter test` + `tool/check_coverage.py` 门禁，当前 831 通过 / 4 跳过，约 5–6 分钟）；
-  - 向 `main` 发 PR 或手动 `workflow_dispatch`：额外运行 `build-release-apk`（release 构建校验，CI 内回退 debug 签名；不上传 artifact，避免占用 Actions 存储额度）。
-- `guard-main.yml`：推 `main` 时校验该提交必须关联一个源分支为 `pending` 的 PR，否则标红。
-
-> 仓库转为 public 后，可在 Settings → Branches / Rulesets 为 `main` 配置 required checks（如 `analyze-and-test`）；
-> `guard-main` 保留作双保险。public 仓库的标准 GitHub-hosted runner 分钟数免费。
+  - push 到 `main`/`pending`（仅文档/说明改动不触发）：`analyze-and-test`（Python 工具语法检查 + `flutter analyze` + 带覆盖率的 `flutter test` + `tool/check_coverage.py` ≥65% 门禁，当前 839 通过 / 4 跳过）；
+  - 目标为 `main` 的 PR 不设路径过滤，运行 `analyze-and-test`、`build-release-apk`（release 编译校验，回退 debug 签名）与 `dependency-review`（高危依赖漏洞失败）；
+  - 手动 `workflow_dispatch`：`analyze-and-test` + `build-release-apk`。
+- `guard-main.yml`：在 PR（目标 `main`）与 push `main` 两处校验来源必须是**同仓库** `pending` 分支，否则失败；PR 阶段即作为必需检查阻止违规合并。
+- `release.yml`：推送 `vX.Y.Z` tag 自动构建正式签名 APK、校验并发布 GitHub Release；`workflow_dispatch` 默认 `dry_run=true` 只复验不发布。
+- 必需检查：`analyze-and-test`、`build-release-apk`、`dependency-review`、`guard-main`。Actions 固定 commit SHA，由 Dependabot 每周更新。
 
 日常流程：
 
@@ -214,6 +223,7 @@ git switch main && git pull --ff-only
 - 刷题功能：[刷题模拟考与薄弱分析](docs/刷题模拟考与薄弱分析.md)、[刷题同步与选项随机](docs/刷题同步与选项随机.md)
 - 发布前验证：[发布前验证与人工听辨清单](docs/发布前验证与人工听辨清单.md)、[Bug 检查记录](docs/Bug检查记录-v3.23.md)
 - 发布收口：[设计冻结声明](docs/设计冻结-v3.23.md)
+- 仓库治理与发布：[仓库安全与发布自动化](docs/仓库安全与发布自动化.md)、[公开仓库发布准备](docs/公开仓库发布准备.md)
 - 当前开发与加固：[v3.24 交接](docs/交接-v3.24.md)、[软件成熟度评估（v3.24）](docs/软件成熟度评估-v3.24.md)
 - 发布后审查：[Bug 与安全检查（v3.24）](docs/Bug与安全检查-v3.24.md)
 - FSRS 参数：[FSRS 参数优化（自定义权重与实验性优化器）](docs/FSRS参数优化.md)、[spike 报告](docs/FSRS参数优化-spike报告.md)

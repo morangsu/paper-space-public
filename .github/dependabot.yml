@@ -1,0 +1,27 @@
+version: 2
+
+updates:
+  # GitHub Actions 固定到 commit SHA；由 Dependabot 每周汇总升级 PR。
+  # pub 依赖含本地补丁/原生库版本锁定，保持 Dependabot 安全告警与
+  # security updates 手动评审，不开启自动版本升级，避免误升级补丁包。
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "02:00"
+      timezone: "Asia/Shanghai"
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+      - "github-actions"
+    commit-message:
+      prefix: "ci"
+      include: "scope"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"

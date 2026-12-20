@@ -1,0 +1,193 @@
+name: Release
+
+# 正式发布流水线：
+# - 推送 vX.Y.Z tag 自动构建、校验并创建/更新 GitHub Release；
+# - workflow_dispatch 可指定已有 tag 复验；dry_run 默认 true，只构建校验不发布。
+# 签名 Secrets 存放在 environment `release`，仅本 workflow 的 job 可读取。
+on:
+  push:
+    tags:
+      # 触发后由 Validate 步骤严格校验 vX.Y.Z，避免依赖 glob 字符语义。
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '已有 tag（例如 v3.24.1）'
+        required: true
+        type: string
+      dry_run:
+        description: '只构建与校验，不创建/更新 GitHub Release'
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: build-and-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: release
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || 'false' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate tag, version and changelog
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::RELEASE_TAG 必须为 vX.Y.Z，实际：$tag"
+            exit 1
+          fi
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::tag $tag 指向的提交不在 main 历史中"
+            exit 1
+          fi
+          version="$(sed -n 's/^version: *//p' pubspec.yaml | head -n1)"
+          expected="${tag#v}"
+          if [[ "$version" != "${expected}+"* ]]; then
+            echo "::error::pubspec.yaml 版本 $version 与 tag $tag 不一致"
+            exit 1
+          fi
+          build="${version#*+}"
+          if [[ ! "$build" =~ ^[0-9]+$ ]]; then
+            echo "::error::pubspec.yaml 构建号非法：$version"
+            exit 1
+          fi
+          mkdir -p dist
+          python3 tool/extract_changelog.py "$tag" --out dist/release-notes.md
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+
+      - name: Pub get
+        run: flutter pub get
+
+      - name: Restore Android signing material
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import base64, os, pathlib
+          required = [
+              'ANDROID_KEYSTORE_BASE64',
+              'ANDROID_KEYSTORE_PASSWORD',
+              'ANDROID_KEY_ALIAS',
+              'ANDROID_KEY_PASSWORD',
+          ]
+          missing = [name for name in required if not os.environ.get(name)]
+          if missing:
+              raise SystemExit('缺少必需的 release secrets: ' + ', '.join(missing))
+          raw = base64.b64decode(os.environ['ANDROID_KEYSTORE_BASE64'].strip(), validate=True)
+          if not raw:
+              raise SystemExit('ANDROID_KEYSTORE_BASE64 解码后为空')
+          os.umask(0o077)
+          pathlib.Path('android/paper-space-release.jks').write_bytes(raw)
+          props = (
+              'storeFile=../paper-space-release.jks\n'
+              f"storePassword={os.environ['ANDROID_KEYSTORE_PASSWORD']}\n"
+              f"keyAlias={os.environ['ANDROID_KEY_ALIAS']}\n"
+              f"keyPassword={os.environ['ANDROID_KEY_PASSWORD']}\n"
+          )
+          pathlib.Path('android/key.properties').write_text(props, encoding='utf-8')
+          print('临时签名材料已写入，构建后清理')
+          PY
+
+      - name: Build release APK
+        run: flutter build apk --release --no-pub
+
+      - name: Clean signing material
+        if: always()
+        shell: bash
+        run: rm -f android/key.properties android/paper-space-release.jks
+
+      - name: Verify and package APK
+        shell: bash
+        run: |
+          python3 tool/verify_release_apk.py \
+            build/app/outputs/flutter-apk/app-release.apk \
+            --tag "$RELEASE_TAG" \
+            --out-dir dist
+
+      - name: Upload verification artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-${{ env.RELEASE_TAG }}
+          path: |
+            dist/paper-space-*.apk
+            dist/paper-space-*.apk.sha256
+            dist/release-manifest.json
+            dist/release-notes.md
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: env.DRY_RUN == 'false'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          version="${tag#v}"
+          apk="dist/paper-space-${version}.apk"
+          sha="dist/paper-space-${version}.apk.sha256"
+          manifest="dist/release-manifest.json"
+          notes="dist/release-notes.md"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag 已存在：覆盖上传校验后的资产并同步说明"
+            gh release upload "$tag" "$apk" "$sha" "$manifest" --clobber
+            gh release edit "$tag" --notes-file "$notes"
+          else
+            gh release create "$tag" "$apk" "$sha" "$manifest" \
+              --title "$tag" \
+              --notes-file "$notes" \
+              --verify-tag \
+              --latest
+          fi
+
+      - name: Workflow summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo '### Release workflow'
+            echo "- tag: \`$RELEASE_TAG\`"
+            echo "- dry_run: \`$DRY_RUN\`"
+            if [ -f dist/release-manifest.json ]; then
+              echo '```json'
+              cat dist/release-manifest.json
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

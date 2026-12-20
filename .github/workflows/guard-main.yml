@@ -1,9 +1,12 @@
 name: guard-main
 
-# Free 私有仓库不支持服务端分支保护（403），这里做「软闸」：
-# 直推 main、或 PR 的源分支不是 pending，就把这次提交标红。
+# 约束：main 只接受同仓库 pending 分支发起的 PR（pending → PR → main）。
+# - PR 事件：合并前检查源分支，作为分支保护的 required check；
+# - push main：合并后再审计一次关联 PR，防绕过或直接推送。
 on:
   push:
+    branches: [main]
+  pull_request:
     branches: [main]
 
 permissions:
@@ -16,13 +19,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/github-script@v7
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
           script: |
-            const sha = context.payload.head_commit?.id ?? context.sha;
             const { owner, repo } = context.repo;
+            const sameRepo = `${owner}/${repo}`;
+            if (context.eventName === 'pull_request') {
+              const pr = context.payload.pull_request;
+              const ref = pr?.head?.ref;
+              const from = pr?.head?.repo?.full_name;
+              if (ref !== 'pending' || from !== sameRepo) {
+                core.setFailed(
+                  `PR 必须来自同仓库的 pending 分支（当前：${from ?? '删除的 fork'}:${ref ?? '未知'}）。约定：pending → PR → main。`,
+                );
+                return;
+              }
+              core.info(`OK：PR #${pr.number} 来自 ${sameRepo}:pending`);
+              return;
+            }
+
+            const sha = context.payload.head_commit?.id ?? context.sha;
             const prs = await github.rest.repos.listPullRequestsAssociatedWithCommit({
-              owner, repo, commit_sha: sha,
+              owner,
+              repo,
+              commit_sha: sha,
             });
             if (prs.data.length === 0) {
               core.setFailed(
@@ -30,10 +50,16 @@ jobs:
               );
               return;
             }
-            const fromPending = prs.data.filter((p) => p.head?.ref === 'pending');
+            const fromPending = prs.data.filter(
+              (p) => p.head?.ref === 'pending' && p.head?.repo?.full_name === sameRepo,
+            );
             if (fromPending.length === 0) {
-              const refs = prs.data.map((p) => `#${p.number}:${p.head?.ref}`).join(', ');
-              core.setFailed(`合并来源不是 pending（${refs}）。约定：pending → PR → main。`);
+              const refs = prs.data
+                .map((p) => `#${p.number}:${p.head?.repo?.full_name ?? '?'}:${p.head?.ref ?? '?'}`)
+                .join(', ');
+              core.setFailed(`合并来源不是本仓库 pending（${refs}）。约定：pending → PR → main。`);
               return;
             }
-            core.info(`OK：来自 PR ${fromPending.map((p) => '#' + p.number).join(', ')}（pending → main）`);
+            core.info(
+              `OK：来自 PR ${fromPending.map((p) => '#' + p.number).join(', ')}（pending → main）`,
+            );
