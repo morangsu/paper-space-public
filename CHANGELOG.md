@@ -1,8 +1,8 @@
 # 更新记录
 
-## 未发布（pending，v3.24.0 发布后审查修复）
+## 3.24.1+34（pending，待发布）
 
-**Bug 与安全修复（2026-12-20，待发布）**
+**Bug 与安全修复（2026-12-20，v3.24.1）**
 
 - 修复 `MediaStore` 路径穿越：`media:../...` 不再能读取/删除/写入 `media/` 目录外的文件；新增回归测试。
 - 修复练习打印版 HTML 图片注入：仅接受 png/jpeg/gif/webp 的 base64 data URL 并转义输出；导入侧同步收紧；新增回归测试。
@@ -13,7 +13,8 @@
 - WebDAV/AI 回环判定修正 `127.*` 前缀绕过，改为严格 IPv4 回环判断。
 - Android manifest 移除未使用的 `RECORD_AUDIO`、`WRITE_EXTERNAL_STORAGE`、`READ_EXTERNAL_STORAGE` 权限（由 camera_android_camerax 带入）；`aapt2` 已验证。
 - `NativeTextField` 的平台通道调用统一捕获 `MissingPluginException`/`PlatformException`，避免 view 销毁竞态产生未处理异步异常。
-- 验证：`flutter analyze --no-pub` No issues；`dart analyze --fatal-infos lib test` No issues；`flutter test --no-pub --coverage` **839 通过 / 4 跳过**；覆盖率 **66.3%**；release 构建通过（审计包 96,893,915 字节，SHA-256 `2497c445…`，未发布）。
+- 版本升至 `3.24.1+34`。
+- 验证：`flutter analyze --no-pub` No issues；`dart analyze --fatal-infos lib test` No issues；`flutter test --no-pub --coverage` **839 通过 / 4 跳过**；覆盖率 **66.3%**；候选 release 构建通过（96,893,915 字节，SHA-256 `111e1b59ca5256b2ae9e816208d80b16888886f411a22b925f5f5b401c2a4856`，`3.24.1` / `34`，正式签名，arm64-v8a）。
 - CI：run `50596654317`（head `7a58f3e`）`analyze-and-test` success（build-release-apk 按 push 事件跳过）。
 - 详细记录见 [`docs/Bug与安全检查-v3.24.md`](docs/Bug与安全检查-v3.24.md)。
 

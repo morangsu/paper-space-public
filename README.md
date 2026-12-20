@@ -1,12 +1,12 @@
 # 纸间 · PaperSpace
 
-本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.24.0+33**（正式发布 v3.24.0；后续开发在 `pending`）。Android 单 module、单包名
+本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.24.1+34**（`pending` 待发布；最新正式发布 v3.24.0）。Android 单 module、单包名
 `io.github.morangsu.paperspace`、显示名「纸间」、minSdk 24。
 
 正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（当前发布 v3.24.0 / 3.24.0+33，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
 
 > **v3.24.0（已发布）**：原生 `EditText` 手写输入；Azure TTS 默认语速省略 `<prosody>` 计费优化；同步安全加固（WebDAV 仅 HTTPS、Gitee Token 仅走请求头、KDF 参数上限收紧）；Kokoro 模型安装 staging + 回滚；CI 增加覆盖率门禁（`lib/**` 剔除生成代码 ≥65%）。
-> **v3.24.0 发布后审查修复（pending，未发布）**：见 [Bug 与安全检查](docs/Bug与安全检查-v3.24.md)（媒体路径穿越、HTML/CSV/SSML 注入、AI/Azure 端点校验、备份恢复排除键、未使用权限移除等）。
+> **v3.24.1（pending，待发布）**：发布后审查修复，见 [Bug 与安全检查](docs/Bug与安全检查-v3.24.md)（媒体路径穿越、HTML/CSV/SSML 注入、AI/Azure 端点校验、备份恢复排除键、未使用权限移除等）。
 
 ## 功能概览（按版本分块）
 
