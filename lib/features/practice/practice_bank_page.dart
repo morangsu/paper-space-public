@@ -16,6 +16,7 @@ import 'practice_browse.dart';
 import 'practice_models.dart';
 import 'practice_stats.dart';
 import 'practice_weakness.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 const _allChapters = '__all__';
 const _allTypes = '__all_types__';
@@ -1323,7 +1324,7 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextField(
+              NativeTextField(
                 controller: _searchController,
                 textInputAction: TextInputAction.search,
                 decoration: InputDecoration(
@@ -1344,7 +1345,7 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
                 onChanged: (value) => setState(() => _query = value),
               ),
               const SizedBox(height: 8),
-              TextField(
+              NativeTextField(
                 controller: _locateController,
                 keyboardType: TextInputType.number,
                 textInputAction: TextInputAction.go,

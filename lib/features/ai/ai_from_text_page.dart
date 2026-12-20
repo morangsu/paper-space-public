@@ -7,6 +7,7 @@ import '../../core/providers.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import 'ai_card_parser.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 /// /ai/from-text —— 从文本生成卡（契约 §3.5 四宫格第三格）。
 ///
@@ -115,7 +116,7 @@ class _AiFromTextPageState extends ConsumerState<AiFromTextPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextField(
+          NativeTextField(
             controller: _input,
             minLines: 6,
             maxLines: 12,

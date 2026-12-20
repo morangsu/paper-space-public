@@ -1,5 +1,35 @@
 # 更新记录
 
+## 3.24.0+33（pending，待发布）
+
+**手写笔输入（v3.24 开发中，2026-12-20）**
+
+- 新增 `NativeTextField`：Android release 中普通文本输入框改用原生 `EditText` PlatformView，支持华为全局手写（直接写在输入框内显示笔迹并转文字）；通过 `paper_space/native_text_field` 通道同步文本、选区、焦点和提交事件。
+- 密码/密钥（`native: false`）、数字键盘、只读、禁用、带 `inputFormatters` 的字段保留 Flutter `TextField`；主机测试、iOS 和 debug 构建回退 Flutter。
+- 卡库搜索、卡片编辑、刷题主观题/填空、同步地址/账号、AI 输入等普通文本字段已替换；Flutter 侧用 `InputDecorator` 保留边框/label/prefix/suffix/helper/error。
+- 验证：`flutter analyze --no-pub` No issues；`flutter test --no-pub` **821 通过 / 4 跳过**；华为 DBY-W09 原生 EditText 真实 M-Pencil 有笔迹有文字，`NativeTextField` 搜索框/卡片正面模拟手写出现笔迹与文字「一」。详见 `docs/手写笔输入.md`。
+- CI：workflow_dispatch run `50582274866`（head `4cec608`）`analyze-and-test` / `build-release-apk` 均 success；pending 构建 96,893,951 字节，SHA-256 `7ee0c176…`。
+
+**Azure TTS 计费优化（v3.24，2026-12-20）**
+
+- `third_party/flutter_azure_tts` 本地补丁：默认语速 1.0 时 SSML 省略 `<prosody>`（Azure 只对 `<speak>`/`<voice>` 免计费，每次约省 30 个计费字符）；非 1.0 语速仍保留 `<prosody rate='...'>`。
+- 新增 `test/azure_tts_ssml_test.dart` 2 条断言；全量 `flutter analyze --no-pub` No issues，`flutter test --no-pub` **823 通过 / 4 跳过**。
+- 真机验证：vivo V2148A 默认语速 Azure 合成成功生成 25,920 字节 MP3；1.5× 等非默认语速由 SSML 单测覆盖。
+- 文档：`docs/v3.24-待办.md` 标记完成，`docs/TTS朗读与模型下载.md`、`third_party/README.md`、`THIRD_PARTY_NOTICES.md` 同步说明。
+- CI：workflow_dispatch run `50585076317`（head `d01a940`）`analyze-and-test` / `build-release-apk` 均 success。
+
+**成熟度加固（v3.24，2026-12-20）**
+
+- 同步安全：WebDAV 只接受 HTTPS 地址（本机回环地址仅用于测试）；Provider 对每个请求（包括 PROPFIND 返回的 href）校验协议和同源，拒绝明文 HTTP 与跨站地址；主同步/刷题同步保存配置时前后端双重拒绝非本机 HTTP。
+- Gitee Token 只走 `Authorization: Bearer` 请求头，不再出现在 URL 查询参数或请求体；Gitee live 测试清理请求同步改为请求头。
+- KDF 参数上限收紧为当前生产参数（Argon2id 64 MiB / 3 次 / 4 并行，PBKDF2 210000 次），拒绝远端参数放大；新增边界回归测试。
+- Kokoro 模型安装改为同目录 staging + backup 替换：解压、校验或替换失败保留旧模型；下次安装/下载前恢复中断的 backup 并清理残留 staging。新增 2 条回归测试。
+- CI 增加 `flutter test --coverage` 与 `tool/check_coverage.py` 门禁（`lib/**` 剔除生成代码 ≥65%）；本地 `flutter analyze --no-pub` No issues、**831 通过 / 4 跳过**，行覆盖率 **66.3%**。
+- 版本升至 `3.24.0+33`（pending，未合并 main、未发布）。
+- 本地 release APK：**96,894,023 字节**，SHA-256 `e5cbef988e20f5c1a54539f1f63e7e6e00dce50872916867553934e65dec62ae`，`3.24.0` / `33`，正式签名 `25b3dbfc…`，arm64-v8a；vivo V2148A 与华为 DBY-W09 覆盖安装成功，冷启动 `Status: ok`、`LaunchState: COLD`（手机 660 ms / 平板 309 ms），无 FATAL / E/flutter。
+- 真机复核：卡库搜索在手机/平板均为原生 `android.widget.EditText`；手机输入测试串过滤为空状态；平板 adb 文本注入未进入该字段（系统 IME served view 非该 EditText，需真实手写笔/手动键盘复测）；vivo Azure 1.5× 真机合成生成 22,464 字节 MP3（默认 1.0× 为 25,920 字节），测试后语速已恢复 1.0×。
+- 测试：`flutter analyze --no-pub` No issues；`flutter test --no-pub --coverage` **831 通过 / 4 跳过**；覆盖率 **66.3%**；CI run `50590376368`（head `d82ece7`）`analyze-and-test` / `build-release-apk` 均 success。
+
 ## 3.23.0 — 2026-12-20
 
 **发布收口与 3.23.0 候选包**

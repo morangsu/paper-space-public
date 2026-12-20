@@ -7,9 +7,12 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../sync/sync_provider.dart';
 import '../sync/sync_passphrase.dart';
+import '../sync/webdav_sync_provider.dart';
 import 'practice_sync_medium.dart';
 import 'practice_sync_service.dart';
 import 'practice_sync_settings.dart';
+
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 /// 独立刷题同步页：账号/Token、目录、口令全部与 FSRS 同步分开。
 class PracticeSyncPage extends ConsumerStatefulWidget {
@@ -166,11 +169,14 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
   String? _validateMediumFields() {
     switch (_medium) {
       case practiceMediumWebDav:
-        if (_webdavUrl.text.trim().isEmpty ||
+        final url = _webdavUrl.text.trim();
+        if (url.isEmpty ||
             _webdavUser.text.trim().isEmpty ||
             _webdavPassword.text.trim().isEmpty) {
           return 'WebDAV 需要填写地址、账号和应用密码';
         }
+        final urlError = webDavUrlValidationError(url);
+        if (urlError != null) return urlError;
       case practiceMediumGithub:
         if (!_githubRepo.text.trim().contains('/') ||
             _githubToken.text.trim().isEmpty) {
@@ -304,9 +310,7 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
       _error = null;
     });
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('已生成 128 位随机口令；请复制到另一台设备并妥善保存'),
-      ),
+      const SnackBar(content: Text('已生成 128 位随机口令；请复制到另一台设备并妥善保存')),
     );
   }
 
@@ -315,9 +319,8 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
     if (value.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: value));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('口令已复制')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('口令已复制')));
   }
 
   Future<void> _sync() async {
@@ -370,6 +373,15 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
   Future<void> _saveOnly() async {
     if (_busy) return;
     final messenger = ScaffoldMessenger.of(context);
+    final problem = _validateMediumFields();
+    if (problem != null) {
+      setState(() {
+        _error = problem;
+        _result = null;
+      });
+      messenger.showSnackBar(SnackBar(content: Text(problem)));
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -536,7 +548,7 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
               const SizedBox(height: 4),
               Text(
                 '这里的账号、Token 和目录只用于刷题同步，不与 FSRS 同步共用；'
-                'WebDAV 密码 / GitHub Token / Gitee Token 只存系统安全存储。',
+                'WebDAV 只支持 HTTPS 地址，密码 / GitHub Token / Gitee Token 只存系统安全存储。',
                 style: TextStyle(
                   fontSize: 12,
                   height: 1.6,
@@ -636,10 +648,11 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
                 ),
               ),
               const SizedBox(height: 10),
-              TextField(
+              NativeTextField(
                 key: const ValueKey('practice-sync-passphrase'),
                 controller: _passphrase,
                 enabled: !_busy,
+                native: false,
                 obscureText: _obscurePassphrase,
                 decoration: InputDecoration(
                   labelText: '刷题同步口令（至少 6 位）',
@@ -770,10 +783,11 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
             label: 'WebDAV 账号',
           ),
           const SizedBox(height: 10),
-          TextField(
+          NativeTextField(
             key: const ValueKey('practice-sync-webdav-password'),
             controller: _webdavPassword,
             enabled: !_busy,
+            native: false,
             obscureText: _obscureWebdav,
             decoration: InputDecoration(
               labelText: '应用密码',
@@ -876,7 +890,7 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
     required TextEditingController controller,
     required String label,
     String? hint,
-  }) => TextField(
+  }) => NativeTextField(
     key: key,
     controller: controller,
     enabled: !_busy,
@@ -893,10 +907,11 @@ class _PracticeSyncPageState extends ConsumerState<PracticeSyncPage> {
     required String label,
     required bool obscure,
     required VoidCallback onToggle,
-  }) => TextField(
+  }) => NativeTextField(
     key: key,
     controller: controller,
     enabled: !_busy,
+    native: !obscure,
     obscureText: obscure,
     decoration: InputDecoration(
       labelText: label,
@@ -1039,15 +1054,17 @@ class _PracticeRotatePassphraseDialogState
             style: TextStyle(fontSize: 12, height: 1.5),
           ),
           const SizedBox(height: 12),
-          TextField(
+          NativeTextField(
             controller: _next,
+            native: false,
             obscureText: true,
             autofocus: true,
             decoration: const InputDecoration(hintText: '新口令（至少 6 位）'),
           ),
           const SizedBox(height: 8),
-          TextField(
+          NativeTextField(
             controller: _confirm,
+            native: false,
             obscureText: true,
             decoration: const InputDecoration(hintText: '再输一遍新口令'),
           ),

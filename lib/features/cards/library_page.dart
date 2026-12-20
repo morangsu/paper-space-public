@@ -15,6 +15,7 @@ import '../decks/models.dart';
 import 'media_store.dart';
 import 'media_view.dart';
 import 'models.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 part 'library_page_widgets.dart';
 
@@ -278,7 +279,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                   ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                  child: TextField(
+                  child: NativeTextField(
                     decoration: const InputDecoration(
                       hintText: AppStrings.searchHint,
                       prefixIcon: Icon(Icons.search, size: 18),

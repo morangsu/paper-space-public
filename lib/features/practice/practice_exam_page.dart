@@ -14,6 +14,7 @@ import '../../core/theme/tokens.dart';
 import 'practice_grade.dart';
 import 'practice_models.dart';
 import 'practice_repository.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 /// 模拟考：按题库/章节抽客观题、限时作答、统一交卷与成绩报告。
 ///
@@ -750,7 +751,7 @@ class _PracticeExamPageState extends ConsumerState<PracticeExamPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (var i = 0; i < _fillControllers.length; i++) ...[
-          TextField(
+          NativeTextField(
             controller: _fillControllers[i],
             enabled: !_submitting,
             onChanged: (_) {

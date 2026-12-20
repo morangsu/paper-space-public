@@ -9,6 +9,7 @@ import '../../core/theme/tokens.dart';
 import '../review/fsrs_parameters.dart';
 import '../review/review_input_mode.dart';
 import 'models.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 class DeckSettingsPage extends ConsumerStatefulWidget {
   const DeckSettingsPage({super.key, required this.deckId});
@@ -318,7 +319,7 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
                               ),
                             ),
                             const SizedBox(height: 8),
-                            TextField(controller: _steps),
+                            NativeTextField(controller: _steps, native: false),
                             const SizedBox(height: 16),
                             Text(
                               '重学步骤（分钟）',
@@ -328,7 +329,7 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
                               ),
                             ),
                             const SizedBox(height: 8),
-                            TextField(controller: _relearn),
+                            NativeTextField(controller: _relearn, native: false),
                             const SizedBox(height: 12),
                             Text(
                               'FSRS 版本固定为 6；步骤内每次评分都会更新 S/D，同一天 Hard 不降低 S。权重可在下方导入或优化。',
@@ -676,7 +677,7 @@ class _ImportWeightsDialogState extends State<_ImportWeightsDialog> {
               style: TextStyle(fontSize: 12, height: 1.5),
             ),
             const SizedBox(height: 10),
-            TextField(
+            NativeTextField(
               key: const ValueKey('fsrs-weights-input'),
               controller: _controller,
               minLines: 4,

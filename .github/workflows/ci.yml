@@ -50,7 +50,10 @@ jobs:
         run: flutter analyze
 
       - name: Test
-        run: flutter test --reporter expanded
+        run: flutter test --coverage --reporter expanded
+
+      - name: Coverage gate
+        run: python3 tool/check_coverage.py coverage/lcov.info --min 65
 
   # release 构建校验只在这两种情况下跑：
   # 1) pending → main 的 PR（每个 PR 验证一次正式构建）；

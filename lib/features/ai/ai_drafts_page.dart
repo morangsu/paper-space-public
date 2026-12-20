@@ -8,6 +8,7 @@ import '../cards/cloze.dart';
 import '../cards/dedupe.dart';
 import '../cards/models.dart';
 import 'ai_repository.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 /// /ai/drafts —— 草稿审阅（契约 §3.7）。
 ///
@@ -461,14 +462,14 @@ class _DraftEditDialogState extends State<_DraftEditDialog> {
           mainAxisSize: MainAxisSize.min,
           children: switch (d.modelType) {
             NoteModelType.basic || NoteModelType.custom => [
-              TextField(
+              NativeTextField(
                 controller: _front,
                 decoration: const InputDecoration(labelText: '正面'),
                 maxLines: 3,
                 minLines: 1,
               ),
               const SizedBox(height: 10),
-              TextField(
+              NativeTextField(
                 controller: _back,
                 decoration: const InputDecoration(labelText: '背面'),
                 maxLines: 5,
@@ -476,7 +477,7 @@ class _DraftEditDialogState extends State<_DraftEditDialog> {
               ),
             ],
             NoteModelType.cloze => [
-              TextField(
+              NativeTextField(
                 controller: _cloze,
                 decoration: const InputDecoration(
                   labelText: '填空原文',
@@ -488,14 +489,14 @@ class _DraftEditDialogState extends State<_DraftEditDialog> {
               ),
             ],
             NoteModelType.choice => [
-              TextField(
+              NativeTextField(
                 controller: _question,
                 decoration: const InputDecoration(labelText: '题干'),
                 maxLines: 3,
                 minLines: 1,
               ),
               const SizedBox(height: 10),
-              TextField(
+              NativeTextField(
                 controller: _options,
                 decoration: const InputDecoration(
                   labelText: '选项（每行一个）',

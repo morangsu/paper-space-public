@@ -187,4 +187,55 @@ void main() {
       throwsA(isA<SyncFormatException>()),
     );
   });
+
+  test('KDF 参数只接受当前生产范围，拒绝远端放大', () {
+    Map<String, dynamic> base(Map<String, dynamic> kdf) => {
+      'format': syncFormat,
+      'version': argon2EnvelopeVersion,
+      'scope': syncScopeFull,
+      'device_id': 'x',
+      'device_name': 'y',
+      'exported_at': 1,
+      'schema_version': 1,
+      'rows': const <String, int>{},
+      'kdf': kdf,
+      'cipher': const {'alg': syncCipher, 'nonce': 'a', 'mac': 'a'},
+      'payload': 'a',
+    };
+
+    Map<String, dynamic> argon({int? memory, int? iterations, int? theP}) => {
+      'alg': syncKdfArgon2id,
+      'memory_kib': memory ?? syncArgon2MemoryKiB,
+      'iterations': iterations ?? syncArgon2Iterations,
+      'parallelism': theP ?? syncArgon2Parallelism,
+      'salt': 'AAAA',
+    };
+
+    expect(SyncEnvelope.parse(base(argon())).memoryKiB, syncArgon2MemoryKiB);
+    for (final kdf in [
+      argon(memory: syncArgon2MemoryKiB + 1),
+      argon(iterations: syncArgon2Iterations + 1),
+      argon(theP: syncArgon2Parallelism + 1),
+      {
+        'alg': syncKdfPbkdf2,
+        'iterations': syncPbkdf2MaxIterations + 1,
+        'salt': 'AAAA',
+      },
+    ]) {
+      expect(
+        () => SyncEnvelope.parse(base(kdf)),
+        throwsA(isA<SyncFormatException>()),
+      );
+    }
+    expect(
+      SyncEnvelope.parse(
+        base({
+          'alg': syncKdfPbkdf2,
+          'iterations': syncPbkdf2Iterations,
+          'salt': 'AAAA',
+        }),
+      ).iterations,
+      syncPbkdf2Iterations,
+    );
+  });
 }

@@ -25,7 +25,7 @@
 | Flutter / Dart SDK | 应用框架 | BSD-3-Clause |
 | `flutter_onnxruntime` + ONNX Runtime | 本地向量模型推理 | MIT（wrapper）+ MIT（ONNX Runtime） |
 | `flutter_tts 4.2.5` | 系统 TTS 朗读 | MIT |
-| `flutter_azure_tts 1.0.0` | Azure 神经语音（可选，用户自带 Key） | MIT |
+| `flutter_azure_tts 1.0.0`（本地补丁） | Azure 神经语音（可选，用户自带 Key）；默认语速 1.0 时省略 `<prosody>` 以减少计费字符 | MIT |
 | `sherpa_onnx 2.0.4`（含 `sherpa_onnx_android_arm64`） | Kokoro 离线 TTS 推理 | Apache-2.0；其捆绑的 ONNX Runtime 原生库为 MIT；本项目构建时与 `flutter_onnxruntime` 的 ONNX Runtime 1.28.0 对齐，见 `docs/TTS朗读与模型下载.md` |
 | `rusto_flutter` / `rusto` | 本地 OCR 推理 | MIT |
 | `fsrs` 2.0.1 | FSRS-6 调度引擎 | MIT（Open Spaced Repetition） |

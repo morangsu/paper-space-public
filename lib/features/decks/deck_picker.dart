@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme/tokens.dart';
 import 'deck_tree.dart';
 import 'models.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 enum DeckPickKind { deck, all, none }
 
@@ -143,7 +144,7 @@ class _DeckTreeSheetState extends State<_DeckTreeSheet> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: TextField(
+              child: NativeTextField(
                 decoration: InputDecoration(
                   hintText: widget.searchHint,
                   prefixIcon: const Icon(Icons.search, size: 18),

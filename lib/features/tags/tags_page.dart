@@ -7,6 +7,7 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../decks/models.dart';
 import 'tag_repository.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 /// /tags：当前科目的标签管理（重命名/合并/删除，附录 F）。
 class TagsPage extends ConsumerStatefulWidget {
@@ -58,7 +59,7 @@ class _TagsPageState extends ConsumerState<TagsPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('重命名标签'),
-        content: TextField(
+        content: NativeTextField(
           controller: _renameController,
           autofocus: true,
           decoration: const InputDecoration(hintText: '新的标签名'),

@@ -9,6 +9,7 @@ import '../../core/theme/tokens.dart';
 import 'deck_picker.dart';
 import 'deck_tree.dart';
 import 'models.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 /// 科目管理（v3.3 契约 §2.13 树形科目）。
 ///
@@ -349,7 +350,7 @@ class _DecksPageState extends ConsumerState<DecksPage> {
                   ),
                 ),
               ),
-            TextField(
+            NativeTextField(
               controller: controller,
               autofocus: true,
               decoration: const InputDecoration(hintText: AppStrings.deckName),

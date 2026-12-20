@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import 'ocr_result.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 /// 识别结果（v3.4 契约 §2.16）。
 ///
@@ -342,7 +343,7 @@ class _ScanResultPageState extends ConsumerState<ScanResultPage> {
                     setState(() => _selected[index] = value ?? false),
               ),
               Expanded(
-                child: TextField(
+                child: NativeTextField(
                   controller: _controllers[index],
                   // 契约「点文本块可就地编辑」：直接可写，别再套一层入口。
                   maxLines: null,

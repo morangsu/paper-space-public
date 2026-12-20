@@ -16,6 +16,7 @@ import 'practice_ai_grader.dart';
 import 'practice_grade.dart';
 import 'practice_models.dart';
 import 'practice_weakness.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 class PracticeSessionPage extends ConsumerStatefulWidget {
   const PracticeSessionPage({
@@ -914,7 +915,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (var i = 0; i < _fillControllers.length; i++) ...[
-          TextField(
+          NativeTextField(
             controller: _fillControllers[i],
             enabled: !_submitted && !_busy,
             onChanged: (_) => setState(() {}),
@@ -933,7 +934,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        TextField(
+        NativeTextField(
           controller: _subjectiveController,
           enabled: !_submitted && !_busy,
           minLines: 3,
@@ -1306,7 +1307,7 @@ class _ManualScoreDialogState extends State<_ManualScoreDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('手动评分'),
-      content: TextField(
+      content: NativeTextField(
         controller: _controller,
         autofocus: true,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:paper_space/core/providers.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 import 'package:paper_space/core/theme/tokens.dart';
 import 'package:paper_space/features/practice/practice_database.dart';
 import 'package:paper_space/features/practice/practice_sync_page.dart';
@@ -118,6 +119,36 @@ void main() {
     expect(find.text('刷题同步完成'), findsNothing);
   });
 
+  testWidgets('WebDAV 保存时拒绝非本机明文 HTTP 地址', (tester) async {
+    tester.view.physicalSize = const Size(420, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final db = PracticeDatabase.inMemory();
+    addTearDown(db.close);
+    final secrets = InMemoryPracticeSyncSecretStore();
+    final repo = PracticeSyncSettingsRepository(db, secrets: secrets);
+    await tester.pumpWidget(_wrap(const PracticeSyncPage(), db, secrets));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('practice-sync-webdav-url')),
+      'http://dav.example.com/dav/',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('practice-sync-webdav-user')),
+      'webdav-user',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('practice-sync-webdav-password')),
+      'webdav-app-pass',
+    );
+    await tester.tap(find.byKey(const ValueKey('practice-sync-save-config')));
+    await tester.pumpAndSettle();
+    expect(find.text('WebDAV 需要 HTTPS 地址（明文 HTTP 会暴露账号密码）'), findsWidgets);
+    final saved = await repo.load();
+    expect(saved.webdavUrl, isEmpty);
+  });
+
   testWidgets('同步策略开关持久化：增量默认开，自动同步存/清口令', (tester) async {
     tester.view.physicalSize = const Size(420, 3000);
     tester.view.devicePixelRatio = 1.0;
@@ -208,7 +239,7 @@ void main() {
     await tester.tap(generate);
     await tester.pump();
 
-    final field = tester.widget<TextField>(
+    final field = tester.widget<NativeTextField>(
       find.byKey(const ValueKey('practice-sync-passphrase')),
     );
     expect(field.controller!.text, matches(RegExp(r'^[0-9a-f]{32}$')));

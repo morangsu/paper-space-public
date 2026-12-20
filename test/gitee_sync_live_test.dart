@@ -46,10 +46,11 @@ void main() {
       );
 
   Future<void> cleanup(String path) async {
+    final headers = {'authorization': 'Bearer $token'};
     final uri = Uri.parse(
       'https://gitee.com/api/v5/repos/$repo/contents/$path',
-    ).replace(queryParameters: {'access_token': token, 'ref': branch});
-    final current = await http.get(uri);
+    ).replace(queryParameters: {'ref': branch});
+    final current = await http.get(uri, headers: headers);
     if (current.statusCode == 404) return;
     if (current.statusCode >= 200 && current.statusCode < 300) {
       final decoded = jsonDecode(utf8.decode(current.bodyBytes));
@@ -58,12 +59,11 @@ void main() {
         final deleteUri = Uri.parse(
           'https://gitee.com/api/v5/repos/$repo/contents/$path',
         ).replace(queryParameters: {
-          'access_token': token,
           'sha': sha,
           'message': 'test: cleanup paper space live sync fixture',
           'branch': branch,
         });
-        final response = await http.delete(deleteUri);
+        final response = await http.delete(deleteUri, headers: headers);
         // ignore: avoid_print
         print('cleanup DELETE → ${response.statusCode}');
       }

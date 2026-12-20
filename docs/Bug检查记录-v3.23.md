@@ -3,6 +3,7 @@
 > 分支 `pending`，版本仍为 `3.22.0+31`（未合并 main、未发布）。本轮以近期改动为主做回归与人工代码审查，不是完整安全审计。
 >
 > 后续更新（2026-12-19 晚，发布收口）：版本已升 `3.23.0+32`；追加修复 Kokoro 模型解压阻塞主线程导致的闪退（见 §2 #3）。
+> 后续更新（2026-12-20，v3.24 成熟度加固）：§4 的 KDF 参数上限与模型安装非原子两项已完成加固，见下。
 
 ## 1 检查范围与方法
 
@@ -31,8 +32,8 @@
 
 ## 4 未修改的观察（风险提示，不是已复现 bug）
 
-- **同步包 KDF 参数上限可被远端放大**：`SyncEnvelope.parse` 允许 Argon2id 最高 256 MiB / 10 次 / 16 并行、PBKDF2 最高 10,000,000 次；同步目录里的恶意/异常包在输入口令前就可能造成较高 CPU/内存消耗。当前不贸然改协议上限（可能影响未来参数），后续可评估把上限收紧到实际使用的范围。
-- **模型安装 fallback 非原子**：`SherpaModelManager._installArchive` 先删旧模型再 rename；极少数 rename 失败改 copy 且 copy 中途失败时可能留下不完整目录。app 内下一轮会重新校验完整性；如要严格保证“失败保留旧模型”，需改成 staging + 原子替换/回滚。
+- **同步包 KDF 参数上限可被远端放大（v3.24 已修复）**：原 `SyncEnvelope.parse` 允许 Argon2id 最高 256 MiB / 10 次 / 16 并行、PBKDF2 最高 10,000,000 次。现收紧为当前生产参数（Argon2id 64 MiB / 3 次 / 4 并行、PBKDF2 210000 次），超出即 `SyncFormatException`；同步包版本 3 仍兼容。新增 `test/sync_crypto_test.dart` 边界回归。
+- **模型安装 fallback 非原子（v3.24 已修复）**：原 `SherpaModelManager._installArchive` 先删旧模型再 rename/copy。现改为同目录 staging 完成后用 backup 替换，失败保留旧模型；启动安装前恢复上次中断的 backup 并清理残留 staging。新增 `test/sherpa_model_manager_test.dart` 2 条回归（不完整新包保留旧模型、中断现场恢复）。
 - Edge 移除后旧库中的 `tts_edge_voice` 键仍会留在 SQLite（不再读取/写入，不影响功能），不清理是为了避免无意义的数据迁移。
 
 ## 5 结论

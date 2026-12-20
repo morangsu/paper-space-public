@@ -397,7 +397,7 @@ class _TagDialogState extends State<_TagDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('加标签'),
-      content: TextField(
+      content: NativeTextField(
         controller: _controller,
         autofocus: true,
         textInputAction: TextInputAction.done,

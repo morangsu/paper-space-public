@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:paper_space/app/app.dart';
 import 'package:paper_space/app/app_router.dart';
 import 'package:paper_space/core/db/database.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 import 'package:paper_space/core/providers.dart';
 import 'package:paper_space/features/sync/sync_secret_store.dart';
 import 'package:paper_space/features/sync/sync_settings.dart';
@@ -173,10 +174,53 @@ void main() {
     await tester.tap(generate);
     await tester.pump();
 
-    final field = tester.widget<TextField>(
+    final field = tester.widget<NativeTextField>(
       find.byKey(const ValueKey('sync-passphrase')),
     );
     expect(field.controller!.text, matches(RegExp(r'^[0-9a-f]{32}$')));
     expect(find.byKey(const ValueKey('sync-copy-passphrase')), findsOneWidget);
+  });
+
+  testWidgets('同步页 WebDAV 保存拒绝非本机明文 HTTP', (tester) async {
+    await boot(tester, const Size(360, 1200));
+    appRouter.go('/sync');
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    final chip = find.widgetWithText(ChoiceChip, 'WebDAV');
+    await scrollTo(tester, chip);
+    await tester.tap(chip);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expectNoOverflow(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('sync-webdav-url')),
+      'http://dav.example.com/dav/',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('sync-webdav-user')),
+      'webdav-user',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('sync-webdav-password')),
+      'webdav-app-pass',
+    );
+    final save = find.text('保存配置');
+    await scrollTo(tester, save);
+    await tester.ensureVisible(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.text('WebDAV 需要 HTTPS 地址（明文 HTTP 会暴露账号密码）'), findsWidgets);
+    final rows = await thisDb
+        .customSelect(
+          'SELECT value FROM app_settings WHERE key = ?',
+          variables: [Variable.withString('sync_webdav_url')],
+        )
+        .get();
+    expect(rows, isEmpty, reason: '明文 HTTP 地址不应写入设置');
   });
 }

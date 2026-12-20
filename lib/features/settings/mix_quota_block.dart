@@ -5,6 +5,7 @@ import '../../core/providers.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../review/mix_review.dart';
+import 'package:paper_space/core/widgets/native_text_field.dart';
 
 /// 设置 · 学习参数 · 混合复习（v3.0.1 契约 §2.6）。
 ///
@@ -91,7 +92,7 @@ class _MixQuotaSettingsBlockState extends ConsumerState<MixQuotaSettingsBlock> {
           // 只有模式 B 用得上「每日上限」这个数字。
           if (_settings.mode == MixQuotaMode.independent) ...[
             const SizedBox(height: 12),
-            TextField(
+            NativeTextField(
               controller: _limit,
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(
