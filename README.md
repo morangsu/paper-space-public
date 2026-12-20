@@ -1,9 +1,11 @@
 # 纸间 · PaperSpace
 
-本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.23.0+32**（正式发布 v3.23.0；后续开发在 `pending`）。Android 单 module、单包名
+本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.24.0+33**（`pending` 开发中，未合并 main、未发布；最新正式发布 v3.23.0）。Android 单 module、单包名
 `io.github.morangsu.paperspace`、显示名「纸间」、minSdk 24。
 
 正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（当前发布 v3.23.0 / 3.23.0+32，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
+
+> **v3.24（pending，未发布）**：原生 `EditText` 手写输入；Azure TTS 默认语速省略 `<prosody>` 计费优化；同步安全加固（WebDAV 仅 HTTPS、Gitee Token 仅走请求头、KDF 参数上限收紧）；Kokoro 模型安装 staging + 回滚；CI 增加覆盖率门禁（`lib/**` 剔除生成代码 ≥65%）。
 
 ## 功能概览（按版本分块）
 
@@ -35,11 +37,11 @@
   以及口令轮换（合并后清理远端旧口令刷题包并写入新包）。两台不同设备同时同步时按确定性合并收敛，
   不会静默覆盖对方新增题库。真实 WebDAV / GitHub / Gitee 同步与轮换已用临时账号经桌面 harness 验证；
   细节与未验证项见 `docs/刷题同步与选项随机.md`。
-- **同步加密加固（v3.23.0，待发布）**：新同步包改用 Argon2id（64 MiB / 3 次 / 4 并行，
+- **同步加密加固（v3.23.0）**：新同步包改用 Argon2id（64 MiB / 3 次 / 4 并行，
   16 字节随机 salt → 32 字节密钥）派生 AES-256-GCM 密钥，信封版本 3；旧 PBKDF2 包仍可读取，
   旧版 App 无法解新包（两台设备需一起升级）。同步页/刷题同步页新增「生成随机口令」（128 位）
   与复制按钮，口令轮换对话框也可生成；复用已有 `cryptography` 2.9.0 Argon2id。
-- **刷题模拟考与薄弱分析（v3.23.0，待发布）**：题库页新增「模拟考（限时组卷）」——按当前章节
+- **刷题模拟考与薄弱分析（v3.23.0）**：题库页新增「模拟考（限时组卷）」——按当前章节
   范围抽客观题，支持题量 10/20/30/50/全部、限时 10/20/30/45/60 分钟或「不限时」、随机抽题；
   考试中不即时显示答案，支持答题卡、上一题/下一题、倒计时（≤60 秒变红）、到点自动交卷；
   作答与题号自动保存（独立 `activeExam`，不覆盖普通刷题断点），退出保留进度且计时不暂停；
@@ -48,7 +50,7 @@
   另新增错题弱点分类（反复错/回生/易忘/新错/偶错，按本机作答统计确定性判断），题库页显示薄弱分布，
   点类型胶囊按 `weak` 参数只练该类错题。模拟考会话与记录不进入刷题同步包 v3；规则与边界见
   `docs/刷题模拟考与薄弱分析.md`。
-- **FSRS 自定义权重与实验性优化器（v3.23.0，待发布）**：学习参数页新增「FSRS 参数（高级）」——
+- **FSRS 自定义权重与实验性优化器（v3.23.0）**：学习参数页新增「FSRS 参数（高级）」——
   导入/复制/恢复默认 21 个 FSRS-6 权重（JSON 数组或分隔文本，按现有 `fsrs` 2.0.1 上下界校验），
   写入 `DeckConfig.fsrsParameters`（`config_json.fsrs_parameters`，schema 3；旧 schema 1/2 可读），
   `FsrsV6Engine` 按自定义权重计算 initial/review/decay/intervalFor，默认仍是 `fsrs` 2.0.1 默认权重。
@@ -58,7 +60,7 @@
   「S=7天、D=5」间隔预览，确认后写入，返回学习参数页可撤销上次应用；样本不足或未改善时只读。
   原生库约 0.54MB（APK 约 83.6MB），构建时下载预编译库并 SHA-256 校验；规则与边界见
   `docs/FSRS参数优化.md` 与 `docs/FSRS参数优化-spike报告.md`。
-- **TTS 朗读（v3.23.0，待发布）**：设置新增「朗读与听写」（`/settings/tts`），支持系统语音
+- **TTS 朗读（v3.23.0）**：设置新增「朗读与听写」（`/settings/tts`），支持系统语音
   （`flutter_tts`）、Azure 在线（`flutter_azure_tts`，用户自带 Key/Region，Key 存安全存储）与 Kokoro 离线（`sherpa_onnx`）。
   Edge 在线引擎因 LGPL-3.0-or-later 与上游服务风险已移除。复习页/混合复习页可手动朗读当前面，
   也可按设置自动朗读正面/答案；朗读与现有卡片音频共用 AudioPlayback owner，同一时刻只发一种声音。
@@ -156,7 +158,7 @@ lib/
 flutter pub get
 dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
 flutter analyze      # 目标：No issues found（本机 2026-12-15 实跑通过，建议带 --no-pub 避免改 pubspec.lock）
-flutter test --no-pub # 820 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee / 主数据同步 live 用例，需对应 SYNC_* 环境变量）
+flutter test --no-pub # 831 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee / 主数据同步 live 用例，需对应 SYNC_* 环境变量）
 flutter run                          # 需要已连接的设备/模拟器
 ```
 
@@ -178,14 +180,14 @@ flutter build apk --release --no-pub   # 产物 build/app/outputs/flutter-apk/ap
 签名材料都在仓库外（`../.secrets/paper_space/`）；`android/key.properties`、`*.jks` 已 gitignore，
 缺少它们时自动回退 debug 签名，保证 clone 下来即可 `flutter run`。
 CI 的 `build-release-apk` 使用 debug 签名回退，仅作编译校验；对外发布的 APK 必须使用正式 release keystore 签名并在发布前验证签名。
-当前 `pending` 交接与未验证项见 `docs/交接-v3.23.md`；v3.22.0 发布清单见 `docs/交接-v3.22.md`，更早的版本级发布说明见 `docs/交接-v3.21.md`、`docs/V1-发布说明.md` 与 `CHANGELOG.md`。
+当前 `pending` 交接与未验证项见 `docs/交接-v3.24.md`；v3.23 发布记录见 `docs/交接-v3.23.md`，v3.22.0 发布清单见 `docs/交接-v3.22.md`，更早的版本级发布说明见 `docs/交接-v3.21.md`、`docs/V1-发布说明.md` 与 `CHANGELOG.md`。
 
 ## 分支与 CI
 
 - `main`：稳定支。**只接受来自 `pending` 的 PR 合并**，不直推。
 - `pending`：日常开发支。改动先提交到这里，CI 绿了再开 PR 合回 `main`。
 - `ci.yml`：
-   - push 到 `main`/`pending`（仅文档/说明改动不触发）：`analyze-and-test`（`flutter analyze` + 820 通过 / 4 跳过，约 5 分钟）；
+  - push 到 `main`/`pending`（仅文档/说明改动不触发）：`analyze-and-test`（`flutter analyze` + 带覆盖率的 `flutter test` + `tool/check_coverage.py` 门禁，当前 831 通过 / 4 跳过，约 5–6 分钟）；
   - 向 `main` 发 PR 或手动 `workflow_dispatch`：额外运行 `build-release-apk`（release 构建校验，CI 内回退 debug 签名；不上传 artifact，避免占用 Actions 存储额度）。
 - `guard-main.yml`：推 `main` 时校验该提交必须关联一个源分支为 `pending` 的 PR，否则标红。
 
@@ -211,6 +213,7 @@ git switch main && git pull --ff-only
 - 刷题功能：[刷题模拟考与薄弱分析](docs/刷题模拟考与薄弱分析.md)、[刷题同步与选项随机](docs/刷题同步与选项随机.md)
 - 发布前验证：[发布前验证与人工听辨清单](docs/发布前验证与人工听辨清单.md)、[Bug 检查记录](docs/Bug检查记录-v3.23.md)
 - 发布收口：[设计冻结声明](docs/设计冻结-v3.23.md)
+- 当前开发与加固：[v3.24 交接](docs/交接-v3.24.md)、[软件成熟度评估（v3.24）](docs/软件成熟度评估-v3.24.md)
 - FSRS 参数：[FSRS 参数优化（自定义权重与实验性优化器）](docs/FSRS参数优化.md)、[spike 报告](docs/FSRS参数优化-spike报告.md)
 - 设计文档：`../学习复习App-技术设计文档.md`（末尾「附录 A：M1a 落地记录」记录本轮落地差异）
 - 视觉真相源：`../design/prototypes/v1/index.html`（frozen-verified，14/14）
@@ -235,11 +238,11 @@ git switch main && git pull --ff-only
 ## 当前已知未验证项 / 适用边界（2026-12-19）
 
 1. **设备覆盖有限**：真机只验证过 vivo V2148A（Android 13）与华为 DBY-W09（Android 12），另有 AVD Pixel8_API36；未验证 predictive back、手势条安全区；API 24–25 的低版本启动图标回退未单独真机验证。**设备矩阵扩展（其他厂商 ROM / Android 14–16）已明确放弃**：从现在和以后都不再排期、不作为发布门槛。
-2. **同步**：主数据（FSRS）启动自动同步已用 vivo V2148A 与华为 DBY-W09 经 WebDAV 实测：手动合并 1024 卡、冷启动自动同步合并复习日志并双方上传；平板启动日志出现一次 `SyncIoException`，但数据已合并并上传，列为待观察。Argon2id 真机生产参数计时：华为平板封包 4458 ms / 解封 3533 ms（1000 字节载荷）。旧版互通尝试未完成（旧版 v3.22.0 启动自动同步报 `SyncIoException`，UI 自动化无法触发手动合并），按用户指示放弃，不再作为发布门槛。刷题 v3 已用真实 WebDAV/GitHub/Gitee 临时账号经桌面 harness 验证，并已用手机与平板经 WebDAV 完成真实双机回归；手机端 v3 启动自动同步已通过文件夹介质真机复测；4 个 live 同步测试默认跳过（需要 `SYNC_*` 凭据），本轮已用临时私有仓库与 WebDAV 实测通过并清理测试文件。刷题口令轮换已实现，主数据口令轮换仍为原有手动流程。
+2. **同步**：主数据（FSRS）启动自动同步已用 vivo V2148A 与华为 DBY-W09 经 WebDAV 实测：手动合并 1024 卡、冷启动自动同步合并复习日志并双方上传；平板启动日志出现一次 `SyncIoException`，但数据已合并并上传，列为待观察。Argon2id 真机生产参数计时：华为平板封包 4458 ms / 解封 3533 ms（1000 字节载荷）。旧版互通尝试未完成（旧版 v3.22.0 启动自动同步报 `SyncIoException`，UI 自动化无法触发手动合并），按用户指示放弃，不再作为发布门槛。刷题 v3 已用真实 WebDAV/GitHub/Gitee 临时账号经桌面 harness 验证，并已用手机与平板经 WebDAV 完成真实双机回归；手机端 v3 启动自动同步已通过文件夹介质真机复测；4 个 live 同步测试默认跳过（需要 `SYNC_*` 凭据），本轮已用临时私有仓库与 WebDAV 实测通过并清理测试文件。刷题口令轮换已实现，主数据口令轮换仍为原有手动流程。**v3.24 加固**：WebDAV 只接受 HTTPS（本机回环地址除外），拒绝非 HTTPS 和跨站 PROPFIND href；Gitee Token 只走 `Authorization: Bearer`，不再进 URL 查询参数或请求体；KDF 只接受当前生产范围（Argon2id 64 MiB / 3 次 / 4 并行，PBKDF2 210000 次），拒绝远端放大；旧 HTTP 配置需用户改回 HTTPS。
 3. **OCR**：低置信度 partial 黄底分支只在单测覆盖，未用低置信度样本真机触发；OCR 冷/热耗时未单独量化；真实纸面拍照的识别质量未系统评测。
 4. **语义检索 / 大规模数据**：真实 bge 5000 卡真机 golden top1/top5 = 22/25，仍有固定漏召回；首次 5000 卡向量补齐约 66–116 秒；`probeClusters` 调参对语料敏感，回归下限为 18/25。统计在万级 `review_logs` 下的耗时尚未单独验证。
 5. **导入**：真实 Anki 导出的 cloze apkg 端到端导入目前只有合成 collection 测试，未做真实 apkg 回归。
-6. **依赖迁移**：已移除 EOL 的 `sqlite3_flutter_libs`；`flutter_local_notifications` 已升 23.2.0 并设置 `compileSdk 37`；Android 已启用 AGP Built-in Kotlin 与 `android.newDsl=true`，`flutter_tts`、`rusto_flutter`、`flutter_onnxruntime`、`audioplayers_android` 使用 `third_party/` 本地补丁（前三个上游尚未迁移；audioplayers_android 移除旧 JUnit5 Gradle 插件，见 `third_party/README.md`）。ONNX Runtime 相关版本已钉死并有补丁残留校验。细节与回退见 `docs/技术债清理.md`。
+6. **依赖迁移**：已移除 EOL 的 `sqlite3_flutter_libs`；`flutter_local_notifications` 已升 23.2.0 并设置 `compileSdk 37`；Android 已启用 AGP Built-in Kotlin 与 `android.newDsl=true`，`flutter_tts`、`rusto_flutter`、`flutter_onnxruntime`、`audioplayers_android`、`flutter_azure_tts` 使用 `third_party/` 本地补丁（前三个上游尚未迁移；audioplayers_android 移除旧 JUnit5 Gradle 插件；flutter_azure_tts 为默认语速省略 `<prosody>` 计费优化，见 `third_party/README.md`）。ONNX Runtime 相关版本已钉死并有补丁残留校验。细节与回退见 `docs/技术债清理.md`。
 7. **发布与签名**：GitHub Release 的 APK 使用正式 release keystore（证书 SHA-256 `25b3dbfc…`）；CI 的 `build-release-apk` 仅以 debug 签名回退做编译校验，不产出对外发布包。v3.20.0 / v3.21.0 正式包曾覆盖安装到手机与平板；v3.22.0 发布验证见 `docs/交接-v3.22.md`。
 8. **用户明确排除**：跨时区/夏令时（中国统一 UTC+8）、小米 ROM（无设备）、TalkBack 全流程、其他厂商 ROM / Android 14–16 设备矩阵扩展（长期放弃，不作为发布门槛）。
 9. **真机性能基线**：评分事务 P95 14.79 ms、取卡 P95 13.53 ms、日配额 P95 2.05 ms、引擎单次 <0.01 ms（2026-12-12 profile，`integration_test/perf_test.dart`）。

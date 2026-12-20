@@ -1,6 +1,6 @@
 # 更新记录
 
-## 未发布（pending）
+## 3.24.0+33（pending，待发布）
 
 **手写笔输入（v3.24 开发中，2026-12-20）**
 
@@ -17,6 +17,15 @@
 - 真机验证：vivo V2148A 默认语速 Azure 合成成功生成 25,920 字节 MP3；1.5× 等非默认语速由 SSML 单测覆盖。
 - 文档：`docs/v3.24-待办.md` 标记完成，`docs/TTS朗读与模型下载.md`、`third_party/README.md`、`THIRD_PARTY_NOTICES.md` 同步说明。
 - CI：workflow_dispatch run `50585076317`（head `d01a940`）`analyze-and-test` / `build-release-apk` 均 success。
+
+**成熟度加固（v3.24，2026-12-20）**
+
+- 同步安全：WebDAV 只接受 HTTPS 地址（本机回环地址仅用于测试）；Provider 对每个请求（包括 PROPFIND 返回的 href）校验协议和同源，拒绝明文 HTTP 与跨站地址；主同步/刷题同步保存配置时前后端双重拒绝非本机 HTTP。
+- Gitee Token 只走 `Authorization: Bearer` 请求头，不再出现在 URL 查询参数或请求体；Gitee live 测试清理请求同步改为请求头。
+- KDF 参数上限收紧为当前生产参数（Argon2id 64 MiB / 3 次 / 4 并行，PBKDF2 210000 次），拒绝远端参数放大；新增边界回归测试。
+- Kokoro 模型安装改为同目录 staging + backup 替换：解压、校验或替换失败保留旧模型；下次安装/下载前恢复中断的 backup 并清理残留 staging。新增 2 条回归测试。
+- CI 增加 `flutter test --coverage` 与 `tool/check_coverage.py` 门禁（`lib/**` 剔除生成代码 ≥65%）；本地 `flutter analyze --no-pub` No issues、**831 通过 / 4 跳过**，行覆盖率 **66.3%**。
+- 版本升至 `3.24.0+33`（pending，未合并 main、未发布）。
 
 ## 3.23.0 — 2026-12-20
 

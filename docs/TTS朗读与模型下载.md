@@ -64,7 +64,7 @@
   1. 设置页点「下载模型」，按「自定义镜像 → 内置镜像 → 官方源」顺序流式下载并校验大小与 SHA-256；
   2. 填可选自定义镜像 URL（必须 https），它排在内置镜像之前；所有候选都必须通过固定 SHA-256；
   3. 用户先自行下载官方 `.tar.bz2`，在设置页点「导入模型包」选择文件；同样强制校验大小与 SHA-256。
-- 完成后解压到临时目录，校验模型/voices/tokens/词典/espeak-ng-data 齐全后再替换正式目录；失败不改动已有模型。
+- 完成后解压到临时目录，校验模型/voices/tokens/词典/espeak-ng-data 齐全后，先在正式目录同级组装 staging，再用 backup 完成替换；失败或进程中断时旧模型保留，下次安装前恢复 backup 并清理残留 staging。
 - 中国网络不把境外站点直连视为可靠路径：内置镜像先行，官方 GitHub 只做最后回退；镜像属于第三方传输通道，不发送用户文本/凭据，字节内容由固定 SHA-256 约束。
 - **不会**在 App 启动、进入设置页或切换引擎时自动下载。删除模型只删本机模型目录和临时目录。
 - 部署取舍：把 147MB 压缩包内置进 APK 会让基础包从约 92.3MB 增到约 244MB，且首次使用仍需释放约 215MB；"按需加载"只省运行时内存，不省安装包/更新流量。因此基础包保持镜像优先下载 + 本地导入；如确需彻底离线安装，应另做带模型的离线版/渠道包，而不是默认增大所有用户包。
@@ -88,9 +88,10 @@
 ## 5 测试与验证（2026-12-19）
 
 - `flutter analyze --no-pub` → No issues。
-- `flutter test --no-pub` → **820 通过 / 4 跳过**（4 个 live 用例默认跳过：真实 WebDAV / GitHub / Gitee / 主数据同步；live 用例已另用临时仓库/WebDAV 实测通过）；TTS 相关新增 45 条；模型下载取消/续传/空间预检 3 条 + 继续下载文案 1 条 + 完整 `.part` 直接安装/校验失败重下 2 条；旧 `tts_engine=edge` 回退 1 条；另有依赖/构建 2 条、Bug 回归 4 条、刷题布局 1 条、Markdown 5 条、模拟考 3 条、备份提醒 3 条。LGPL 专项测试已随 Edge 移除删除。
+- `flutter test --no-pub` → **831 通过 / 4 跳过**（2026-12-20 v3.24 加固后；4 个 live 用例默认跳过：真实 WebDAV / GitHub / Gitee / 主数据同步；live 用例已另用临时仓库/WebDAV 实测通过）；TTS 相关新增 45 条；模型下载取消/续传/空间预检 3 条 + 继续下载文案 1 条 + 完整 `.part` 直接安装/校验失败重下 2 条；旧 `tts_engine=edge` 回退 1 条；另有依赖/构建 2 条、Bug 回归 4 条、刷题布局 1 条、Markdown 5 条、模拟考 3 条、备份提醒 3 条。LGPL 专项测试已随 Edge 移除删除。
 - 本地 release 构建（2026-12-19 晚，发布收口 + Kokoro 修复 + AI 显示修正）：`flutter build apk --release --no-pub` 成功，APK **92.3MB / 96,828,487 字节**（SHA-256 `f327a7c8…`），版本 `3.23.0+32`，正式 release 签名 `25b3dbfc…`，只含 arm64-v8a；`aapt2` 核对 `allowBackup=false`、`INTERNET`、`POST_NOTIFICATIONS`；APK 内已无 `LICENSES/` assets；构建已启用 AGP Built-in Kotlin，不再输出 KGP 警告。
 - Azure SSML 计费优化（2026-12-20，v3.24）：`third_party/flutter_azure_tts` 本地补丁在默认语速 1.0 时省略 `<prosody>`；`test/azure_tts_ssml_test.dart` 断言默认语速不含 prosody、非 1.0 仍保留；手机真机默认语速 Azure 合成成功生成 25,920 字节 MP3（`tts_cache`）。
+- Kokoro 模型安装原子化（2026-12-20，v3.24）：同目录 staging + backup 替换与中断恢复；`test/sherpa_model_manager_test.dart` 新增 2 条（内容不完整的新包保留旧模型、backup/staging 遗留现场恢复旧模型）。
 - Kokoro 修复：真机反馈「模型下载完成后导入前闪退」。根因是 bzip2 解压 147MB→约 215MB 在 UI isolate 执行导致 ANR；改为 `Isolate.run` 后台解压、清理残留 `extract_*` 目录、完整 `.part` 校验通过后直接安装。vivo 真机重新安装修复包后模型安装成功、中文/英文试听生成 WAV（79,372 / 76,268 字节）、无崩溃。
 - vivo V2148A（Android 13）实测：
   - 最终包同签名覆盖安装，启动进入总览，无崩溃；
