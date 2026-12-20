@@ -390,6 +390,12 @@ class SherpaModelManager {
   Future<void> _installArchive(File archive) async {
     final tempDir = await _tempDirectory();
     await _cleanStaleExtractDirs(tempDir);
+    final target = await modelDirectory();
+    final parent = target.parent;
+    if (await parent.exists()) {
+      // 先修复上一次被系统中断的替换现场，再开始本次解压。
+      await _recoverInterruptedInstall(parent, target);
+    }
     final extractRoot = Directory(
       p.join(tempDir.path, 'extract_${DateTime.now().microsecondsSinceEpoch}'),
     );
@@ -404,16 +410,84 @@ class SherpaModelManager {
       if (!await _isComplete(extracted)) {
         throw const TtsException('模型包内容不完整，缺少模型文件或词典');
       }
-      final target = await modelDirectory();
-      await target.parent.create(recursive: true);
-      if (await target.exists()) await target.delete(recursive: true);
+      await parent.create(recursive: true);
+      final stamp = DateTime.now().microsecondsSinceEpoch;
+      final staging = Directory(
+        p.join(parent.path, '.${spec.id}.staging_$stamp'),
+      );
+      final backup = Directory(
+        p.join(parent.path, '.${spec.id}.backup_$stamp'),
+      );
       try {
-        await extracted.rename(target.path);
-      } on FileSystemException {
-        await _copyDirectory(extracted, target);
+        // 先在目标同目录组装完整副本并校验；旧模型在整个过程中保持不动。
+        try {
+          await extracted.rename(staging.path);
+        } on FileSystemException {
+          await _copyDirectory(extracted, staging);
+        }
+        if (!await _isComplete(staging)) {
+          throw const TtsException('模型包内容不完整，缺少模型文件或词典');
+        }
+        final hadTarget = await target.exists();
+        if (hadTarget) {
+          await target.rename(backup.path);
+        }
+        try {
+          await staging.rename(target.path);
+        } catch (e) {
+          // 新目录替换失败时把旧模型换回来。
+          if (hadTarget && await backup.exists() && !await target.exists()) {
+            await backup.rename(target.path);
+          }
+          rethrow;
+        }
+        if (hadTarget) {
+          await _deleteQuietly(backup, recursive: true);
+        }
+      } catch (e) {
+        await _deleteQuietly(staging, recursive: true);
+        if (e is TtsException) rethrow;
+        throw TtsException('模型安装失败，已保留原模型：$e');
       }
     } finally {
-      await _deleteIfExists(extractRoot, recursive: true);
+      await _deleteQuietly(extractRoot, recursive: true);
+    }
+  }
+
+  /// 处理上次安装被系统杀掉留下的现场：
+  /// - 目标不存在但存在 backup：把最近的 backup 换回目标；
+  /// - 目标已存在：删除遗留 backup（新模型已就位）；
+  /// - staging 一律删除（未完成/未替换的副本）。
+  Future<void> _recoverInterruptedInstall(
+    Directory parent,
+    Directory target,
+  ) async {
+    final stagingPrefix = '.${spec.id}.staging_';
+    final backupPrefix = '.${spec.id}.backup_';
+    final entries = await parent.list(followLinks: false).toList();
+    final backups =
+        entries
+            .whereType<Directory>()
+            .where((d) => p.basename(d.path).startsWith(backupPrefix))
+            .toList()
+          ..sort((a, b) => a.path.compareTo(b.path));
+    if (!await target.exists() && backups.isNotEmpty) {
+      final restore = backups.removeLast();
+      try {
+        await restore.rename(target.path);
+      } catch (_) {
+        // 换回失败时保留 backup，下一次安装继续尝试。
+      }
+    }
+    if (await target.exists()) {
+      for (final backup in backups) {
+        await _deleteQuietly(backup, recursive: true);
+      }
+    }
+    for (final entry in entries.whereType<Directory>()) {
+      if (p.basename(entry.path).startsWith(stagingPrefix)) {
+        await _deleteQuietly(entry, recursive: true);
+      }
     }
   }
 
@@ -434,7 +508,18 @@ class SherpaModelManager {
 
   Future<void> deleteModel() async {
     final dir = await modelDirectory();
+    final parent = dir.parent;
     await _deleteIfExists(dir, recursive: true);
+    if (await parent.exists()) {
+      await for (final entity in parent.list(followLinks: false)) {
+        if (entity is! Directory) continue;
+        final name = p.basename(entity.path);
+        if (name.startsWith('.${spec.id}.backup_') ||
+            name.startsWith('.${spec.id}.staging_')) {
+          await _deleteQuietly(entity, recursive: true);
+        }
+      }
+    }
     final tempDir = await _tempDirectory();
     await _deleteIfExists(tempDir, recursive: true);
   }
@@ -468,6 +553,18 @@ class SherpaModelManager {
   }) async {
     if (await entity.exists()) {
       await entity.delete(recursive: recursive);
+    }
+  }
+
+  /// 清理失败不能掩盖原始错误，也不能把已安装成功的新模型判为失败。
+  Future<void> _deleteQuietly(
+    FileSystemEntity entity, {
+    bool recursive = false,
+  }) async {
+    try {
+      await _deleteIfExists(entity, recursive: recursive);
+    } catch (_) {
+      // 下次安装会再次清理。
     }
   }
 }

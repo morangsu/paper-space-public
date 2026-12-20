@@ -11,7 +11,7 @@ import 'package:path/path.dart' as p;
 import 'package:paper_space/features/tts/sherpa_model_manager.dart';
 import 'package:paper_space/features/tts/tts_models.dart';
 
-Uint8List _buildArchive() {
+Uint8List _buildArchive({bool complete = true}) {
   final archive = Archive();
   void add(String path, String content) {
     final bytes = utf8.encode(content);
@@ -21,8 +21,10 @@ Uint8List _buildArchive() {
   add('model.int8.onnx', 'fake model');
   add('voices.bin', 'fake voices');
   add('tokens.txt', 'fake tokens');
-  add('lexicon-us-en.txt', 'fake en lexicon');
-  add('lexicon-zh.txt', 'fake zh lexicon');
+  if (complete) {
+    add('lexicon-us-en.txt', 'fake en lexicon');
+    add('lexicon-zh.txt', 'fake zh lexicon');
+  }
   add('espeak-ng-data/phontab', 'fake data');
   return Uint8List.fromList(
     BZip2Encoder().encode(TarEncoder().encode(archive)),
@@ -124,6 +126,90 @@ void main() {
       ),
     );
     expect((await manager.status()).installed, isFalse);
+  });
+
+  test('新包内容不完整时保留已安装的旧模型', () async {
+    final manager = SherpaModelManager(
+      spec: _spec(archiveBytes),
+      supportDirectory: support,
+    );
+    await manager.importArchive(archiveFile);
+    final status = await manager.status();
+    final model = File(p.join(status.directory, 'model.int8.onnx'));
+    await model.writeAsString('old model');
+
+    final incompleteBytes = _buildArchive(complete: false);
+    final incompleteFile = File(p.join(tmp.path, 'incomplete.tar.bz2'));
+    await incompleteFile.writeAsBytes(incompleteBytes, flush: true);
+    final badManager = SherpaModelManager(
+      spec: _spec(incompleteBytes),
+      supportDirectory: support,
+    );
+    await expectLater(
+      badManager.importArchive(incompleteFile),
+      throwsA(
+        isA<TtsException>().having(
+          (e) => e.message,
+          'message',
+          contains('不完整'),
+        ),
+      ),
+    );
+    expect(await model.readAsString(), 'old model');
+    expect((await manager.status()).installed, isTrue);
+  });
+
+  test('安装中断留下 backup/staging 时，下次安装先恢复旧模型', () async {
+    final manager = SherpaModelManager(
+      spec: _spec(archiveBytes),
+      supportDirectory: support,
+    );
+    await manager.importArchive(archiveFile);
+    final status = await manager.status();
+    final target = Directory(status.directory);
+    final parent = target.parent;
+    final model = File(p.join(target.path, 'model.int8.onnx'));
+    await model.writeAsString('old model');
+
+    // 模拟“旧模型已改名为 backup，新 staging 尚未替换”时进程被杀。
+    final backup = Directory(p.join(parent.path, '.test-model.backup_000001'));
+    final staging = Directory(
+      p.join(parent.path, '.test-model.staging_000002'),
+    );
+    await target.rename(backup.path);
+    await staging.create(recursive: true);
+    await File(p.join(staging.path, 'partial')).writeAsString('junk');
+
+    final incompleteBytes = _buildArchive(complete: false);
+    final incompleteFile = File(p.join(tmp.path, 'incomplete2.tar.bz2'));
+    await incompleteFile.writeAsBytes(incompleteBytes, flush: true);
+    final badManager = SherpaModelManager(
+      spec: _spec(incompleteBytes),
+      supportDirectory: support,
+    );
+    await expectLater(
+      badManager.importArchive(incompleteFile),
+      throwsA(
+        isA<TtsException>().having(
+          (e) => e.message,
+          'message',
+          contains('不完整'),
+        ),
+      ),
+    );
+
+    expect((await manager.status()).installed, isTrue);
+    expect(await model.readAsString(), 'old model');
+    final leftovers = await parent
+        .list(followLinks: false)
+        .map((e) => p.basename(e.path))
+        .where(
+          (name) =>
+              name.startsWith('.test-model.backup_') ||
+              name.startsWith('.test-model.staging_'),
+        )
+        .toList();
+    expect(leftovers, isEmpty);
   });
 
   test('下载走流式 HTTP，校验成功后安装', () async {
