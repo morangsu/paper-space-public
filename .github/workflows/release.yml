@@ -60,6 +60,19 @@ jobs:
             echo "::error::tag $tag 指向的提交不在 main 历史中"
             exit 1
           fi
+          # 发布 tag 自身的代码应自带校验工具；仅 workflow_dispatch 复验旧 tag
+          # （如新增工具之前的 v3.24.1）时，允许从 main 读取同一套校验工具。
+          if [ ! -f tool/extract_changelog.py ] || [ ! -f tool/verify_release_apk.py ] || [ ! -f tool/release_policy.json ]; then
+            if [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+              echo "::error::发布 tag 缺少 tool/ 发布校验脚本"
+              exit 1
+            fi
+            echo "workflow_dispatch 复验旧 tag：从 origin/main 读取发布校验工具"
+            mkdir -p tool
+            for tool_file in tool/extract_changelog.py tool/verify_release_apk.py tool/release_policy.json; do
+              git show "refs/remotes/origin/main:$tool_file" > "$tool_file"
+            done
+          fi
           # pubspec.yaml 可能是 CRLF；Linux runner 的 sed 会保留 \r，需去掉后再校验。
           version="$(sed -n 's/^version: *//p' pubspec.yaml | head -n1 | tr -d '\r')"
           expected="${tag#v}"
