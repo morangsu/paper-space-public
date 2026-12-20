@@ -1,6 +1,6 @@
 # 更新记录
 
-## 3.24.1+34（pending，待发布）
+## 3.24.1 — 2026-12-20
 
 **Bug 与安全修复（2026-12-20，v3.24.1）**
 
@@ -16,6 +16,9 @@
 - 版本升至 `3.24.1+34`。
 - 验证：`flutter analyze --no-pub` No issues；`dart analyze --fatal-infos lib test` No issues；`flutter test --no-pub --coverage` **839 通过 / 4 跳过**；覆盖率 **66.3%**；候选 release 构建通过（96,893,915 字节，SHA-256 `111e1b59ca5256b2ae9e816208d80b16888886f411a22b925f5f5b401c2a4856`，`3.24.1` / `34`，正式签名，arm64-v8a）。
 - CI：run `50596654317`（head `7a58f3e`）`analyze-and-test` success（build-release-apk 按 push 事件跳过）。
+- 正式发布：PR #11 已合并 `main`（merge commit `f3dce3f`），tag `v3.24.1`，GitHub Release <https://github.com/morangsu/paper-space-public/releases/tag/v3.24.1>，附件 `paper-space-3.24.1.apk` 与 `.sha256`。
+- 发布 CI：PR run `50597738779`（`analyze-and-test` + `build-release-apk`）均 success；main run `50599000083` `analyze-and-test` success、`guard-main` run `50599000045` success。
+- 发布真机冒烟：vivo V2148A 与华为 DBY-W09 覆盖安装 `3.24.1+34` 成功；冷启动 `Status: ok` / `LaunchState: COLD`（587 ms / 315 ms），无 FATAL / E/flutter。
 - 详细记录见 [`docs/Bug与安全检查-v3.24.md`](docs/Bug与安全检查-v3.24.md)。
 
 ## 3.24.0 — 2026-12-20
