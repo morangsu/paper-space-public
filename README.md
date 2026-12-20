@@ -1,12 +1,12 @@
 # 纸间 · PaperSpace
 
-本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.24.1+34**（`pending` 待发布；最新正式发布 v3.24.0）。Android 单 module、单包名
+本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.24.1+34**（正式发布 v3.24.1；后续开发在 `pending`）。Android 单 module、单包名
 `io.github.morangsu.paperspace`、显示名「纸间」、minSdk 24。
 
-正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（当前发布 v3.24.0 / 3.24.0+33，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
+正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（当前发布 v3.24.1 / 3.24.1+34，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
 
 > **v3.24.0（已发布）**：原生 `EditText` 手写输入；Azure TTS 默认语速省略 `<prosody>` 计费优化；同步安全加固（WebDAV 仅 HTTPS、Gitee Token 仅走请求头、KDF 参数上限收紧）；Kokoro 模型安装 staging + 回滚；CI 增加覆盖率门禁（`lib/**` 剔除生成代码 ≥65%）。
-> **v3.24.1（pending，待发布）**：发布后审查修复，见 [Bug 与安全检查](docs/Bug与安全检查-v3.24.md)（媒体路径穿越、HTML/CSV/SSML 注入、AI/Azure 端点校验、备份恢复排除键、未使用权限移除等）。
+> **v3.24.1（已发布）**：发布后审查修复，见 [Bug 与安全检查](docs/Bug与安全检查-v3.24.md)（媒体路径穿越、HTML/CSV/SSML 注入、AI/Azure 端点校验、备份恢复排除键、未使用权限移除等）。
 
 ## 功能概览（按版本分块）
 
@@ -169,7 +169,7 @@ Gradle 仓库配置为「阿里云/腾讯镜像 → storage.googleapis.com/downl
 
 ## 发版（release）
 
-- 当前正式 APK：<https://github.com/morangsu/paper-space-public/releases/latest>（`v3.24.0` / `3.24.0+33`，96,894,023 字节，SHA-256 `e5cbef98…`，arm64-v8a，release 签名证书 SHA-256 `25b3dbfc…`；校验和文件随 Release 附件发布）。
+- 当前正式 APK：<https://github.com/morangsu/paper-space-public/releases/latest>（`v3.24.1` / `3.24.1+34`，96,893,915 字节，SHA-256 `111e1b59…`，arm64-v8a，release 签名证书 SHA-256 `25b3dbfc…`；校验和文件随 Release 附件发布）。
 - 本地重新构建：
 
 ```bash
@@ -250,4 +250,4 @@ git switch main && git pull --ff-only
 9. **真机性能基线**：评分事务 P95 14.79 ms、取卡 P95 13.53 ms、日配额 P95 2.05 ms、引擎单次 <0.01 ms（2026-12-12 profile，`integration_test/perf_test.dart`）。
 10. **刷题模块**：AI 主观题真机调用与剪贴板导入真机路径未验证；题库/统计已迁移到独立 `practice.sqlite`（旧 JSON 保留作迁移来源）；打印/PDF 通过浏览器打印版 HTML 实现，未做原生 PDF；平板已完成刷题入口渲染验证，但未做完整 UI 走查。刷题同步 v3 只同步纯文本题目，图片等媒体始终留在本机；旧 v1/v2 包不兼容，两台设备须同版本；上一版留下的远端 `practice_asset.*.b64` 不自动回收，也不参与新协议；未完成断点 `active_session` 仍不同步。v3.23.0 的模拟考与薄弱分析通过主机单测/组件测试、本地 release 构建校验与 vivo 启动冒烟（831 通过 / 4 跳过，APK 92.3MB）；未做真机布局/计时恢复；模拟考只收客观题，考试会话与记录为本机数据、不进入同步包，未实现分数预测与跨设备同步。
 11. **FSRS 参数**：自定义权重导入/导出/恢复默认、优化器页与撤销流程通过主机单测/组件测试（831 通过 / 4 跳过）与本地 release 构建；vivo V2148A 仅做同签名覆盖安装与启动冒烟（数据保留，手机无科目/复习日志，未走真机 UI 全流程）；真实用户数据的优化收益未验证，样本门槛 300/改善门槛 0.001 为保守起点；本地评估为同一训练样本上的 log loss，非独立留出集；优化器原生库来自 GitHub Release 预编译产物（SHA-256 校验，失败回退 Rust 编译），CI Linux（Ubuntu）下载/运行已通过 run `50425872200`；撤销仅在停留学习参数页时有效；旧版 App 读取 schema 3 配置会回退默认。
-12. **TTS 朗读**：系统语音、Azure、Kokoro 离线三引擎设置与朗读链路已实现（831 通过 / 4 跳过，release APK 96,894,023 字节）；Edge 在线引擎因 LGPL-3.0-or-later 与上游服务风险已移除，旧 `tts_engine=edge` 回退系统语音。默认关闭，云端需用户显式同意；Azure 支持「保存并测试连接」，合成音频缓存上限 64MB。复习页与混合复习页新增普通/默写/听写：默写看题面输入答案，听写听语音输入并支持重播/慢速，核对后仍由用户四档评分；没有文字答案的卡退回普通模式。全局默认在「朗读与听写」设置，各科目可在「学习参数」覆盖，复习页底部「全局/普通/默写/听写」胶囊一键切换当前科目（混合页按当前卡所属科目）。vivo V2148A 已验证系统语音试听无错误、Kokoro 模型下载与解压安装（修复解压阻塞主线程后）、中文/英文试听合成（生成 WAV 缓存）、默写模式真机 UI 冒烟（切模式→输入答案→核对正确→出现四档评分）；用户已人工听辨系统语音、Azure、Kokoro 中文/英文、复习自动朗读与听写（Azure）通过；Azure 真实合成与 1.5× 变速已由用户/真机验证通过；模型导入的 FilePicker UI 未做真机走查；听写模式的真实 TTS 播报/键盘遮挡未做真机人工走查；华为平板已安装 3.24.0+33 并冷启动通过。构建期需对 `sherpa_onnx` 与 `flutter_onnxruntime` 的 ONNX Runtime 符号版本做对齐，升级任一依赖后必须复测，详见 `docs/TTS朗读与模型下载.md`。
+12. **TTS 朗读**：系统语音、Azure、Kokoro 离线三引擎设置与朗读链路已实现（839 通过 / 4 跳过，release APK 96,893,915 字节）；Edge 在线引擎因 LGPL-3.0-or-later 与上游服务风险已移除，旧 `tts_engine=edge` 回退系统语音。默认关闭，云端需用户显式同意；Azure 支持「保存并测试连接」，合成音频缓存上限 64MB。复习页与混合复习页新增普通/默写/听写：默写看题面输入答案，听写听语音输入并支持重播/慢速，核对后仍由用户四档评分；没有文字答案的卡退回普通模式。全局默认在「朗读与听写」设置，各科目可在「学习参数」覆盖，复习页底部「全局/普通/默写/听写」胶囊一键切换当前科目（混合页按当前卡所属科目）。vivo V2148A 已验证系统语音试听无错误、Kokoro 模型下载与解压安装（修复解压阻塞主线程后）、中文/英文试听合成（生成 WAV 缓存）、默写模式真机 UI 冒烟（切模式→输入答案→核对正确→出现四档评分）；用户已人工听辨系统语音、Azure、Kokoro 中文/英文、复习自动朗读与听写（Azure）通过；Azure 真实合成与 1.5× 变速已由用户/真机验证通过；模型导入的 FilePicker UI 未做真机走查；听写模式的真实 TTS 播报/键盘遮挡未做真机人工走查；华为平板已安装 3.24.1+34 并冷启动通过。构建期需对 `sherpa_onnx` 与 `flutter_onnxruntime` 的 ONNX Runtime 符号版本做对齐，升级任一依赖后必须复测，详见 `docs/TTS朗读与模型下载.md`。
