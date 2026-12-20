@@ -24,6 +24,7 @@
 - `flutter test --no-pub --coverage`：**839 通过 / 4 跳过**（4 个 live 同步用例默认跳过）；`lib/**`（剔除生成代码）覆盖率 **66.3%**。
 - release 构建通过：`build/app/outputs/flutter-apk/app-release.apk`，**96,893,915 字节**，SHA-256 `2497c445f3e25ea595a80acc01e259f4cbf5dee26dca3d74fc81508ef06e8855`，版本仍为 `3.24.0+33`（本地审计包，未发布）；正式签名证书 SHA-256 `25b3dbfc…`，APK 只含 arm64-v8a。
 - `aapt2 dump badging` 确认 APK 不再声明 `RECORD_AUDIO` / `WRITE_EXTERNAL_STORAGE` / `READ_EXTERNAL_STORAGE`；保留 CAMERA / INTERNET / POST_NOTIFICATIONS / RECEIVE_BOOT_COMPLETED / 精确闹钟 / VIBRATE / ACCESS_NETWORK_STATE。
+- CI：run `50596654317`（head `7a58f3e`，push 到 `pending`）`analyze-and-test` success；`build-release-apk` 按 push 事件跳过。
 
 ## 3 未修改的残余风险 / 建议
 
