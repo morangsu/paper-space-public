@@ -1,5 +1,34 @@
 import 'practice_models.dart';
 
+/// 已作答：客观题标准判分次数，或主观题/AI 判分次数任一大于 0。
+bool isPracticeQuestionAnswered(
+  PracticeQuestion question,
+  PracticeQuestionStats stats,
+) =>
+    stats.attempts > 0 ||
+    (question.supportsAiGrading && stats.subjectiveAttempts > 0);
+
+/// 客观题错题（标准答案判错，仍未手动移出）。
+bool isObjectiveWrongQuestion(
+  PracticeQuestion question,
+  PracticeQuestionStats stats,
+) =>
+    question.isObjective && stats.wrong > 0 && !stats.wrongCleared;
+
+/// 主观题 / 使用 AI 判分的填空题：低分进入错题本，未手动移出。
+bool isLowScoreWrongQuestion(
+  PracticeQuestion question,
+  PracticeQuestionStats stats,
+) =>
+    question.supportsAiGrading && stats.subjectiveWrongInBook;
+
+bool isPracticeWrongQuestion(
+  PracticeQuestion question,
+  PracticeQuestionStats stats,
+) =>
+    isObjectiveWrongQuestion(question, stats) ||
+    isLowScoreWrongQuestion(question, stats);
+
 class PracticeChapterSummary {
   const PracticeChapterSummary({
     required this.chapter,
@@ -13,6 +42,7 @@ class PracticeChapterSummary {
     required this.subjectiveAttempts,
     required this.subjectiveScoreSum,
     required this.subjectiveMaxSum,
+    this.subjectiveWrongQuestions = 0,
   });
 
   final String chapter;
@@ -26,6 +56,9 @@ class PracticeChapterSummary {
   final int subjectiveAttempts;
   final double subjectiveScoreSum;
   final double subjectiveMaxSum;
+  final int subjectiveWrongQuestions;
+
+  int get totalWrongQuestions => wrongQuestions + subjectiveWrongQuestions;
 
   int get unansweredObjective => objectiveCount - answeredQuestions;
   double get accuracy =>
@@ -49,6 +82,7 @@ class PracticeOverallSummary {
     required this.subjectiveAttempts,
     required this.subjectiveScoreSum,
     required this.subjectiveMaxSum,
+    this.subjectiveWrongQuestions = 0,
   });
 
   final int questionCount;
@@ -61,6 +95,9 @@ class PracticeOverallSummary {
   final int subjectiveAttempts;
   final double subjectiveScoreSum;
   final double subjectiveMaxSum;
+  final int subjectiveWrongQuestions;
+
+  int get totalWrongQuestions => wrongQuestions + subjectiveWrongQuestions;
 
   int get correctAttempts => attempts - wrongAttempts;
   double get accuracy => attempts > 0 ? correctAttempts / attempts : 0;
@@ -88,14 +125,15 @@ List<PracticeChapterSummary> buildChapterSummaries(
     var subjectiveAttempts = 0;
     var subjectiveScoreSum = 0.0;
     var subjectiveMaxSum = 0.0;
+    var subjectiveWrongQuestions = 0;
     for (final question in bank.questions) {
       if (question.chapter != chapter) continue;
       questionCount++;
       final stats = data.statsFor(bank.id, question.id);
       if (question.isObjective) {
         objectiveCount++;
-        if (stats.attempts > 0) answeredQuestions++;
-        if (stats.wrong > 0 && !stats.wrongCleared) wrongQuestions++;
+        if (isPracticeQuestionAnswered(question, stats)) answeredQuestions++;
+        if (isObjectiveWrongQuestion(question, stats)) wrongQuestions++;
         attempts += stats.attempts;
         wrongAttempts += stats.wrong;
       } else {
@@ -103,6 +141,9 @@ List<PracticeChapterSummary> buildChapterSummaries(
         subjectiveAttempts += stats.subjectiveAttempts;
         subjectiveScoreSum += stats.subjectiveScoreSum;
         subjectiveMaxSum += stats.subjectiveMaxSum;
+      }
+      if (isLowScoreWrongQuestion(question, stats)) {
+        subjectiveWrongQuestions++;
       }
     }
     result.add(
@@ -118,6 +159,7 @@ List<PracticeChapterSummary> buildChapterSummaries(
         subjectiveAttempts: subjectiveAttempts,
         subjectiveScoreSum: subjectiveScoreSum,
         subjectiveMaxSum: subjectiveMaxSum,
+        subjectiveWrongQuestions: subjectiveWrongQuestions,
       ),
     );
   }
@@ -136,6 +178,7 @@ PracticeOverallSummary buildOverallSummary(
   var subjectiveAttempts = 0;
   var subjectiveScoreSum = 0.0;
   var subjectiveMaxSum = 0.0;
+  var subjectiveWrongQuestions = 0;
   for (final chapter in chapters) {
     answeredQuestions += chapter.answeredQuestions;
     wrongQuestions += chapter.wrongQuestions;
@@ -144,6 +187,7 @@ PracticeOverallSummary buildOverallSummary(
     subjectiveAttempts += chapter.subjectiveAttempts;
     subjectiveScoreSum += chapter.subjectiveScoreSum;
     subjectiveMaxSum += chapter.subjectiveMaxSum;
+    subjectiveWrongQuestions += chapter.subjectiveWrongQuestions;
   }
   return PracticeOverallSummary(
     questionCount: bank.questions.length,
@@ -156,6 +200,7 @@ PracticeOverallSummary buildOverallSummary(
     subjectiveAttempts: subjectiveAttempts,
     subjectiveScoreSum: subjectiveScoreSum,
     subjectiveMaxSum: subjectiveMaxSum,
+    subjectiveWrongQuestions: subjectiveWrongQuestions,
   );
 }
 
@@ -174,6 +219,7 @@ String buildChapterStatsCsv(PracticeBank bank, PracticeData data) {
       '主观题数',
       '主观题作答次数',
       '主观题平均得分率',
+      '主观/AI错题数',
     ],
   ];
   for (final c in buildChapterSummaries(bank, data)) {
@@ -190,6 +236,7 @@ String buildChapterStatsCsv(PracticeBank bank, PracticeData data) {
       '${c.subjectiveCount}',
       '${c.subjectiveAttempts}',
       _percent(c.subjectiveScoreRate),
+      '${c.subjectiveWrongQuestions}',
     ]);
   }
   return _rowsToCsv(rows);
@@ -197,22 +244,47 @@ String buildChapterStatsCsv(PracticeBank bank, PracticeData data) {
 
 String buildWrongQuestionsCsv(PracticeBank bank, PracticeData data) {
   final rows = <List<String>>[
-    const ['章节', '题号', '题型', '题干', '错误次数', '最近错误时间', '我的答案', '正确答案', '解析'],
+    const [
+      '章节',
+      '题号',
+      '题型',
+      '题干',
+      '错误次数',
+      '最近错误时间',
+      '我的答案',
+      '正确答案',
+      '解析',
+      '主观/AI得分',
+      '评分来源',
+      '建议移出',
+    ],
   ];
   for (final q in bank.questions) {
-    if (!q.isObjective) continue;
     final stats = data.statsFor(bank.id, q.id);
-    if (stats.wrong <= 0 || stats.wrongCleared) continue;
+    if (!isPracticeWrongQuestion(q, stats)) continue;
+    final subjective = isLowScoreWrongQuestion(q, stats);
+    final lastAt = subjective ? stats.lastSubjectiveAt : stats.lastWrongAt;
+    final myAnswer = subjective
+        ? (stats.lastSubjectiveAnswer.isNotEmpty
+            ? stats.lastSubjectiveAnswer
+            : stats.lastAnswer)
+        : stats.lastAnswer;
+    final scoreText = stats.hasSubjectiveScore
+        ? '${stats.lastSubjectiveScore!.toStringAsFixed(1)}/${stats.lastSubjectiveMax!.toStringAsFixed(1)}'
+        : '';
     rows.add([
       q.chapter,
       q.id,
       q.typeLabel,
       q.stem,
-      '${stats.wrong}',
-      _formatTime(stats.lastWrongAt),
-      stats.lastAnswer,
+      subjective ? '${stats.subjectiveAttempts}' : '${stats.wrong}',
+      _formatTime(lastAt),
+      myAnswer,
       q.correctAnswerDisplay,
       q.explanation,
+      scoreText,
+      stats.lastSubjectiveSource,
+      stats.subjectiveRemovalRecommended ? '是' : '',
     ]);
   }
   return _rowsToCsv(rows);
@@ -275,8 +347,7 @@ String _csvCell(String value) {
   // 防 CSV 公式注入：Excel/WPS/Sheets 会把以 = + - @ 开头的单元格当公式。
   // 题库内容可能来自外部导入，导出后即使被表格软件打开也不应执行公式。
   final firstNonSpace = value.replaceFirst(RegExp(r'^\s+'), '');
-  if (firstNonSpace.isNotEmpty &&
-      '=+-@'.contains(firstNonSpace[0])) {
+  if (firstNonSpace.isNotEmpty && '=+-@'.contains(firstNonSpace[0])) {
     value = "'$value";
   }
   if (value.contains(',') ||

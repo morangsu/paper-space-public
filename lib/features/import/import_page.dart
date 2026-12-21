@@ -9,6 +9,8 @@ import '../../core/providers.dart';
 import '../../core/strings.dart';
 import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
+import '../decks/deck_tree.dart';
+import '../decks/models.dart';
 import 'models.dart';
 
 class ImportPage extends ConsumerStatefulWidget {
@@ -21,13 +23,43 @@ class ImportPage extends ConsumerStatefulWidget {
 class _ImportPageState extends ConsumerState<ImportPage> {
   ImportPreview? _preview;
   ImportReport? _report;
+  int? _selectedDeckId;
+  String? _reportDeckName;
   bool _busy = false;
   String? _error;
 
+  Deck? _targetDeck(WidgetRef ref) {
+    final decks = ref.read(decksProvider).valueOrNull ?? const <Deck>[];
+    final current = ref.read(currentDeckProvider);
+    final wanted = _selectedDeckId ?? current?.id;
+    for (final deck in decks) {
+      if (deck.id == wanted) return deck;
+    }
+    if (current != null) {
+      for (final deck in decks) {
+        if (deck.id == current.id) return deck;
+      }
+    }
+    return decks.isEmpty ? null : decks.first;
+  }
+
+  Deck? _effectiveDeck(List<Deck> decks, Deck? current) {
+    final wanted = _selectedDeckId ?? current?.id;
+    for (final deck in decks) {
+      if (deck.id == wanted) return deck;
+    }
+    if (current != null) {
+      for (final deck in decks) {
+        if (deck.id == current.id) return deck;
+      }
+    }
+    return decks.isEmpty ? current : decks.first;
+  }
+
   Future<void> _pick() async {
-    final deck = ref.read(currentDeckProvider);
+    final deck = _targetDeck(ref);
     if (deck == null) {
-      setState(() => _error = '先创建一个科目，导入的卡片会放进当前科目。');
+      setState(() => _error = '先创建一个科目，再在导入页选择目标科目。');
       return;
     }
     setState(() {
@@ -60,7 +92,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   }
 
   Future<void> _commit() async {
-    final deck = ref.read(currentDeckProvider);
+    final deck = _targetDeck(ref);
     final preview = _preview;
     if (deck == null || preview == null) return;
     setState(() => _busy = true);
@@ -72,6 +104,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       if (!mounted) return;
       setState(() {
         _report = report;
+        _reportDeckName = deckDisplayName(ref.read(deckTreeProvider), deck.id);
         _busy = false;
       });
     } catch (e) {
@@ -86,7 +119,11 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   @override
   Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
-    final deck = ref.watch(currentDeckProvider);
+    final decks = ref.watch(decksProvider).valueOrNull ?? const <Deck>[];
+    final currentDeck = ref.watch(currentDeckProvider);
+    final tree = ref.watch(deckTreeProvider);
+    final deck = _effectiveDeck(decks, currentDeck);
+    String? deckLabel(int? id) => id == null ? null : deckDisplayName(tree, id);
     return Scaffold(
       body: Stack(
         children: [
@@ -97,15 +134,22 @@ class _ImportPageState extends ConsumerState<ImportPage> {
               children: [
                 PageHeader(
                   title: AppStrings.importTitle,
-                  subtitle: deck == null ? '未选择科目' : '导入到「${deck.name}」',
+                  subtitle: deck == null
+                      ? '未选择科目'
+                      : '导入到「${deckLabel(deck.id) ?? deck.name}」',
                   showBack: true,
                 ),
                 Expanded(
                   child: ListView(
                     padding: contentPadding(context, bottom: 32),
                     children: [
+                      _subjectSelector(t, decks, tree, deck),
+                      const SizedBox(height: 12),
                       if (_report != null)
-                        _ReportCard(report: _report!)
+                        _ReportCard(
+                          report: _report!,
+                          targetName: _reportDeckName ?? deckLabel(deck?.id),
+                        )
                       else if (_preview != null)
                         _PreviewCard(
                           preview: _preview!,
@@ -186,6 +230,68 @@ class _ImportPageState extends ConsumerState<ImportPage> {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _subjectSelector(
+    PaperTheme t,
+    List<Deck> decks,
+    DeckTree tree,
+    Deck? selected,
+  ) {
+    if (decks.isEmpty) {
+      return PaperCard(
+        child: Text(
+          '还没有科目，请先在「科目」页创建一个科目，再回来导入。',
+          style: TextStyle(fontSize: 13, color: t.colors.text2),
+        ),
+      );
+    }
+    final ids =
+        tree.allIdsInTreeOrder.where((id) => tree.byId(id) != null).toList();
+    for (final deck in decks) {
+      if (!ids.contains(deck.id)) ids.add(deck.id);
+    }
+    return PaperCard(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      child: Row(
+        children: [
+          Icon(Icons.folder_outlined, size: 18, color: t.colors.text3),
+          const SizedBox(width: 8),
+          Expanded(
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<int>(
+                key: const ValueKey('import-target-deck'),
+                value: selected?.id,
+                isExpanded: true,
+                items: [
+                  for (final id in ids)
+                    DropdownMenuItem(
+                      value: id,
+                      child: Text(
+                        deckDisplayName(tree, id),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: _busy
+                    ? null
+                    : (value) {
+                        if (value == null) return;
+                        setState(() {
+                          _selectedDeckId = value;
+                          _preview = null;
+                          _report = null;
+                          _reportDeckName = null;
+                          _error = null;
+                        });
+                      },
+              ),
+            ),
+          ),
+          Text('导入科目', style: TextStyle(fontSize: 11, color: t.colors.hint)),
         ],
       ),
     );
@@ -369,9 +475,10 @@ class _PreviewCard extends StatelessWidget {
 }
 
 class _ReportCard extends ConsumerWidget {
-  const _ReportCard({required this.report});
+  const _ReportCard({required this.report, this.targetName});
 
   final ImportReport report;
+  final String? targetName;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -397,6 +504,13 @@ class _ReportCard extends ConsumerWidget {
                   ),
                 ],
               ),
+              if (targetName != null && targetName!.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  '导入科目：$targetName',
+                  style: TextStyle(fontSize: 12, color: t.colors.hint),
+                ),
+              ],
               const SizedBox(height: 12),
               Row(
                 children: [

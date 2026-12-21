@@ -499,8 +499,8 @@ class _PracticePageState extends ConsumerState<PracticePage> {
                 const SizedBox(height: 8),
                 Text(
                   '先用 AI 工作台把 PDF/试卷预处理成题库 JSON，再在这里导入。\n'
-                  '支持单选、多选、判断、填空、主观题；客观题自动判分，'
-                  '主观题由 AI 评分且不计入错题统计。',
+                  '支持单选、多选、判断、填空、主观题；客观题按标准答案自动判分，'
+                  '主观题与启用 AI 判分的填空题低分进入错题本。',
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.7,
@@ -635,8 +635,8 @@ class _BankCard extends StatelessWidget {
                         _Meta('${bank.chapterList.length} 章节'),
                         if (summary.attempts > 0)
                           _Meta('已答 ${summary.attempts} 次'),
-                        if (summary.wrongQuestions > 0)
-                          _Meta('错题 ${summary.wrongQuestions} 道'),
+                        if (summary.totalWrongQuestions > 0)
+                          _Meta('错题 ${summary.totalWrongQuestions} 道'),
                         if (summary.subjectiveAttempts > 0)
                           _Meta(
                             '主观得分率 ${(summary.subjectiveScoreRate * 100).toStringAsFixed(0)}%',
