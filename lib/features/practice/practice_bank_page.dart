@@ -37,6 +37,7 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
   bool _shuffle = false;
   bool _unansweredOnly = false;
   final Set<PracticeQuestionType> _types = PracticeQuestionType.values.toSet();
+  final Map<String, bool> _aiOverrides = <String, bool>{};
   bool _wrongSelectionMode = false;
   final Set<String> _wrongSelected = <String>{};
 
@@ -137,35 +138,71 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
     );
   }
 
-  Future<void> _startPracticeWithAiSelection({
-    required PracticeBank bank,
-    required String? chapter,
-    required Set<PracticeQuestionType> types,
-    required List<PracticeQuestion> available,
-    required bool shuffle,
-    required bool unansweredOnly,
-  }) async {
-    final candidates =
-        available.where((q) => q.supportsAiGrading).toList(growable: false);
-    List<String>? aiQuestionIds;
-    if (candidates.isNotEmpty) {
-      aiQuestionIds = await _chooseAiGrading(candidates);
-      if (!mounted || aiQuestionIds == null) return;
+  List<PracticeQuestion> _practiceAvailable(
+    PracticeBank bank,
+    PracticeData data,
+    String? effectiveChapter,
+  ) {
+    final filtered = bank.questions.where((q) {
+      if (effectiveChapter != null && q.chapter != effectiveChapter) {
+        return false;
+      }
+      return _types.contains(q.type);
+    });
+    if (!_unansweredOnly) return filtered.toList(growable: false);
+    return filtered.where((q) {
+      final stats = data.statsFor(bank.id, q.id);
+      return !isPracticeQuestionAnswered(q, stats);
+    }).toList(growable: false);
+  }
+
+  List<String>? _selectedAiQuestionIds(PracticeBank bank) {
+    if (_aiOverrides.isEmpty) return null;
+    return [
+      for (final q in bank.questions)
+        if (q.supportsAiGrading && (_aiOverrides[q.id] ?? q.defaultAiGrading))
+          q.id,
+    ];
+  }
+
+  Future<void> _editAiSelection(
+    PracticeBank bank,
+    PracticeData data,
+    String? effectiveChapter,
+  ) async {
+    final candidates = _practiceAvailable(bank, data, effectiveChapter)
+        .where((q) => q.supportsAiGrading)
+        .toList(growable: false);
+    if (candidates.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('当前练习范围没有可设置 AI 判分的主观题或填空题'),
+        ),
+      );
+      return;
     }
-    await _startSession(
-      bank,
-      chapter: chapter,
-      shuffle: shuffle,
-      unansweredOnly: unansweredOnly,
-      types: types,
-      aiQuestionIds: aiQuestionIds,
+    final selected = await _chooseAiGrading(candidates);
+    if (!mounted || selected == null) return;
+    setState(() {
+      for (final q in candidates) {
+        _aiOverrides[q.id] = selected.contains(q.id);
+      }
+    });
+    final selectedCount = _selectedAiQuestionIds(bank)?.length ?? 0;
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '已保存 AI 判分选择（本轮已选 $selectedCount 题），点「开始练习」生效',
+        ),
+      ),
     );
   }
 
   Future<List<String>?> _chooseAiGrading(List<PracticeQuestion> candidates) {
     final selected = <String>{
       for (final q in candidates)
-        if (q.defaultAiGrading) q.id,
+        if (_aiOverrides[q.id] ?? q.defaultAiGrading) q.id,
     };
     return showModalBottomSheet<List<String>>(
       context: context,
@@ -184,12 +221,12 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
-                    '选择本轮使用 AI 判分的题目',
+                    '选择使用 AI 判分的题目',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '主观题默认使用，填空题默认不使用；未勾选的题不发送到云端。每道题做题时仍可单独切换。',
+                    '主观题默认使用，填空题默认不使用；保存后点「开始练习」生效。未勾选的题不发送到云端，做题时仍可逐题切换。',
                     style: TextStyle(
                       fontSize: 12,
                       color: PaperTheme.of(context).colors.hint,
@@ -256,7 +293,7 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
                       sheetContext,
                       selected.toList(growable: false),
                     ),
-                    child: const Text('开始练习'),
+                    child: const Text('保存选择'),
                   ),
                 ],
               ),
@@ -787,6 +824,13 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
               showBack: true,
               actions: [
                 IconButton(
+                  key: const ValueKey('practice-ai-select-button'),
+                  tooltip: '选择 AI 判分题目',
+                  onPressed: () =>
+                      _editAiSelection(bank, data, effectiveChapter),
+                  icon: const Icon(Icons.auto_awesome_outlined),
+                ),
+                IconButton(
                   tooltip: '导出题库 JSON',
                   onPressed: _exporting ? null : () => _exportBankJson(bank),
                   icon: const Icon(Icons.ios_share_outlined),
@@ -938,12 +982,7 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
       return _types.contains(q.type);
     }).toList(growable: false);
     final shuffleOptions = ref.watch(optionShuffleProvider).valueOrNull ?? true;
-    final available = _unansweredOnly
-        ? filtered.where((q) {
-            final stats = data.statsFor(bank.id, q.id);
-            return !isPracticeQuestionAnswered(q, stats);
-          }).toList()
-        : filtered;
+    final available = _practiceAvailable(bank, data, effectiveChapter);
     final wrongCount = filtered.where((q) {
       final stats = data.statsFor(bank.id, q.id);
       return isPracticeWrongQuestion(q, stats);
@@ -1139,13 +1178,13 @@ class _PracticeBankPageState extends ConsumerState<PracticeBankPage> {
               child: FilledButton.icon(
                 onPressed: available.isEmpty
                     ? null
-                    : () => _startPracticeWithAiSelection(
-                          bank: bank,
+                    : () => _startSession(
+                          bank,
                           chapter: effectiveChapter,
                           types: Set.unmodifiable(_types),
-                          available: available,
                           shuffle: _shuffle,
                           unansweredOnly: _unansweredOnly,
+                          aiQuestionIds: _selectedAiQuestionIds(bank),
                         ),
                 icon: const Icon(Icons.play_arrow_rounded),
                 label: Text('开始练习（${available.length} 题）'),

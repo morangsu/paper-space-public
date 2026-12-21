@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:paper_space/core/providers.dart';
 import 'package:paper_space/core/theme/tokens.dart';
@@ -91,9 +92,34 @@ void main() {
     expect(find.text('导入到「日语 › 语法」'), findsOneWidget);
   });
 
-  testWidgets('刷题页可按题型筛选，开始练习前可选择 AI 判分题', (tester) async {
+  testWidgets('刷题页可按题型筛选，右上角按钮选择 AI 判分题且开始练习不弹窗', (tester) async {
     final store = MemoryPracticeStore(const PracticeData(banks: [_mixedBank]));
-    await tester.pumpWidget(_wrapBank(store));
+    final router = GoRouter(
+      initialLocation: '/practice/bank/b1',
+      routes: [
+        GoRoute(
+          path: '/practice/bank/:id',
+          builder: (context, state) => const PracticeBankPage(bankId: 'b1'),
+        ),
+        GoRoute(
+          path: '/practice/session/:id',
+          builder: (context, state) => Scaffold(
+            body: Text(
+              'SESSION_AI=${state.uri.queryParameters['ai'] ?? 'NONE'}',
+            ),
+          ),
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [practiceStoreProvider.overrideWithValue(store)],
+        child: MaterialApp.router(
+          theme: buildPaperTheme(c: paperLight, brightness: Brightness.light),
+          routerConfig: router,
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('开始练习（3 题）'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('practice-type-fill')));
@@ -101,7 +127,7 @@ void main() {
     expect(find.text('开始练习（2 题）'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('practice-type-fill')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('开始练习（3 题）'));
+    await tester.tap(find.byKey(const ValueKey('practice-ai-select-button')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('practice-ai-picker')), findsOneWidget);
     final fillTile = tester.widget<CheckboxListTile>(
@@ -112,6 +138,16 @@ void main() {
     );
     expect(fillTile.value, isFalse);
     expect(subjTile.value, isTrue);
+    await tester.tap(find.byKey(const ValueKey('practice-ai-pick-fill1')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('practice-ai-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('practice-ai-picker')), findsNothing);
+
+    await tester.tap(find.text('开始练习（3 题）'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('practice-ai-picker')), findsNothing);
+    expect(find.text('SESSION_AI=fill1,subj1'), findsOneWidget);
   });
 
   testWidgets('主观错题显示建议移出并可一键移出已达标题目', (tester) async {
