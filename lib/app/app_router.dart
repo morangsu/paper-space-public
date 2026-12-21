@@ -28,6 +28,7 @@ import '../features/overview/overview_page.dart';
 import '../features/practice/practice_bank_page.dart';
 import '../features/practice/practice_exam_page.dart';
 import '../features/practice/practice_import.dart';
+import '../features/practice/practice_models.dart';
 import '../features/practice/practice_page.dart';
 import '../features/practice/practice_session_page.dart';
 import '../features/practice/practice_sync_page.dart';
@@ -258,6 +259,19 @@ final appRouter = GoRouter(
           resume: state.uri.queryParameters['resume'] == '1',
           shuffleOrder: state.uri.queryParameters['shuffle'] == '1',
           unansweredOnly: state.uri.queryParameters['unanswered'] == '1',
+          types: {
+            for (final raw in (state.uri.queryParameters['types'] ?? '').split(
+              ',',
+            ))
+              if (parsePracticeQuestionType(raw) != null)
+                parsePracticeQuestionType(raw)!,
+          },
+          aiQuestionIds: state.uri.queryParameters.containsKey('ai')
+              ? (state.uri.queryParameters['ai'] ?? '')
+                  .split(',')
+                  .where((id) => id.isNotEmpty)
+                  .toList(growable: false)
+              : null,
           weakness: PracticeWeaknessType.fromWire(
             state.uri.queryParameters['weak'],
           ),

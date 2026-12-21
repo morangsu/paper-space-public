@@ -8,6 +8,7 @@ import 'ai_repository.dart';
 import 'ai_client.dart';
 import 'ai_secret_store.dart';
 import 'prompt_store.dart';
+
 import 'package:paper_space/core/widgets/native_text_field.dart';
 
 /// /settings/ai —— 设置 · AI（契约 §3.8）。
@@ -54,9 +55,8 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
 
   Future<void> _load() async {
     final hasKey = await ref.read(aiSecretStoreProvider).hasApiKey();
-    final config = await ref
-        .read(aiCloudConfigStoreProvider)
-        .load(hasApiKey: hasKey);
+    final config =
+        await ref.read(aiCloudConfigStoreProvider).load(hasApiKey: hasKey);
     final memories = await ref.read(aiRepositoryProvider).listMemories();
     // 界面偏好（与云端配置无关）：会话列表常驻、记忆默认就记。
     final store = ref.read(aiCloudConfigStoreProvider);
@@ -131,16 +131,16 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
   }
 
   Widget _sectionTitle(PaperTheme t, String text) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Text(
-      text,
-      style: TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w600,
-        color: t.colors.text2,
-      ),
-    ),
-  );
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: t.colors.text2,
+          ),
+        ),
+      );
 
   /// ① 本地模型。
   Widget _localModelBlock(PaperTheme t) {
@@ -366,14 +366,41 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
     final baseError = aiBaseUrlValidationError(effectiveBase);
     if (baseError != null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(baseError)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(baseError)));
       return;
     }
     final key = _apiKey.text.trim();
     if (key.isNotEmpty) {
       await ref.read(aiSecretStoreProvider).saveApiKey(key);
+      if (!mounted) return;
+      // 只填 Key 不打开总开关是最容易卡住的一步；保存时直接询问是否启用。
+      if (!_enabled) {
+        final enable = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('同时启用云端 AI？'),
+            content: const Text(
+              'API Key 已保存。是否同时打开「启用云端 AI」？\n\n'
+              '开启后，题目、参考答案、评分要点与你的答案会发送到第三方模型服务；'
+              '密钥只加密保存在本机。',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('暂不启用'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('启用'),
+              ),
+            ],
+          ),
+        );
+        if (enable == true && mounted) {
+          setState(() => _enabled = true);
+        }
+      }
     }
     await _persistConfig();
     _apiKey.clear();
@@ -394,9 +421,7 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
 
   /// 把厂商 / 模型 / Base URL / 开关写进 app_settings（密钥仍单独存）。
   Future<void> _persistConfig() async {
-    await ref
-        .read(aiCloudConfigStoreProvider)
-        .save(
+    await ref.read(aiCloudConfigStoreProvider).save(
           AiCloudConfig(
             enabled: _enabled,
             provider: _provider,
@@ -596,9 +621,7 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
                       value: m.enabled && _globalMemoryEnabled,
                       onChanged: _globalMemoryEnabled
                           ? (v) async {
-                              await ref
-                                  .read(aiRepositoryProvider)
-                                  .updateMemory(
+                              await ref.read(aiRepositoryProvider).updateMemory(
                                     AiMemory(
                                       id: m.id,
                                       scope: m.scope,
@@ -752,9 +775,7 @@ class _AiSettingsPageState extends ConsumerState<AiSettingsPage> {
       ),
     );
     if (ok == true) {
-      await ref
-          .read(aiRepositoryProvider)
-          .addMemory(
+      await ref.read(aiRepositoryProvider).addMemory(
             scope: AiMemoryScope.global,
             title: titleController.text.trim().isEmpty
                 ? '记忆'

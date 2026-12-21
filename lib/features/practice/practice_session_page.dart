@@ -15,7 +15,9 @@ import '../ai/ai_secret_store.dart';
 import 'practice_ai_grader.dart';
 import 'practice_grade.dart';
 import 'practice_models.dart';
+import 'practice_stats.dart';
 import 'practice_weakness.dart';
+
 import 'package:paper_space/core/widgets/native_text_field.dart';
 
 class PracticeSessionPage extends ConsumerStatefulWidget {
@@ -30,6 +32,9 @@ class PracticeSessionPage extends ConsumerStatefulWidget {
     this.shuffleOrder = false,
     this.unansweredOnly = false,
     this.weakness,
+    this.types = const {},
+    this.aiQuestionIds,
+    this.aiClientFactory,
   });
 
   final String bankId;
@@ -43,6 +48,14 @@ class PracticeSessionPage extends ConsumerStatefulWidget {
   final bool shuffleOrder;
   final bool unansweredOnly;
   final PracticeWeaknessType? weakness;
+  final Set<PracticeQuestionType> types;
+
+  /// 显式选择的 AI 判分题 id；null = 按题型默认（主观题开、填空题关）。
+  final List<String>? aiQuestionIds;
+
+  /// 测试可注入假客户端；生产走 OpenAiCompatibleClient。
+  final AiClient Function({required String baseUrl, required Duration timeout})?
+      aiClientFactory;
 
   @override
   ConsumerState<PracticeSessionPage> createState() =>
@@ -77,6 +90,9 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
   Set<String> _answeredIds = <String>{};
   String _aiReasoningEffort = '';
   bool _allowExit = false;
+  Map<String, PracticeSessionAnswer> _answerStates =
+      <String, PracticeSessionAnswer>{};
+  Set<String>? _aiQuestionIds;
 
   /// 本轮选项显示顺序的种子（0 = 尚未生成/旧断点）与当前全局开关。
   int _optionSeed = 0;
@@ -118,9 +134,8 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
       }
       List<PracticeQuestion> questions = const [];
       if (active != null) {
-        _optionSeed = active.optionSeed > 0
-            ? active.optionSeed
-            : _newOptionSeed();
+        _optionSeed =
+            active.optionSeed > 0 ? active.optionSeed : _newOptionSeed();
         final byId = {for (final q in bank.questions) q.id: q};
         questions = [
           for (final id in active.questionIds)
@@ -146,15 +161,16 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
                 .where((q) => q.chapter == widget.chapter)
                 .toList(growable: false);
           }
-          if (widget.wrongOnly) {
+          if (widget.types.isNotEmpty) {
             questions = questions
-                .where((q) {
-                  final stats = data.statsFor(bank.id, q.id);
-                  return q.isObjective &&
-                      stats.wrong > 0 &&
-                      !stats.wrongCleared;
-                })
+                .where((q) => widget.types.contains(q.type))
                 .toList(growable: false);
+          }
+          if (widget.wrongOnly) {
+            questions = questions.where((q) {
+              final stats = data.statsFor(bank.id, q.id);
+              return isPracticeWrongQuestion(q, stats);
+            }).toList(growable: false);
           }
           if (widget.weakness != null) {
             questions = questions
@@ -169,14 +185,10 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
                 .toList(growable: false);
           }
           if (widget.unansweredOnly) {
-            questions = questions
-                .where((q) {
-                  final stats = data.statsFor(bank.id, q.id);
-                  return q.isObjective
-                      ? stats.attempts == 0
-                      : stats.subjectiveAttempts == 0;
-                })
-                .toList(growable: false);
+            questions = questions.where((q) {
+              final stats = data.statsFor(bank.id, q.id);
+              return !isPracticeQuestionAnswered(q, stats);
+            }).toList(growable: false);
           }
           if (widget.shuffleOrder && questions.length > 1) {
             final shuffled = List<PracticeQuestion>.of(questions)
@@ -191,6 +203,32 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
       _bank = bank;
       _questions = questions;
       _aiReasoningEffort = data.aiReasoningEffort;
+      _answerStates = Map<String, PracticeSessionAnswer>.from(
+        active?.answers ?? const {},
+      );
+      _aiQuestionIds = active != null
+          ? active.aiQuestionIds?.toSet()
+          : widget.aiQuestionIds?.toSet();
+      if (active != null) {
+        final byId = {for (final q in bank.questions) q.id: q};
+        for (final id in active.answeredIds) {
+          if (_answerStates[id]?.submitted == true) continue;
+          final q = byId[id];
+          if (q == null) continue;
+          final stats = data.statsFor(bank.id, id);
+          _answerStates[id] = PracticeSessionAnswer(
+            submitted: true,
+            correct: q.isObjective ? stats.lastCorrect : null,
+            score: stats.lastSubjectiveScore,
+            maxScore: stats.lastSubjectiveMax,
+            feedback: stats.lastSubjectiveFeedback,
+            gradedByAi: stats.lastSubjectiveSource == 'ai',
+            text: stats.lastAnswer.isNotEmpty
+                ? stats.lastAnswer
+                : stats.lastSubjectiveAnswer,
+          );
+        }
+      }
       if (active != null) {
         _answeredIds = active.answeredIds.toSet();
         _objectiveCorrect = active.objectiveCorrect;
@@ -250,22 +288,35 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
       controller.dispose();
     }
     _fillControllers = <TextEditingController>[];
-    _subjectiveController.clear();
-    _selected = <int>{};
-    _submitted = false;
-    _correct = false;
-    _userAnswer = null;
-    _grade = null;
-    _aiError = null;
-    _gradeModel = null;
-    _gradeElapsedMs = null;
     _busy = false;
     if (_questions.isEmpty) return;
     final q = _questions[_index];
+    final saved = _answerStates[q.id];
+    _subjectiveController.text =
+        q.type == PracticeQuestionType.subjective ? (saved?.text ?? '') : '';
+    _selected = saved?.selectedOptions.toSet() ?? <int>{};
+    _submitted = saved?.submitted ?? false;
+    _correct = saved?.correct ?? false;
+    _userAnswer = saved?.text;
+    _grade = saved?.score != null && saved?.maxScore != null
+        ? PracticeSubjectiveGrade(
+            score: saved!.score!,
+            maxScore: saved.maxScore!,
+            feedback: saved.feedback,
+          )
+        : null;
+    _aiError = null;
+    _gradeModel = saved?.gradeModel;
+    _gradeElapsedMs = saved?.gradeElapsedMs;
     if (q.type == PracticeQuestionType.fill) {
+      final inputs = saved?.fillInputs ?? const <String>[];
       _fillControllers = [
-        for (var i = 0; i < q.blanks.length; i++) TextEditingController(),
+        for (var i = 0; i < q.blanks.length; i++)
+          TextEditingController(text: i < inputs.length ? inputs[i] : ''),
       ];
+      if (saved != null && inputs.isNotEmpty) {
+        _userAnswer = inputs.map((value) => value.trim()).join('；');
+      }
     }
   }
 
@@ -285,12 +336,87 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
       subjectiveScoreSum: _subjectiveScoreSum,
       subjectiveMaxSum: _subjectiveMaxSum,
       optionSeed: _optionSeed,
+      answers: Map.unmodifiable(_answerStates),
+      aiQuestionIds: _aiQuestionIds?.toList(growable: false),
     );
     try {
       await ref.read(practiceRepositoryProvider).saveActiveSession(session);
     } catch (_) {
       // 断点保存失败不应打断当前作答；本轮统计仍会在提交时写入。
     }
+  }
+
+  bool _isAiGradingFor(PracticeQuestion q) {
+    if (!q.supportsAiGrading) return false;
+    final explicit = _aiQuestionIds;
+    if (explicit == null) return q.defaultAiGrading;
+    return explicit.contains(q.id);
+  }
+
+  Future<void> _setAiGradingFor(PracticeQuestion q, bool value) async {
+    if (!q.supportsAiGrading || _submitted || _busy) return;
+    final next = _aiQuestionIds ??
+        {
+          for (final item in _questions)
+            if (item.defaultAiGrading) item.id,
+        };
+    final updated = {...next};
+    if (value) {
+      updated.add(q.id);
+    } else {
+      updated.remove(q.id);
+    }
+    setState(() {
+      _aiQuestionIds = updated;
+      _aiError = null;
+    });
+    await _persistSession();
+  }
+
+  void _saveCurrentDraft() {
+    if (_questions.isEmpty) return;
+    final q = _questions[_index];
+    if (_submitted) return;
+    final snapshot = PracticeSessionAnswer(
+      selectedOptions:
+          q.type.isChoice ? _selected.toList(growable: false) : const [],
+      fillInputs:
+          q.type == PracticeQuestionType.fill ? _fillInputsText() : const [],
+      text: q.type == PracticeQuestionType.subjective
+          ? _subjectiveController.text
+          : '',
+    );
+    if (snapshot.isEmpty) {
+      _answerStates.remove(q.id);
+    } else {
+      _answerStates[q.id] = snapshot;
+    }
+  }
+
+  Future<void> _jumpTo(int index) async {
+    if (index == _index || index < 0 || index >= _questions.length) return;
+    _saveCurrentDraft();
+    setState(() {
+      _index = index;
+      _prepareQuestion();
+    });
+    await _persistSession();
+  }
+
+  Future<String?> _aiConfigIssue() async {
+    final store = ref.read(aiSecretStoreProvider);
+    final hasKey = await store.hasApiKey();
+    final config =
+        await ref.read(aiCloudConfigStoreProvider).load(hasApiKey: hasKey);
+    return practiceAiConfigError(hasApiKey: hasKey, config: config);
+  }
+
+  Future<void> _openAiSettings() async {
+    await context.push('/settings/ai');
+    if (!mounted) return;
+    final issue = await _aiConfigIssue();
+    if (!mounted) return;
+    setState(() => _aiError = issue);
   }
 
   Future<void> _showAnswerCard() async {
@@ -337,37 +463,45 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
     );
   }
 
+  bool _isAnswerWrong(PracticeQuestion q, PracticeSessionAnswer? answer) {
+    if (answer == null || !answer.submitted) return false;
+    final score = answer.score;
+    final maxScore = answer.maxScore;
+    if (score != null && maxScore != null && maxScore > 0) {
+      return score / maxScore < practiceSubjectivePassRate;
+    }
+    return answer.correct == false;
+  }
+
   Widget _answerCardChip(BuildContext sheetContext, int index) {
     final t = PaperTheme.of(context);
     final q = _questions[index];
     final answered = _answeredIds.contains(q.id);
     final current = index == _index;
+    final wrong = answered && _isAnswerWrong(q, _answerStates[q.id]);
     final background = current
         ? t.colors.accent
-        : answered
-        ? t.colors.success.withValues(alpha: 0.18)
-        : t.colors.surface2;
+        : wrong
+            ? t.colors.danger.withValues(alpha: 0.10)
+            : answered
+                ? t.colors.success.withValues(alpha: 0.18)
+                : t.colors.surface2;
     final foreground = current
         ? t.colors.onAccent
-        : answered
-        ? t.colors.success
-        : t.colors.text2;
+        : wrong
+            ? t.colors.danger
+            : answered
+                ? t.colors.success
+                : t.colors.text2;
     return InkWell(
       borderRadius: BorderRadius.circular(10),
       onTap: () {
         if (current) return;
-        if (answered) {
-          _toast('本轮已作答');
-          return;
-        }
         Navigator.of(sheetContext).pop();
-        setState(() {
-          _index = index;
-          _prepareQuestion();
-        });
-        _persistSession();
+        _jumpTo(index);
       },
       child: Container(
+        key: ValueKey('practice-answer-chip-$index'),
         width: 40,
         height: 40,
         alignment: Alignment.center,
@@ -375,7 +509,12 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
           color: background,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: current ? t.colors.accent : t.colors.border,
+            color: wrong
+                ? t.colors.danger
+                : current
+                    ? t.colors.accent
+                    : t.colors.border,
+            width: wrong ? 2 : 1,
           ),
         ),
         child: Text(
@@ -455,15 +594,22 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
     );
     setState(() => _busy = true);
     try {
-      await ref
-          .read(practiceRepositoryProvider)
-          .recordObjectiveAttempt(
+      await ref.read(practiceRepositoryProvider).recordObjectiveAttempt(
             bankId: widget.bankId,
             questionId: q.id,
             correct: correct,
             userAnswer: answer,
           );
       if (!mounted) return;
+      _answerStates[q.id] = PracticeSessionAnswer(
+        selectedOptions:
+            q.type.isChoice ? _selected.toList(growable: false) : const [],
+        fillInputs:
+            q.type == PracticeQuestionType.fill ? _fillInputsText() : const [],
+        text: answer,
+        submitted: true,
+        correct: correct,
+      );
       setState(() {
         _submitted = true;
         _correct = correct;
@@ -487,8 +633,15 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
   Future<void> _gradeSubjective() async {
     if (_busy || _submitted) return;
     final q = _questions[_index];
-    final answer = _subjectiveController.text.trim();
-    if (answer.isEmpty) return;
+    final isFill = q.type == PracticeQuestionType.fill;
+    final answer = isFill
+        ? _fillInputsText().map((value) => value.trim()).join('；')
+        : _subjectiveController.text.trim();
+    if (isFill
+        ? _fillInputsText().any((value) => value.trim().isEmpty)
+        : answer.isEmpty) {
+      return;
+    }
     setState(() {
       _busy = true;
       _aiError = null;
@@ -496,22 +649,27 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
     try {
       final secretStore = ref.read(aiSecretStoreProvider);
       final hasKey = await secretStore.hasApiKey();
-      final config = await ref
-          .read(aiCloudConfigStoreProvider)
-          .load(hasApiKey: hasKey);
-      if (!config.isReady) {
-        throw const PracticeGradeException(
-          '未配置云端 AI：请先到 设置 → AI 开启云端 AI 并填写 API Key',
-        );
+      final config =
+          await ref.read(aiCloudConfigStoreProvider).load(hasApiKey: hasKey);
+      final configError = practiceAiConfigError(
+        hasApiKey: hasKey,
+        config: config,
+      );
+      if (configError != null) {
+        throw PracticeGradeException(configError);
       }
       final apiKey = await secretStore.readApiKey();
       if (apiKey == null || apiKey.trim().isEmpty) {
         throw const PracticeGradeException('未找到云端 AI 的 API Key');
       }
-      final client = OpenAiCompatibleClient(
-        baseUrl: config.effectiveBaseUrl,
-        timeout: const Duration(seconds: 120),
-      );
+      final client = widget.aiClientFactory?.call(
+            baseUrl: config.effectiveBaseUrl,
+            timeout: const Duration(seconds: 120),
+          ) ??
+          OpenAiCompatibleClient(
+            baseUrl: config.effectiveBaseUrl,
+            timeout: const Duration(seconds: 120),
+          );
       final stopwatch = Stopwatch()..start();
       final grade = await const PracticeAiGrader().grade(
         question: q,
@@ -522,16 +680,28 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
         reasoningEffort: _aiReasoningEffort,
       );
       stopwatch.stop();
-      await ref
-          .read(practiceRepositoryProvider)
-          .recordSubjectiveAttempt(
+      await ref.read(practiceRepositoryProvider).recordSubjectiveAttempt(
             bankId: widget.bankId,
             questionId: q.id,
             score: grade.score,
             maxScore: grade.maxScore,
             feedback: grade.feedback,
+            answer: answer,
+            source: 'ai',
           );
       if (!mounted) return;
+      final elapsed = stopwatch.elapsedMilliseconds;
+      _answerStates[q.id] = PracticeSessionAnswer(
+        fillInputs: isFill ? _fillInputsText() : const [],
+        text: isFill ? '' : answer,
+        submitted: true,
+        score: grade.score,
+        maxScore: grade.maxScore,
+        feedback: grade.feedback,
+        gradedByAi: true,
+        gradeModel: config.effectiveModel,
+        gradeElapsedMs: elapsed,
+      );
       setState(() {
         _submitted = true;
         _grade = grade;
@@ -541,7 +711,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
         _subjectiveScoreSum += grade.score;
         _subjectiveMaxSum += grade.maxScore;
         _gradeModel = config.effectiveModel;
-        _gradeElapsedMs = stopwatch.elapsedMilliseconds;
+        _gradeElapsedMs = elapsed;
         _busy = false;
       });
       await _persistSession();
@@ -564,24 +734,42 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
     if (_busy || _submitted) return;
     final q = _questions[_index];
     final maxScore = q.maxScore > 0 ? q.maxScore : 10.0;
+    final isFill = q.type == PracticeQuestionType.fill;
+    final answer = isFill
+        ? _fillInputsText().map((value) => value.trim()).join('；')
+        : _subjectiveController.text.trim();
+    if (isFill
+        ? _fillInputsText().any((value) => value.trim().isEmpty)
+        : answer.isEmpty) {
+      _toast('请先填写答案');
+      return;
+    }
     final score = await showDialog<double>(
       context: context,
       builder: (context) => _ManualScoreDialog(maxScore: maxScore),
     );
     if (score == null || !mounted) return;
-    final answer = _subjectiveController.text.trim();
     setState(() => _busy = true);
     try {
-      await ref
-          .read(practiceRepositoryProvider)
-          .recordSubjectiveAttempt(
+      await ref.read(practiceRepositoryProvider).recordSubjectiveAttempt(
             bankId: widget.bankId,
             questionId: q.id,
             score: score,
             maxScore: maxScore,
             feedback: '手动评分',
+            answer: answer,
+            source: 'manual',
           );
       if (!mounted) return;
+      _answerStates[q.id] = PracticeSessionAnswer(
+        fillInputs: isFill ? _fillInputsText() : const [],
+        text: isFill ? '' : answer,
+        submitted: true,
+        score: score,
+        maxScore: maxScore,
+        feedback: '手动评分',
+        gradedByAi: false,
+      );
       setState(() {
         _submitted = true;
         _grade = PracticeSubjectiveGrade(
@@ -605,6 +793,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
   }
 
   Future<void> _next() async {
+    _saveCurrentDraft();
     if (_index >= _questions.length - 1) {
       setState(() => _finished = true);
       await ref.read(practiceRepositoryProvider).clearActiveSession();
@@ -673,6 +862,29 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
     if (_finished) return _buildFinished(context, t);
     final q = _questions[_index];
     final bankTitle = _bank?.title ?? '';
+    final isSubjective = q.type == PracticeQuestionType.subjective;
+    final isFill = q.type == PracticeQuestionType.fill;
+    final aiEnabled = _isAiGradingFor(q);
+    final manualOnly = isSubjective && !aiEnabled;
+    final aiInputReady = isFill
+        ? _fillInputsText().isNotEmpty &&
+            _fillInputsText().every((value) => value.trim().isNotEmpty)
+        : _subjectiveController.text.trim().isNotEmpty;
+    final VoidCallback? primaryAction;
+    final String primaryLabel;
+    if (_busy) {
+      primaryAction = null;
+      primaryLabel = aiEnabled ? 'AI 判分中…' : '记录中…';
+    } else if (manualOnly) {
+      primaryAction = aiInputReady ? _manualScore : null;
+      primaryLabel = '手动评分';
+    } else if (aiEnabled) {
+      primaryAction = aiInputReady ? _gradeSubjective : null;
+      primaryLabel = 'AI 判分';
+    } else {
+      primaryAction = _canSubmitObjective(q) ? _submitObjective : null;
+      primaryLabel = '提交答案';
+    }
     return _withPopGuard(
       Scaffold(
         backgroundColor: t.colors.bg,
@@ -690,6 +902,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
                           '$bankTitle · 第 ${_index + 1} / ${_questions.length} 题',
                       showBack: true,
                       actions: [
+                        if (q.supportsAiGrading) _aiGradingHeaderToggle(t, q),
                         IconButton(
                           tooltip: '答题卡',
                           onPressed: _showAnswerCard,
@@ -713,24 +926,8 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
                           // 避免提交后按钮被答案内容顶下去，手指位置发生跳动。
                           if (!_submitted)
                             FilledButton(
-                              onPressed: _busy
-                                  ? null
-                                  : q.type == PracticeQuestionType.subjective
-                                  ? (_subjectiveController.text.trim().isEmpty
-                                        ? null
-                                        : _gradeSubjective)
-                                  : (_canSubmitObjective(q)
-                                        ? _submitObjective
-                                        : null),
-                              child: Text(
-                                _busy
-                                    ? (q.type == PracticeQuestionType.subjective
-                                          ? 'AI 判分中…'
-                                          : '记录中…')
-                                    : (q.type == PracticeQuestionType.subjective
-                                          ? 'AI 判分'
-                                          : '提交答案'),
-                              ),
+                              onPressed: primaryAction,
+                              child: Text(primaryLabel),
                             )
                           else
                             FilledButton(
@@ -742,7 +939,8 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
                               ),
                             ),
                           if (!_submitted &&
-                              q.type == PracticeQuestionType.subjective &&
+                              q.supportsAiGrading &&
+                              aiEnabled &&
                               !_busy) ...[
                             const SizedBox(height: 4),
                             TextButton(
@@ -759,9 +957,28 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
                                 color: t.colors.danger,
                               ),
                             ),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: _openAiSettings,
+                                icon: const Icon(
+                                  Icons.settings_outlined,
+                                  size: 16,
+                                ),
+                                label: const Text('去设置 · AI'),
+                              ),
+                            ),
                           ],
                           if (_submitted) ...[
-                            const SizedBox(height: 12),
+                            const SizedBox(height: 8),
+                            Text(
+                              '已答题目 · 只读回看；重做请从错题本或重新开始练习',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: t.colors.hint,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
                             _resultCard(t, q),
                           ],
                         ],
@@ -843,7 +1060,11 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
   String _userAnswerDisplay(PracticeQuestion q) {
     if (q.type == PracticeQuestionType.single ||
         q.type == PracticeQuestionType.multiple) {
-      return _choiceDisplayAnswer(q, originalSelected: _selected);
+      final display = _choiceDisplayAnswer(q, originalSelected: _selected);
+      if (display.isEmpty && _userAnswer != null && _userAnswer!.isNotEmpty) {
+        return _userAnswer!;
+      }
+      return display;
     }
     return _userAnswer ?? '';
   }
@@ -860,9 +1081,8 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
   }
 
   Widget _choiceBody(PaperTheme t, PracticeQuestion q) {
-    final options = q.type == PracticeQuestionType.judge
-        ? const ['正确', '错误']
-        : q.options;
+    final options =
+        q.type == PracticeQuestionType.judge ? const ['正确', '错误'] : q.options;
     final multiple = q.type == PracticeQuestionType.multiple;
     // 显示顺序 → 原始下标。选中集合/判分/历史答案仍全部是原始下标。
     final order = _optionOrder(q, options);
@@ -911,6 +1131,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
   }
 
   Widget _fillBody(PaperTheme t, PracticeQuestion q) {
+    final aiEnabled = _isAiGradingFor(q);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -926,6 +1147,13 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
           ),
           if (i != _fillControllers.length - 1) const SizedBox(height: 8),
         ],
+        const SizedBox(height: 8),
+        Text(
+          aiEnabled
+              ? '本题已切换为 AI 判分：按语义评分并显示得分率；低于 60% 进入主观/AI 错题本。'
+              : '填空题默认按可接受答案自动判分；打开右上角开关可改用 AI 判分。',
+          style: TextStyle(fontSize: 12, height: 1.6, color: t.colors.hint),
+        ),
       ],
     );
   }
@@ -947,15 +1175,54 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
         ),
         const SizedBox(height: 6),
         Text(
-          '主观题由 AI 评分并显示得分率，不计入错题统计；需在 设置 → AI 配置云端 AI。',
+          _isAiGradingFor(q)
+              ? '主观题默认使用 AI 判分；低于 60% 进入错题本，可在右上角关闭改用手动评分。'
+              : '本题已关闭 AI 判分：提交后使用手动评分，不调用云端 AI。',
           style: TextStyle(fontSize: 12, height: 1.6, color: t.colors.hint),
         ),
       ],
     );
   }
 
+  Widget _aiGradingHeaderToggle(PaperTheme t, PracticeQuestion q) {
+    final enabled = _isAiGradingFor(q);
+    return Tooltip(
+      message: enabled ? 'AI 判分：已开启（点击关闭）' : 'AI 判分：已关闭（点击开启）',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'AI判分',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: enabled ? t.colors.accentStrong : t.colors.hint,
+            ),
+          ),
+          const SizedBox(width: 2),
+          SizedBox(
+            width: 36,
+            height: 32,
+            child: FittedBox(
+              fit: BoxFit.contain,
+              child: Switch(
+                key: ValueKey('practice-ai-toggle-${q.id}'),
+                value: enabled,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                onChanged: _submitted || _busy
+                    ? null
+                    : (value) => _setAiGradingFor(q, value),
+              ),
+            ),
+          ),
+          const SizedBox(width: 2),
+        ],
+      ),
+    );
+  }
+
   Widget _resultCard(PaperTheme t, PracticeQuestion q) {
-    if (q.isObjective) {
+    if (_grade == null && q.isObjective) {
       final color = _correct ? t.colors.success : t.colors.danger;
       return PaperCard(
         color: color.withValues(alpha: 0.08),
@@ -997,7 +1264,15 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
       );
     }
     final grade = _grade;
-    if (grade == null) return const SizedBox.shrink();
+    if (grade == null) {
+      return PaperCard(
+        padding: const EdgeInsets.all(14),
+        child: Text(
+          '已作答（旧断点未保存评分详情）',
+          style: TextStyle(fontSize: 13, color: t.colors.hint),
+        ),
+      );
+    }
     return PaperCard(
       color: t.colors.accentSoft,
       padding: const EdgeInsets.all(14),
@@ -1043,9 +1318,22 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
               style: TextStyle(fontSize: 12, color: t.colors.hint),
             ),
           ],
+          if (_userAnswer != null && _userAnswer!.trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              '你的答案：$_userAnswer',
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.6,
+                color: t.colors.text2,
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Text(
-            '参考答案：${q.referenceAnswer.isEmpty ? '（未提供）' : q.referenceAnswer}',
+            q.type == PracticeQuestionType.fill
+                ? '可接受答案：${q.correctAnswerDisplay}'
+                : '参考答案：${q.referenceAnswer.isEmpty ? '（未提供）' : q.referenceAnswer}',
             style: TextStyle(fontSize: 13, height: 1.6, color: t.colors.text2),
           ),
           if (q.scoringPoints.isNotEmpty) ...[
@@ -1057,7 +1345,9 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
           ],
           const SizedBox(height: 6),
           Text(
-            '主观题不计入错题统计。',
+            grade.scoreRate < practiceSubjectivePassRate
+                ? '得分率低于 60%，已记入主观/AI 错题本。'
+                : '得分率已达到 60%；若此题在错题本中，可回到错题本手动移出。',
             style: TextStyle(fontSize: 12, color: t.colors.hint),
           ),
         ],
@@ -1066,9 +1356,8 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
   }
 
   Widget _buildFinished(BuildContext context, PaperTheme t) {
-    final subjectiveRate = _subjectiveMaxSum > 0
-        ? _subjectiveScoreSum / _subjectiveMaxSum
-        : 0.0;
+    final subjectiveRate =
+        _subjectiveMaxSum > 0 ? _subjectiveScoreSum / _subjectiveMaxSum : 0.0;
     return Scaffold(
       backgroundColor: t.colors.bg,
       body: Stack(
@@ -1122,7 +1411,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
                               ),
                               const SizedBox(height: 10),
                               Text(
-                                '答错的客观题已记录；主观题只记录得分率，不计入错题。',
+                                '客观题按标准答案记录错题；主观题与启用 AI 判分的填空题按得分率低于 60% 记入错题本。',
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: t.colors.hint,
@@ -1190,8 +1479,8 @@ class _OptionTile extends StatelessWidget {
     final marker = selected
         ? (multiple ? Icons.check_box : Icons.radio_button_checked)
         : (multiple
-              ? Icons.check_box_outline_blank
-              : Icons.radio_button_unchecked);
+            ? Icons.check_box_outline_blank
+            : Icons.radio_button_unchecked);
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -1246,9 +1535,8 @@ class _PracticeImages extends StatelessWidget {
     final widgets = <Widget>[];
     for (final raw in images) {
       try {
-        final payload = raw.contains(',')
-            ? raw.substring(raw.indexOf(',') + 1)
-            : raw;
+        final payload =
+            raw.contains(',') ? raw.substring(raw.indexOf(',') + 1) : raw;
         final bytes = base64Decode(payload);
         widgets.add(
           Padding(

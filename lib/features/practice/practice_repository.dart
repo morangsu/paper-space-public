@@ -168,6 +168,8 @@ class PracticeRepository {
     required double score,
     required double maxScore,
     String feedback = '',
+    String answer = '',
+    String source = '',
   }) {
     return _locked(() async {
       final data = await _loadCached();
@@ -179,6 +181,8 @@ class PracticeRepository {
       final safeScore = score.clamp(0, safeMax).toDouble();
       final key = statsKey(bankId, questionId);
       final old = data.stats[key] ?? const PracticeQuestionStats();
+      final passRate = safeScore / safeMax;
+      final lowScore = passRate < practiceSubjectivePassRate;
       final updated = old.copyWith(
         subjectiveAttempts: old.subjectiveAttempts + 1,
         subjectiveScoreSum: old.subjectiveScoreSum + safeScore,
@@ -187,6 +191,11 @@ class PracticeRepository {
         lastSubjectiveScore: safeScore,
         lastSubjectiveMax: safeMax,
         lastSubjectiveAt: DateTime.now().toUtc().millisecondsSinceEpoch,
+        lastSubjectiveAnswer: answer,
+        lastSubjectiveSource: source,
+        // 低分进入错题本；高分不自动清除，只在错题本显示“可移出”标记。
+        subjectiveWrong: old.hasSubjectiveWrongRecord || lowScore,
+        wrongCleared: lowScore ? false : old.wrongCleared,
       );
       final stats = Map<String, PracticeQuestionStats>.from(data.stats)
         ..[key] = updated;
@@ -205,6 +214,30 @@ class PracticeRepository {
       final old = data.stats[key] ?? const PracticeQuestionStats();
       final stats = Map<String, PracticeQuestionStats>.from(data.stats)
         ..[key] = old.copyWith(wrongCleared: cleared);
+      await _saveCached(data.copyWith(stats: stats));
+    });
+  }
+
+  /// 批量把若干题移出错题本（或多选题/一键移出达标主观题），只写一次。
+  Future<void> setWrongClearedMany(
+    String bankId,
+    Iterable<String> questionIds, {
+    bool cleared = true,
+  }) {
+    final ids = questionIds.toSet();
+    if (ids.isEmpty) return Future<void>.value();
+    return _locked(() async {
+      final data = await _loadCached();
+      final stats = Map<String, PracticeQuestionStats>.from(data.stats);
+      var changed = false;
+      for (final questionId in ids) {
+        final key = statsKey(bankId, questionId);
+        final old = stats[key];
+        if (old == null) continue;
+        stats[key] = old.copyWith(wrongCleared: cleared);
+        changed = true;
+      }
+      if (!changed) return;
       await _saveCached(data.copyWith(stats: stats));
     });
   }
