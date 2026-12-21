@@ -245,6 +245,40 @@ void main() {
     final data = await store.load();
     expect(data.statsFor('b1', 'q1').attempts, 1);
     expect(data.activeSession?.answers['q1']?.submitted, isTrue);
+
+    await tester.tap(find.byTooltip('答题卡'));
+    await tester.pumpAndSettle();
+    final chipFinder = find.byKey(const ValueKey('practice-answer-chip-0'));
+    final chip = tester.widget<Container>(chipFinder);
+    final decoration = chip.decoration! as BoxDecoration;
+    final border = decoration.border! as Border;
+    final theme = PaperTheme.of(tester.element(chipFinder));
+    expect(border.top.color, theme.colors.danger);
+    expect(border.top.width, 2);
+  });
+
+  testWidgets('窄屏右上角 AI 判分开关不溢出', (tester) async {
+    tester.view.physicalSize = const Size(360, 800) * 2;
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final store = MemoryPracticeStore(_data());
+    await tester.pumpWidget(
+      _wrap(
+        const PracticeSessionPage(
+          key: ValueKey('narrow-subj'),
+          bankId: 'b1',
+          questionIds: ['subj1'],
+        ),
+        store,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      find.byKey(const ValueKey('practice-ai-toggle-subj1')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('重新开始题库不使用旧断点的答案快照', (tester) async {

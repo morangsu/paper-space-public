@@ -463,21 +463,36 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
     );
   }
 
+  bool _isAnswerWrong(PracticeQuestion q, PracticeSessionAnswer? answer) {
+    if (answer == null || !answer.submitted) return false;
+    final score = answer.score;
+    final maxScore = answer.maxScore;
+    if (score != null && maxScore != null && maxScore > 0) {
+      return score / maxScore < practiceSubjectivePassRate;
+    }
+    return answer.correct == false;
+  }
+
   Widget _answerCardChip(BuildContext sheetContext, int index) {
     final t = PaperTheme.of(context);
     final q = _questions[index];
     final answered = _answeredIds.contains(q.id);
     final current = index == _index;
+    final wrong = answered && _isAnswerWrong(q, _answerStates[q.id]);
     final background = current
         ? t.colors.accent
-        : answered
-            ? t.colors.success.withValues(alpha: 0.18)
-            : t.colors.surface2;
+        : wrong
+            ? t.colors.danger.withValues(alpha: 0.10)
+            : answered
+                ? t.colors.success.withValues(alpha: 0.18)
+                : t.colors.surface2;
     final foreground = current
         ? t.colors.onAccent
-        : answered
-            ? t.colors.success
-            : t.colors.text2;
+        : wrong
+            ? t.colors.danger
+            : answered
+                ? t.colors.success
+                : t.colors.text2;
     return InkWell(
       borderRadius: BorderRadius.circular(10),
       onTap: () {
@@ -486,6 +501,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
         _jumpTo(index);
       },
       child: Container(
+        key: ValueKey('practice-answer-chip-$index'),
         width: 40,
         height: 40,
         alignment: Alignment.center,
@@ -493,7 +509,12 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
           color: background,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: current ? t.colors.accent : t.colors.border,
+            color: wrong
+                ? t.colors.danger
+                : current
+                    ? t.colors.accent
+                    : t.colors.border,
+            width: wrong ? 2 : 1,
           ),
         ),
         child: Text(
@@ -881,6 +902,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
                           '$bankTitle · 第 ${_index + 1} / ${_questions.length} 题',
                       showBack: true,
                       actions: [
+                        if (q.supportsAiGrading) _aiGradingHeaderToggle(t, q),
                         IconButton(
                           tooltip: '答题卡',
                           onPressed: _showAnswerCard,
@@ -1113,10 +1135,6 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (q.supportsAiGrading) ...[
-          _aiGradingToggle(t, q),
-          const SizedBox(height: 8),
-        ],
         for (var i = 0; i < _fillControllers.length; i++) ...[
           NativeTextField(
             controller: _fillControllers[i],
@@ -1133,7 +1151,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
         Text(
           aiEnabled
               ? '本题已切换为 AI 判分：按语义评分并显示得分率；低于 60% 进入主观/AI 错题本。'
-              : '填空题默认按可接受答案自动判分；打开上方开关可改用 AI 判分。',
+              : '填空题默认按可接受答案自动判分；打开右上角开关可改用 AI 判分。',
           style: TextStyle(fontSize: 12, height: 1.6, color: t.colors.hint),
         ),
       ],
@@ -1144,8 +1162,6 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _aiGradingToggle(t, q),
-        const SizedBox(height: 8),
         NativeTextField(
           controller: _subjectiveController,
           enabled: !_submitted && !_busy,
@@ -1160,7 +1176,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
         const SizedBox(height: 6),
         Text(
           _isAiGradingFor(q)
-              ? '主观题默认使用 AI 判分；低于 60% 进入错题本，可在上方关闭改用手动评分。'
+              ? '主观题默认使用 AI 判分；低于 60% 进入错题本，可在右上角关闭改用手动评分。'
               : '本题已关闭 AI 判分：提交后使用手动评分，不调用云端 AI。',
           style: TextStyle(fontSize: 12, height: 1.6, color: t.colors.hint),
         ),
@@ -1168,41 +1184,40 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
     );
   }
 
-  Widget _aiGradingToggle(PaperTheme t, PracticeQuestion q) {
+  Widget _aiGradingHeaderToggle(PaperTheme t, PracticeQuestion q) {
     final enabled = _isAiGradingFor(q);
-    return Row(
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '使用 AI 判分',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: t.colors.text2,
-                ),
-              ),
-              Text(
-                enabled
-                    ? '本题由 AI 评分并记录得分率'
-                    : (q.type == PracticeQuestionType.fill
-                        ? '按标准答案自动判分'
-                        : '使用手动评分'),
-                style: TextStyle(fontSize: 11, color: t.colors.hint),
-              ),
-            ],
+    return Tooltip(
+      message: enabled ? 'AI 判分：已开启（点击关闭）' : 'AI 判分：已关闭（点击开启）',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'AI判分',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: enabled ? t.colors.accentStrong : t.colors.hint,
+            ),
           ),
-        ),
-        Switch(
-          key: ValueKey('practice-ai-toggle-${q.id}'),
-          value: enabled,
-          onChanged: _submitted || _busy
-              ? null
-              : (value) => _setAiGradingFor(q, value),
-        ),
-      ],
+          const SizedBox(width: 2),
+          SizedBox(
+            width: 36,
+            height: 32,
+            child: FittedBox(
+              fit: BoxFit.contain,
+              child: Switch(
+                key: ValueKey('practice-ai-toggle-${q.id}'),
+                value: enabled,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                onChanged: _submitted || _busy
+                    ? null
+                    : (value) => _setAiGradingFor(q, value),
+              ),
+            ),
+          ),
+          const SizedBox(width: 2),
+        ],
+      ),
     );
   }
 
