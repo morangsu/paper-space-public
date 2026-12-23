@@ -161,7 +161,7 @@ int navIndexById(String id) => kNavDestinations.indexWhere((d) => d.id == id);
 ///
 /// [currentIndex] 为 null 表示当前页不属于一级入口（壳外页面），
 /// 此时 rail/侧栏照常展示、只是没有选中项。
-class AppNavChrome extends StatelessWidget {
+class AppNavChrome extends StatefulWidget {
   const AppNavChrome({
     super.key,
     required this.child,
@@ -193,47 +193,61 @@ class AppNavChrome extends StatelessWidget {
   final List<String> mobileOrder;
 
   @override
+  State<AppNavChrome> createState() => _AppNavChromeState();
+}
+
+class _AppNavChromeState extends State<AppNavChrome> {
+  /// 跨断点保留页面 State：手机 ↔ 图标轨 ↔ 侧栏切换时，
+  /// 内容子树会被搬到不同的父节点下；没有这个 key，Flutter 会重建
+  /// 整棵内容子树，刷题进度、滚动位置等都会丢。
+  final GlobalKey _childKey = GlobalKey();
+
+  @override
   Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
     final width = MediaQuery.sizeOf(context).width;
+    final content = KeyedSubtree(
+      key: _childKey,
+      child: widget.child,
+    );
 
     if (width >= kNavSideBarBreakpoint) {
       return _SideBarLayout(
-        currentIndex: currentIndex,
-        onSelect: onSelect,
-        onPractice: onPractice,
-        practiceSelected: practiceSelected,
-        child: child,
+        currentIndex: widget.currentIndex,
+        onSelect: widget.onSelect,
+        onPractice: widget.onPractice,
+        practiceSelected: widget.practiceSelected,
+        child: content,
       );
     }
     if (width >= kNavRailBreakpoint) {
       return _RailLayout(
-        currentIndex: currentIndex,
-        onSelect: onSelect,
-        onPractice: onPractice,
-        practiceSelected: practiceSelected,
-        child: child,
+        currentIndex: widget.currentIndex,
+        onSelect: widget.onSelect,
+        onPractice: widget.onPractice,
+        practiceSelected: widget.practiceSelected,
+        child: content,
       );
     }
-    if (!showBottomBar) {
-      return child;
+    if (!widget.showBottomBar) {
+      return content;
     }
 
-    final destinations = orderedNavDestinations(mobileOrder);
-    final selectedId = currentIndex == null
+    final destinations = orderedNavDestinations(widget.mobileOrder);
+    final selectedId = widget.currentIndex == null
         ? null
-        : kNavDestinations[currentIndex!].id;
+        : kNavDestinations[widget.currentIndex!].id;
     final mobileIndex = selectedId == null
         ? null
         : destinations.indexWhere((d) => d.id == selectedId);
 
     return Scaffold(
-      extendBody: extendBodyBehindNav,
+      extendBody: widget.extendBodyBehindNav,
       // 性能测量：把手势滚动活动打点进帧流（只在 frame_trace 构建里生效）。
       // 打点必须包在**真正承载滚动的那一层**——放在 ShelledPage 上收不到主壳
       // 里的滚动通知（第一轮就是这么漏的，marks=0）。这里包 Scaffold 的 body，
       // 主壳五页全都经过它。
-      body: ScrollActivityProbe(child: child),
+      body: ScrollActivityProbe(child: content),
       bottomNavigationBar: SafeArea(
         top: false,
         child: Padding(
@@ -247,7 +261,7 @@ class AppNavChrome extends StatelessWidget {
               onDestinationSelected: (index) {
                 final dest = destinations[index];
                 final target = navIndexById(dest.id);
-                if (target >= 0) onSelect(target);
+                if (target >= 0) widget.onSelect(target);
               },
               destinations: [
                 for (final d in destinations)
@@ -270,7 +284,7 @@ class AppNavChrome extends StatelessWidget {
 ///
 /// ≥640 时补上与主壳同款的 rail/侧栏，内容仍由各页面自己的 Scaffold 负责；
 /// 窄屏原样返回——手机上继续是「整屏推入 + 系统返回」。
-class ShelledPage extends StatelessWidget {
+class ShelledPage extends StatefulWidget {
   const ShelledPage({
     super.key,
     required this.child,
@@ -295,9 +309,21 @@ class ShelledPage extends StatelessWidget {
   final bool extendBodyBehindNav;
 
   @override
+  State<ShelledPage> createState() => _ShelledPageState();
+}
+
+class _ShelledPageState extends State<ShelledPage> {
+  /// 手机竖屏 ↔ 横屏 / 平板断点切换时，ShelledPage 的布局会从
+  /// 「直接返回 child」变成「套上导航壳」。用一个稳定的 GlobalKey 包住
+  /// child，让 Flutter 把内容子树搬过去而不是销毁重建，避免刷题等页面
+  /// 在旋转屏幕后丢失进度。
+  final GlobalKey _childKey = GlobalKey();
+
+  @override
   Widget build(BuildContext context) {
     final narrow = MediaQuery.sizeOf(context).width < kNavRailBreakpoint;
-    if (narrow && !mobileBottomNav) return child;
+    final content = KeyedSubtree(key: _childKey, child: widget.child);
+    if (narrow && !widget.mobileBottomNav) return content;
     final path = _currentPath(context);
     final inPractice =
         path == '/practice' || (path != null && path.startsWith('/practice/'));
@@ -312,24 +338,24 @@ class ShelledPage extends StatelessWidget {
 
     if (narrow) {
       return AppNavChrome(
-        currentIndex: mobileBottomNavIndex,
+        currentIndex: widget.mobileBottomNavIndex,
         onSelect: (index) => context.go(kNavBranchPaths[index]),
         onPractice: openPractice,
         practiceSelected: inPractice,
         showBottomBar: true,
-        mobileOrder: mobileOrder,
-        extendBodyBehindNav: extendBodyBehindNav,
-        child: child,
+        mobileOrder: widget.mobileOrder,
+        extendBodyBehindNav: widget.extendBodyBehindNav,
+        child: content,
       );
     }
     return AppNavChrome(
-      currentIndex: mobileBottomNavIndex,
+      currentIndex: widget.mobileBottomNavIndex,
       onSelect: (index) => context.go(kNavBranchPaths[index]),
       onPractice: openPractice,
       practiceSelected: inPractice,
       showBottomBar: false,
-      mobileOrder: mobileOrder,
-      child: child,
+      mobileOrder: widget.mobileOrder,
+      child: content,
     );
   }
 }
