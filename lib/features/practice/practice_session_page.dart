@@ -601,6 +601,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
             userAnswer: answer,
           );
       if (!mounted) return;
+      ref.invalidate(practiceDataProvider);
       _answerStates[q.id] = PracticeSessionAnswer(
         selectedOptions:
             q.type.isChoice ? _selected.toList(growable: false) : const [],
@@ -690,6 +691,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
             source: 'ai',
           );
       if (!mounted) return;
+      ref.invalidate(practiceDataProvider);
       final elapsed = stopwatch.elapsedMilliseconds;
       _answerStates[q.id] = PracticeSessionAnswer(
         fillInputs: isFill ? _fillInputsText() : const [],
@@ -761,6 +763,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
             source: 'manual',
           );
       if (!mounted) return;
+      ref.invalidate(practiceDataProvider);
       _answerStates[q.id] = PracticeSessionAnswer(
         fillInputs: isFill ? _fillInputsText() : const [],
         text: isFill ? '' : answer,
@@ -797,6 +800,7 @@ class _PracticeSessionPageState extends ConsumerState<PracticeSessionPage> {
     if (_index >= _questions.length - 1) {
       setState(() => _finished = true);
       await ref.read(practiceRepositoryProvider).clearActiveSession();
+      ref.invalidate(practiceDataProvider);
       return;
     }
     setState(() {
