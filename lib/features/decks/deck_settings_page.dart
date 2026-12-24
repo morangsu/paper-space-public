@@ -8,7 +8,10 @@ import '../../core/theme/paper_widgets.dart';
 import '../../core/theme/tokens.dart';
 import '../review/fsrs_parameters.dart';
 import '../review/review_input_mode.dart';
+import 'deck_picker.dart';
+import 'deck_tree.dart';
 import 'models.dart';
+
 import 'package:paper_space/core/widgets/native_text_field.dart';
 
 class DeckSettingsPage extends ConsumerStatefulWidget {
@@ -21,6 +24,7 @@ class DeckSettingsPage extends ConsumerStatefulWidget {
 }
 
 class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
+  late int _deckId;
   DeckConfig? _config;
   late TextEditingController _steps;
   late TextEditingController _relearn;
@@ -33,6 +37,7 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
   void initState() {
     super.initState();
     final decks = ref.read(decksProvider).valueOrNull ?? const <Deck>[];
+    _deckId = widget.deckId;
     final deck = decks.where((d) => d.id == widget.deckId).firstOrNull;
     _config = deck?.config ?? DeckConfig.defaults;
     _steps = TextEditingController(text: _config!.learningStepsMin.join(', '));
@@ -64,6 +69,98 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _switchDeck() async {
+    final tree = ref.read(deckTreeProvider);
+    if (tree.decks.isEmpty) return;
+    final picked = await showDeckTreePicker(
+      context,
+      tree: tree,
+      selectedId: _deckId,
+      title: '切换科目',
+    );
+    if (!mounted ||
+        picked == null ||
+        picked.deckId == null ||
+        picked.deckId == _deckId) {
+      return;
+    }
+    final deck =
+        ref.read(deckTreeProvider).byId(picked.deckId) ??
+        tree.byId(picked.deckId);
+    if (deck == null) return;
+    if (_hasUnsavedChanges(tree.byId(_deckId))) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('切换科目？'),
+          content: const Text('当前科目的修改尚未保存，切换后会放弃这些修改。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('放弃修改并切换'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    setState(() {
+      _deckId = deck.id;
+      _config = deck.config;
+      _preApplyConfig = null;
+      _steps.text = deck.config.learningStepsMin.join(', ');
+      _relearn.text = deck.config.relearnStepsMin.join(', ');
+      _autoBury = deck.config.autoBurySiblings;
+      _leechThreshold = deck.config.leechThreshold;
+      _leechAction = deck.config.leechAction;
+    });
+  }
+
+  bool _hasUnsavedChanges(Deck? savedDeck) {
+    final config = _config;
+    if (config == null || savedDeck == null) return false;
+    final base = savedDeck.config;
+    final steps = _parseSteps(_steps.text);
+    final relearn = _parseSteps(_relearn.text);
+    if (steps == null || !_sameInts(steps, base.learningStepsMin)) return true;
+    if (relearn == null || !_sameInts(relearn, base.relearnStepsMin)) {
+      return true;
+    }
+    if (config.desiredRetention != base.desiredRetention ||
+        config.newPerDay != base.newPerDay ||
+        config.reviewPerDay != base.reviewPerDay ||
+        config.sessionCap != base.sessionCap ||
+        _autoBury != base.autoBurySiblings ||
+        _leechThreshold != base.leechThreshold ||
+        _leechAction != base.leechAction ||
+        config.reviewInputMode != base.reviewInputMode ||
+        !_sameDoubles(config.fsrsParameters, base.fsrsParameters)) {
+      return true;
+    }
+    return false;
+  }
+
+  bool _sameInts(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  bool _sameDoubles(List<double>? a, List<double>? b) {
+    if (a == null || b == null) return a == b;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   Future<void> _importWeights() async {
@@ -102,7 +199,7 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
 
   Future<void> _openOptimizer() async {
     final applied = await context.push<DeckConfig>(
-      '/deck/${widget.deckId}/fsrs',
+      '/deck/$_deckId/fsrs',
       extra: _config,
     );
     if (applied == null || !mounted) return;
@@ -117,9 +214,7 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
     final previous = _preApplyConfig;
     if (previous == null) return;
     try {
-      await ref
-          .read(decksProvider.notifier)
-          .updateConfig(widget.deckId, previous);
+      await ref.read(decksProvider.notifier).updateConfig(_deckId, previous);
       if (!mounted) return;
       setState(() {
         _config = previous;
@@ -146,7 +241,7 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
       leechThreshold: _leechThreshold,
       leechAction: _leechAction,
     );
-    await ref.read(decksProvider.notifier).updateConfig(widget.deckId, config);
+    await ref.read(decksProvider.notifier).updateConfig(_deckId, config);
     if (!mounted) return;
     setState(() => _preApplyConfig = null);
     ScaffoldMessenger.of(context)
@@ -158,6 +253,7 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
   Widget build(BuildContext context) {
     final t = PaperTheme.of(context);
     final config = _config;
+    final tree = ref.watch(deckTreeProvider);
     final settings = ref.watch(settingsProvider).valueOrNull;
     final globalMode = settings?.reviewInputMode ?? ReviewInputMode.normal;
     final ttsEnabled = settings?.ttsEnabled == true;
@@ -172,11 +268,62 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                PageHeader(title: '学习参数', subtitle: '只影响这一个科目', showBack: true),
+                PageHeader(
+                  title: '学习参数',
+                  subtitle: '只影响当前选中的科目',
+                  showBack: true,
+                  actions: [
+                    TextButton(
+                      key: const ValueKey('deck-settings-save'),
+                      onPressed: _save,
+                      child: const Text('保存'),
+                    ),
+                  ],
+                ),
                 Expanded(
                   child: ListView(
                     padding: contentPadding(context, bottom: 32),
                     children: [
+                      PaperCard(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+                        child: Row(
+                          children: [
+                            Text(
+                              '编辑科目',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: t.colors.hint,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: PaperPill(
+                                  key: const ValueKey(
+                                    'deck-settings-subject-switch',
+                                  ),
+                                  label: deckDisplayName(tree, _deckId),
+                                  icon: Icons.menu_book_outlined,
+                                  selected: true,
+                                  trailingArrow: true,
+                                  onTap: _switchDeck,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '切换科目只修改所选科目的参数，不会改变当前复习科目。',
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.5,
+                          color: t.colors.hint,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
                       PaperCard(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -231,6 +378,14 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
                                 ),
                               );
                             }),
+                            Text(
+                              '单次会话上限：一轮复习最多取多少张卡；优先取到期旧卡，剩余名额再取新卡。它不等于每日总量，每日新卡/复习仍受上面的每日上限约束。',
+                              style: TextStyle(
+                                fontSize: 11,
+                                height: 1.5,
+                                color: t.colors.hint,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -319,7 +474,13 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
                               ),
                             ),
                             const SizedBox(height: 8),
-                            NativeTextField(controller: _steps, native: false),
+                            NativeTextField(
+                              key: const ValueKey(
+                                'deck-settings-learning-steps',
+                              ),
+                              controller: _steps,
+                              native: false,
+                            ),
                             const SizedBox(height: 16),
                             Text(
                               '重学步骤（分钟）',
@@ -329,7 +490,13 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
                               ),
                             ),
                             const SizedBox(height: 8),
-                            NativeTextField(controller: _relearn, native: false),
+                            NativeTextField(
+                              key: const ValueKey(
+                                'deck-settings-relearn-steps',
+                              ),
+                              controller: _relearn,
+                              native: false,
+                            ),
                             const SizedBox(height: 12),
                             Text(
                               'FSRS 版本固定为 6；步骤内每次评分都会更新 S/D，同一天 Hard 不降低 S。权重可在下方导入或优化。',
@@ -554,8 +721,6 @@ class _DeckSettingsPageState extends ConsumerState<DeckSettingsPage> {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 20),
-                      FilledButton(onPressed: _save, child: const Text('保存')),
                     ],
                   ),
                 ),
