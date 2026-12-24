@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:uuid/uuid.dart';
 
+import 'practice_ai_answer.dart';
 import 'practice_exam.dart';
 import 'practice_import.dart';
 import 'practice_models.dart';
@@ -44,6 +45,21 @@ class PracticeRepository {
   }
 
   Future<PracticeData> load() => _loadCached();
+
+  Future<Map<String, PracticeAiAnswer>> loadAiAnswers() =>
+      _store.loadAiAnswers();
+
+  Future<void> saveAiAnswers(Map<String, PracticeAiAnswer> answers) =>
+      _locked(() => _store.saveAiAnswers(answers));
+
+  /// 增量写入单题缓存：先读取当前 store 再合并，避免多页面用旧快照覆盖新条目。
+  Future<void> saveAiAnswer(String key, PracticeAiAnswer answer) {
+    return _locked(() async {
+      final cache = await _store.loadAiAnswers();
+      final next = Map<String, PracticeAiAnswer>.from(cache)..[key] = answer;
+      await _store.saveAiAnswers(prunePracticeAiAnswerCache(next));
+    });
+  }
 
   Future<PracticeBank> importBank(
     PracticeImportResult result, {
@@ -129,6 +145,18 @@ class PracticeRepository {
               .toList(growable: false),
         ),
       );
+      try {
+        final cache = await _store.loadAiAnswers();
+        final filtered = <String, PracticeAiAnswer>{
+          for (final entry in cache.entries)
+            if (!entry.key.startsWith('$bankId::')) entry.key: entry.value,
+        };
+        if (filtered.length != cache.length) {
+          await _store.saveAiAnswers(filtered);
+        }
+      } catch (_) {
+        // 缓存清理失败不影响题库删除。
+      }
     });
   }
 
@@ -335,6 +363,11 @@ class PracticeRepository {
   Future<void> restoreBackup(PracticeData data) {
     return _locked(() async {
       await _saveCached(data);
+      try {
+        await _store.saveAiAnswers(<String, PracticeAiAnswer>{});
+      } catch (_) {
+        // 缓存清理失败不影响备份恢复。
+      }
     });
   }
 
