@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
+import 'practice_ai_answer.dart';
 import 'practice_database.dart';
 import 'practice_models.dart';
 import 'practice_store.dart';
@@ -25,6 +26,7 @@ class DriftPracticeStore implements PracticeStore {
   static const _activeExamKey = 'active_exam_v1';
   static const _examHistoryKey = 'exam_history_v1';
   static const _aiReasoningKey = 'ai_reasoning_effort';
+  static const _aiAnswerCacheKey = 'ai_answer_cache_v1';
 
   Future<void> _ensureMigrated() {
     final pending = _migration;
@@ -223,6 +225,44 @@ class DriftPracticeStore implements PracticeStore {
   Future<void> save(PracticeData data) async {
     await _ensureMigrated();
     await _writeData(data);
+  }
+
+  @override
+  Future<Map<String, PracticeAiAnswer>> loadAiAnswers() async {
+    await _ensureMigrated();
+    final meta = await _readMeta();
+    final raw = meta[_aiAnswerCacheKey] ?? '';
+    if (raw.isEmpty) return <String, PracticeAiAnswer>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return <String, PracticeAiAnswer>{};
+      final out = <String, PracticeAiAnswer>{};
+      for (final entry in decoded.entries) {
+        if (entry.value is! Map) continue;
+        try {
+          out['${entry.key}'] = PracticeAiAnswer.fromJson(
+            Map<String, dynamic>.from(entry.value as Map),
+          );
+        } on Object {
+          // 单条缓存损坏时忽略，不阻断刷题。
+        }
+      }
+      return out;
+    } on Object {
+      return <String, PracticeAiAnswer>{};
+    }
+  }
+
+  @override
+  Future<void> saveAiAnswers(Map<String, PracticeAiAnswer> answers) async {
+    await _ensureMigrated();
+    final raw = answers.isEmpty
+        ? ''
+        : jsonEncode({
+            for (final entry in answers.entries)
+              entry.key: entry.value.toJson(),
+          });
+    await _putMeta(_aiAnswerCacheKey, raw);
   }
 
   Future<void> _writeData(PracticeData data) async {

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'practice_ai_answer.dart';
 import 'practice_models.dart';
 
 class PracticeStoreException implements Exception {
@@ -18,6 +19,11 @@ class PracticeStoreException implements Exception {
 abstract interface class PracticeStore {
   Future<PracticeData> load();
   Future<void> save(PracticeData data);
+
+  /// 本机 AI 回答缓存（不进入刷题同步包，也不进入刷题备份 JSON）。
+  Future<Map<String, PracticeAiAnswer>> loadAiAnswers();
+
+  Future<void> saveAiAnswers(Map<String, PracticeAiAnswer> answers);
 }
 
 /// 独立文件存储：应用支持目录下的 practice_v1.json。
@@ -107,6 +113,61 @@ class FilePracticeStore implements PracticeStore {
       throw PracticeStoreException('保存刷题数据失败：${e.message}');
     }
   }
+
+  Future<File> _aiAnswersFile() async {
+    final dir = await _directoryProvider();
+    return File(p.join(dir.path, 'practice_ai_answers_v1.json'));
+  }
+
+  @override
+  Future<Map<String, PracticeAiAnswer>> loadAiAnswers() async {
+    try {
+      final file = await _aiAnswersFile();
+      if (!await file.exists()) return <String, PracticeAiAnswer>{};
+      final text = await file.readAsString();
+      if (text.trim().isEmpty) return <String, PracticeAiAnswer>{};
+      final decoded = jsonDecode(text);
+      if (decoded is! Map) return <String, PracticeAiAnswer>{};
+      final out = <String, PracticeAiAnswer>{};
+      for (final entry in decoded.entries) {
+        if (entry.value is! Map) continue;
+        try {
+          out['${entry.key}'] = PracticeAiAnswer.fromJson(
+            Map<String, dynamic>.from(entry.value as Map),
+          );
+        } on Object {
+          // 单条缓存损坏时忽略，不阻断刷题。
+        }
+      }
+      return out;
+    } on Object {
+      return <String, PracticeAiAnswer>{};
+    }
+  }
+
+  @override
+  Future<void> saveAiAnswers(Map<String, PracticeAiAnswer> answers) async {
+    final file = await _aiAnswersFile();
+    await file.parent.create(recursive: true);
+    final tmp = File('${file.path}.tmp');
+    try {
+      await tmp.writeAsString(
+        jsonEncode({
+          for (final entry in answers.entries) entry.key: entry.value.toJson(),
+        }),
+        flush: true,
+      );
+      if (await file.exists()) await file.delete();
+      await tmp.rename(file.path);
+    } on FileSystemException catch (e) {
+      if (await tmp.exists()) {
+        try {
+          await tmp.delete();
+        } catch (_) {}
+      }
+      throw PracticeStoreException('保存 AI 回答缓存失败：${e.message}');
+    }
+  }
 }
 
 String encodablePracticeData(PracticeData data) =>
@@ -117,6 +178,7 @@ class MemoryPracticeStore implements PracticeStore {
     : _data = initial ?? PracticeData.empty;
 
   PracticeData _data;
+  final Map<String, PracticeAiAnswer> _aiAnswers = <String, PracticeAiAnswer>{};
 
   @override
   Future<PracticeData> load() async => _data;
@@ -124,5 +186,16 @@ class MemoryPracticeStore implements PracticeStore {
   @override
   Future<void> save(PracticeData data) async {
     _data = data;
+  }
+
+  @override
+  Future<Map<String, PracticeAiAnswer>> loadAiAnswers() async =>
+      Map<String, PracticeAiAnswer>.from(_aiAnswers);
+
+  @override
+  Future<void> saveAiAnswers(Map<String, PracticeAiAnswer> answers) async {
+    _aiAnswers
+      ..clear()
+      ..addAll(answers);
   }
 }
