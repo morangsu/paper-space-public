@@ -85,6 +85,7 @@ class SyncService {
   Future<SyncPullResult> pullNow({
     required String passphrase,
     required SyncProvider provider,
+    bool preserveActiveSessions = false,
   }) async {
     _checkPassphrase(passphrase);
     final deviceId = await _settings.ensureDeviceId();
@@ -170,7 +171,10 @@ class SyncService {
 
       final SyncMergeReport report;
       try {
-        report = await _merge.merge(decoded);
+        report = await _merge.merge(
+          decoded,
+          preserveActiveSessions: preserveActiveSessions,
+        );
       } on FormatException catch (e) {
         formatError = e;
         skipped++;

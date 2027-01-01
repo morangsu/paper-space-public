@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers.dart';
 import '../error/diagnostics.dart';
-import 'sync_medium.dart';
 import 'sync_provider.dart';
 import 'startup_sync.dart';
 import 'sync_settings.dart';
@@ -37,11 +36,13 @@ class _SyncBootstrapState extends ConsumerState<SyncBootstrap> {
   }
 
   Future<void> _run() async {
+    if (!ref.read(startupMainAutoSyncGateProvider.notifier).claim()) return;
     try {
       final outcome = await runStartupSync(
         settingsRepo: ref.read(syncSettingsRepositoryProvider),
         service: ref.read(syncServiceProvider),
-        resolveProvider: widget.resolveProvider ?? providerFor,
+        resolveProvider:
+            widget.resolveProvider ?? ref.read(syncProviderResolverProvider),
       );
       if (outcome.ran) {
         ref.read(dataRevisionProvider.notifier).bump();

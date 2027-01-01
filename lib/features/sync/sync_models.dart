@@ -67,6 +67,14 @@ const int progressFormatVersion = 1;
 /// 与完整备份/进度包分开，旧版 App 会因 scope 不认识而拒绝合并。
 const String practiceFormat = 'paper_space.practice';
 
+/// 启动自动同步遇到进行中的复习会话：跳过合并，不关闭会话。
+class SyncActiveSessionException implements Exception {
+  const SyncActiveSessionException();
+
+  @override
+  String toString() => '有进行中的复习会话，已跳过本次自动同步';
+}
+
 /// v3：只同步题目纯文本（不携带 images 等媒体），作答统计为可选进度；
 /// 保留 v2 的增量基线（seq/base_seq）与对端确认。
 const int practiceFormatVersion = 3;

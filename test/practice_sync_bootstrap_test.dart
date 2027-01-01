@@ -82,4 +82,46 @@ void main() {
     expect(opened, isFalse);
     expect(find.text('boot'), findsOneWidget);
   });
+
+  testWidgets('同一 App 运行内主壳重建不会重复执行启动刷题同步', (tester) async {
+    final db = PracticeDatabase.inMemory();
+    addTearDown(db.close);
+    final secrets = InMemoryPracticeSyncSecretStore();
+    final repo = PracticeSyncSettingsRepository(db, secrets: secrets);
+    await repo.saveMedium('folder');
+    await repo.saveAutoSync(true, passphrase: 'auto-key');
+    final service = _CountingSyncService(db, repo);
+    final show = ValueNotifier(true);
+    addTearDown(show.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          practiceDatabaseProvider.overrideWithValue(db),
+          practiceSyncSecretStoreProvider.overrideWithValue(secrets),
+          practiceStoreProvider.overrideWithValue(MemoryPracticeStore()),
+          practiceSyncServiceProvider.overrideWithValue(service),
+        ],
+        child: MaterialApp(
+          home: ValueListenableBuilder<bool>(
+            valueListenable: show,
+            builder: (context, visible, _) => visible
+                ? const PracticeSyncBootstrap(
+                    key: ValueKey('boot'),
+                    child: Scaffold(body: Text('boot')),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(service.calls, 1);
+
+    show.value = false;
+    await tester.pumpAndSettle();
+    show.value = true;
+    await tester.pumpAndSettle();
+    expect(service.calls, 1, reason: '重新挂载主壳不应再次执行启动同步');
+  });
 }

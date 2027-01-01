@@ -1,14 +1,15 @@
 # 纸间 · PaperSpace
 
-本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.26.0+36**（正式发布 v3.26.0；后续开发在 `pending`）。Android 单 module、单包名
+本地优先的学习复习 App，调度引擎为 FSRS-6（官方纯 Dart 包 `fsrs` 2.0.1）。当前版本 **3.27.0+37**（正式发布 v3.27.0；后续开发在 `pending`）。Android 单 module、单包名
 `io.github.morangsu.paperspace`、显示名「纸间」、minSdk 24。
 
-正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（当前发布 v3.26.0 / 3.26.0+36，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
+正式 APK 见 [GitHub Releases](https://github.com/morangsu/paper-space-public/releases/latest)（当前发布 v3.27.0 / 3.27.0+37，arm64-v8a，正式 release 签名；校验和随发布附件提供）。
 
 > **v3.24.0（已发布）**：原生 `EditText` 手写输入；Azure TTS 默认语速省略 `<prosody>` 计费优化；同步安全加固（WebDAV 仅 HTTPS、Gitee Token 仅走请求头、KDF 参数上限收紧）；Kokoro 模型安装 staging + 回滚；CI 增加覆盖率门禁（`lib/**` 剔除生成代码 ≥65%）。
 > **v3.24.1（已发布）**：发布后审查修复，见 [Bug 与安全检查](docs/Bug与安全检查-v3.24.md)（媒体路径穿越、HTML/CSV/SSML 注入、AI/Azure 端点校验、备份恢复排除键、未使用权限移除等）。
 > **v3.25.0（已发布）**：刷题交互、AI 判分选择与主观题错题本；修复刷题横竖屏切换丢失进度、筛选题型练习后错题统计不即时刷新。
 > **v3.26.0（已发布）**：刷题页新增 AI 快速回答悬浮窗、可拖动/缩放与本地缓存；新增复制本题；修复随机选项答案映射及缓存生命周期问题。
+> **v3.27.0（已发布）**：单科与混合复习连续自动续批，不再每批跳结算页；修复开启启动自动同步时结算后续复习评分无效；学习参数编辑页支持切换科目。
 
 ## 功能概览（按版本分块）
 
@@ -37,7 +38,8 @@
   使用独立的 WebDAV/GitHub/Gitee/文件夹配置和独立口令，逐行 LWW + 墓碑合并且不触碰 FSRS。
   同步协议 v3 只同步题目纯文本（**不同步图片等媒体**）与可选作答进度（统计/错题本，可在同步页关闭），
   支持增量包（对端确认后才发差异，缺基线回退全量）、启动后自动同步一次（开关与口令独立保存，
-  失败不阻断首屏；未开自动同步时启动只做一次安全存储闸门，不打开刷题库）、同机调用串行化，
+  每次 App 运行只执行一次；检测到进行中的复习会话时跳过合并；失败不阻断首屏；未开自动同步时
+  启动只做一次安全存储闸门，不打开刷题库）、同机调用串行化，
   以及口令轮换（合并后清理远端旧口令刷题包并写入新包）。两台不同设备同时同步时按确定性合并收敛，
   不会静默覆盖对方新增题库。真实 WebDAV / GitHub / Gitee 同步与轮换已用临时账号经桌面 harness 验证；
   细节与未验证项见 `docs/刷题同步与选项随机.md`。
@@ -77,7 +79,7 @@
   Azure 设置支持「保存并测试连接」；合成音频缓存上限 64MB；Kokoro 下载显示进度百分比与红色错误提示，支持取消、断点续传和约 400MB 空间预检。
   详见 `docs/TTS朗读与模型下载.md`；需要人听的步骤见 `docs/发布前验证与人工听辨清单.md` §3。v3.23.0 正式 release 构建约 92.3MB（96,828,415 字节，SHA-256 `b624d382…`）。自 2026-12-19 起功能设计冻结，发布收口期只修 Bug/安全/兼容/文档，见 [设计冻结声明](docs/设计冻结-v3.23.md)。
 - 复习闭环：取卡（事务内预留 + 会话租约）→ 显示答案（题目不位移）→ 四档评分 → 计数器/日志/卡片同事务写入
-  → 队列清空或主动结束 → 会话页。
+  → 有下一批直接在当前页续上（单科/混合一致）；无下一批或主动结束才进入会话结算页。
 - FSRS-6 封装层 `FsrsV6Engine`：固定 `enableFuzzing: false`，并补「同日 Hard 不降低 stability」以对齐
   py-fsrs 6.3.4 / fsrs-rs 7.0.0。
 - 数据层：完整 §5 Drift schema（notes→cards 派生、daily_counters 预留列、review_sessions 租约、软删除墓碑、
@@ -162,7 +164,7 @@ lib/
 flutter pub get
 dart run build_runner build          # 修改 lib/core/db/tables.dart 后需要重跑
 flutter analyze      # 目标：No issues found（本机 2026-12-15 实跑通过，建议带 --no-pub 避免改 pubspec.lock）
-flutter test --no-pub # 871 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee / 主数据同步 live 用例，需对应 SYNC_* 环境变量）
+flutter test --no-pub # 880 通过 / 4 跳过（跳过的是真实 WebDAV / GitHub / Gitee / 主数据同步 live 用例，需对应 SYNC_* 环境变量）
 flutter run                          # 需要已连接的设备/模拟器
 ```
 
@@ -172,7 +174,7 @@ Gradle 仓库配置为「阿里云/腾讯镜像 → storage.googleapis.com/downl
 
 ## 发版（release）
 
-- 当前正式 APK：<https://github.com/morangsu/paper-space-public/releases/latest>（`v3.26.0` / `3.26.0+36`，arm64-v8a，正式 release 签名；具体大小、SHA-256 与校验文件见该 Release 附件）。
+- 当前正式 APK：<https://github.com/morangsu/paper-space-public/releases/latest>（`v3.27.0` / `3.27.0+37`，arm64-v8a，正式 release 签名；具体大小、SHA-256 与校验文件见该 Release 附件）。
 - **自动发布**：在 `pending` 更新 `pubspec.yaml` 与 `CHANGELOG.md`（`## X.Y.Z — YYYY-MM-DD` 小节）→ `pending → main` PR 通过全部必需检查并合并 → 在 `main` 打 tag 并推送：
 
 ```bash
