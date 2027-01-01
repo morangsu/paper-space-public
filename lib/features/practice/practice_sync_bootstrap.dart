@@ -27,6 +27,7 @@ class _PracticeSyncBootstrapState extends ConsumerState<PracticeSyncBootstrap> {
   }
 
   Future<void> _run() async {
+    if (!ref.read(startupPracticeAutoSyncGateProvider.notifier).claim()) return;
     try {
       // 先用一次安全存储探测做闸门：没有存口令（未开启自动同步）时
       // 不打开 practice.sqlite、不构造同步服务，避免给未使用刷题的启动加开销。

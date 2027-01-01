@@ -112,9 +112,18 @@ class SyncMergeService {
   final AppDatabase _db;
   static const _uuid = Uuid();
 
-  Future<SyncMergeReport> merge(Map<String, dynamic> package, {DateTime? now}) async {
+  Future<SyncMergeReport> merge(
+    Map<String, dynamic> package, {
+    DateTime? now,
+    bool preserveActiveSessions = false,
+  }) async {
     if (package['format'] == progressFormat) {
-      final progress = await mergeProgressOnly(_db, package, now: now);
+      final progress = await mergeProgressOnly(
+        _db,
+        package,
+        now: now,
+        preserveActiveSessions: preserveActiveSessions,
+      );
       return SyncMergeReport(
         cardsUpdated: progress.cardsUpdated,
         logsAdded: progress.logsAdded,
@@ -132,6 +141,18 @@ class SyncMergeService {
       throw FormatException('同步包 schema ${manifest.schemaVersion} 高于本机 $backupSchemaVersion，拒绝合并');
     }
     final at = now ?? DateTime.now().toUtc();
+    if (preserveActiveSessions) {
+      late SyncMergeReport report;
+      await _db.transaction(() async {
+        final active = await (_db.select(_db.reviewSessions)
+              ..where((t) => t.status.equals(0))
+              ..limit(1))
+            .get();
+        if (active.isNotEmpty) throw const SyncActiveSessionException();
+        report = await _merge(package, at);
+      });
+      return report;
+    }
     // 合并会改卡片，先把本地进行中的会话归还，避免预留与状态打架（同 §10.1）。
     // 同 restore：同步合并也会覆盖计数器，本地预留必须全部归还。
     await DriftReviewRepository(

@@ -79,6 +79,7 @@ Future<ProgressMergeResult> mergeProgressOnly(
   AppDatabase db,
   Map<String, dynamic> package, {
   DateTime? now,
+  bool preserveActiveSessions = false,
 }) async {
   final version = package['format_version'];
   if (version is! int || version > progressFormatVersion) {
@@ -89,6 +90,18 @@ Future<ProgressMergeResult> mergeProgressOnly(
     throw FormatException('同步进度包 schema 高于本机，拒绝合并');
   }
   final at = now ?? DateTime.now();
+  if (preserveActiveSessions) {
+    late ProgressMergeResult result;
+    await db.transaction(() async {
+      final active = await (db.select(db.reviewSessions)
+            ..where((t) => t.status.equals(0))
+            ..limit(1))
+          .get();
+      if (active.isNotEmpty) throw const SyncActiveSessionException();
+      result = await _mergeProgress(db, package, now: at);
+    });
+    return result;
+  }
   // 合并会覆盖卡片并清掉计数器里的预留，先归还本机进行中的会话，避免状态打架。
   await DriftReviewRepository(db).closeAllActiveSessions(now: at, forceAll: true);
   late ProgressMergeResult result;

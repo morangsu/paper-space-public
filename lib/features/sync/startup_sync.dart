@@ -64,7 +64,11 @@ Future<StartupSyncOutcome> runStartupSync({
     SyncPullResult? pull;
     var pullWarnings = const <String>[];
     try {
-      final result = await service.pullNow(passphrase: passphrase, provider: provider);
+      final result = await service.pullNow(
+        passphrase: passphrase,
+        provider: provider,
+        preserveActiveSessions: true,
+      );
       pull = result;
       pullWarnings = result.warnings;
     } on SyncIoException {

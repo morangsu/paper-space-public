@@ -38,6 +38,8 @@ import '../features/settings/restore_service.dart';
 import '../features/settings/seed_service.dart';
 import '../features/tags/tag_repository.dart';
 import '../features/stats/stats_repository.dart';
+import '../features/sync/sync_medium.dart';
+import '../features/sync/sync_provider.dart';
 import '../features/sync/sync_service.dart';
 import '../features/sync/sync_settings.dart';
 import '../features/sync/sync_secret_store.dart';
@@ -263,6 +265,36 @@ final syncSettingsRepositoryProvider = Provider<SyncSettingsRepository>(
 final syncServiceProvider = Provider<SyncService>(
   (ref) => SyncService(ref.watch(databaseProvider)),
 );
+
+/// 启动自动同步选介质（目录/WebDAV/GitHub/Gitee）。
+///
+/// 默认走 [providerFor]；测试可覆盖它来指向临时目录，避免碰平台通道。
+final syncProviderResolverProvider =
+    Provider<Future<SyncProvider?> Function(SyncSettings)>(
+      (ref) => providerFor,
+    );
+
+/// 启动自动同步的「本次 App 运行只跑一次」闸门。
+///
+/// 同步 bootstrap 挂在主壳上：从结算页、刷题页等壳外路由返回时主壳会重建，
+/// initState 会再次触发启动同步。同步合并会关闭进行中的复习会话，刚开的
+/// 新会话会被误关，表现为结算页点「继续复习」后评分无效。
+class StartupAutoSyncGate extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  bool claim() {
+    if (state) return false;
+    state = true;
+    return true;
+  }
+}
+
+final startupMainAutoSyncGateProvider =
+    NotifierProvider<StartupAutoSyncGate, bool>(StartupAutoSyncGate.new);
+
+final startupPracticeAutoSyncGateProvider =
+    NotifierProvider<StartupAutoSyncGate, bool>(StartupAutoSyncGate.new);
 
 /// 数据变更版本号：写操作（建卡/删卡/导入/恢复/回收站）自增，
 /// 长驻页面（卡库、统计）监听它重新取数，避免 shell tab 保活导致界面停在旧数据。

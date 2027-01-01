@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paper_space/core/db/database.dart';
+import 'package:paper_space/features/review/review_repository_impl.dart';
 import 'package:paper_space/features/sync/folder_sync_provider.dart';
+import 'package:paper_space/features/sync/sync_models.dart';
 import 'package:paper_space/features/sync/startup_sync.dart';
 import 'package:paper_space/features/sync/sync_provider.dart';
 import 'package:paper_space/features/sync/sync_secret_store.dart';
@@ -153,5 +155,76 @@ void main() {
     expect(outcome.pull, isNull);
     expect(outcome.push, isNotNull);
     expect(tmp.listSync().whereType<File>().length, 1);
+  });
+
+  test('有进行中的复习会话时，启动自动同步跳过合并且不关闭会话（仅进度）', () async {
+    await repo.saveAutoSync(true, passphrase: 'secret123');
+    await seed(local, reps: 0);
+    await seed(remote, reps: 4);
+    final remoteRepo = SyncSettingsRepository(
+      remote,
+      secrets: InMemorySyncSecretStore(),
+    );
+    await remoteRepo.saveScope('progress');
+    await SyncService(remote, settings: remoteRepo).pushNow(
+      passphrase: 'secret123',
+      provider: FolderSyncProvider(directoryPath: tmp.path),
+    );
+    final deck = await local.select(local.decks).getSingle();
+    final started = await DriftReviewRepository(local).startSession(
+      deckId: deck.id,
+      now: DateTime.now().toUtc(),
+    );
+    expect(started, isNotNull);
+
+    final outcome = await runStartupSync(
+      settingsRepo: repo,
+      service: SyncService(local, settings: repo),
+      resolveProvider: resolve,
+    );
+    expect(outcome.ran, isFalse);
+    expect(outcome.error, isA<SyncActiveSessionException>());
+    final session = await (local.select(local.reviewSessions)
+          ..where((t) => t.id.equals(started!.sessionId)))
+        .getSingle();
+    expect(session.status, 0, reason: '进行中的会话不能被自动同步关闭');
+    final card = await local.select(local.cards).getSingle();
+    expect(card.reps, 0, reason: '对端进度不能合并进正在复习的库');
+  });
+
+  test('有进行中的复习会话时，完整同步同样跳过合并且不关闭会话', () async {
+    await repo.saveScope('full');
+    await repo.saveAutoSync(true, passphrase: 'secret123');
+    await seed(local, reps: 0);
+    await seed(remote, reps: 4);
+    final remoteRepo = SyncSettingsRepository(
+      remote,
+      secrets: InMemorySyncSecretStore(),
+    );
+    await remoteRepo.saveScope('full');
+    await SyncService(remote, settings: remoteRepo).pushNow(
+      passphrase: 'secret123',
+      provider: FolderSyncProvider(directoryPath: tmp.path),
+    );
+    final deck = await local.select(local.decks).getSingle();
+    final started = await DriftReviewRepository(local).startSession(
+      deckId: deck.id,
+      now: DateTime.now().toUtc(),
+    );
+    expect(started, isNotNull);
+
+    final outcome = await runStartupSync(
+      settingsRepo: repo,
+      service: SyncService(local, settings: repo),
+      resolveProvider: resolve,
+    );
+    expect(outcome.ran, isFalse);
+    expect(outcome.error, isA<SyncActiveSessionException>());
+    final session = await (local.select(local.reviewSessions)
+          ..where((t) => t.id.equals(started!.sessionId)))
+        .getSingle();
+    expect(session.status, 0, reason: '进行中的会话不能被自动同步关闭');
+    final card = await local.select(local.cards).getSingle();
+    expect(card.reps, 0, reason: '对端进度不能合并进正在复习的库');
   });
 }
