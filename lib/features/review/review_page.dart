@@ -103,6 +103,10 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
   int _resumedDone = 0;
   int _resumedTotal = 0;
 
+  /// 刚自动接上下一批时的轻提示；只占一行字，不挡答题和评分。
+  bool _continuedHint = false;
+  Timer? _continueHintTimer;
+
   /// 卡型筛选（契约 §7.2）：null = 不限，跟随队列原顺序。
   NoteModelType? _typeFilter;
 
@@ -122,32 +126,48 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
     stopTts();
     _dictationController.dispose();
     _leaseTimer?.cancel();
+    _undoTimer?.cancel();
+    _continueHintTimer?.cancel();
     super.dispose();
   }
 
   Future<void> _start() async {
+    await _loadBatch();
+  }
+
+  /// 取一批卡。返回 true 表示拿到了新一批（或恢复了未完成会话）。
+  ///
+  /// [keepLoadingWhenEmpty]：评完一批后自动续批时如果没卡了，不先闪一下
+  /// 「今日队列已清空」，直接交给调用方跳结算页。
+  Future<bool> _loadBatch({bool keepLoadingWhenEmpty = false}) async {
     stopTts();
     resetTtsAutoRead();
     _dictationController.clear();
     _dictationCorrect = null;
+    _undoTimer?.cancel();
+    _continueHintTimer?.cancel();
     if (ref.read(restoreGateProvider)) {
       setState(() {
         _loading = false;
         _error = '正在恢复数据，恢复完成后即可继续复习。';
+        _continuedHint = false;
       });
-      return;
+      return false;
     }
     final deck = ref.read(currentDeckProvider);
     if (deck == null) {
       setState(() {
         _loading = false;
         _cards = const [];
+        _continuedHint = false;
       });
-      return;
+      return false;
     }
     setState(() {
       _loading = true;
       _error = null;
+      _undo = null;
+      _continuedHint = false;
     });
     try {
       final now = DateTime.now().toUtc();
@@ -182,7 +202,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
             final card = await ref.read(cardRepositoryProvider).findCard(id);
             if (card != null) cards.add(card);
           }
-          if (!mounted) return;
+          if (!mounted) return false;
           if (cards.isNotEmpty) {
             setState(() {
               _session = SessionStart(
@@ -206,6 +226,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
               // 实际是「本轮 20 张里已做 2 张，还剩 18」。所以记下偏移量。
               _resumedDone = resume.total - resume.remaining;
               _resumedTotal = resume.total;
+              _typeFilter = null;
             });
             _leaseTimer?.cancel();
             _leaseTimer = Timer.periodic(
@@ -220,7 +241,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
                 SnackBar(content: Text('接着上次继续，还剩 ${resume.remaining} 张')),
               );
             }
-            return;
+            return true;
           }
         }
       }
@@ -238,7 +259,33 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
           if (card != null) cards.add(card);
         }
       }
-      if (!mounted) return;
+      if (!mounted) return false;
+      if (session == null || cards.isEmpty) {
+        if (session != null) {
+          await repo.finishSession(
+            sessionId: session.sessionId,
+            now: DateTime.now().toUtc(),
+          );
+          if (!mounted) return false;
+        }
+        if (!keepLoadingWhenEmpty) {
+          setState(() {
+            _session = null;
+            _cards = const [];
+            _index = 0;
+            _showAnswer = false;
+            _selectedOption = null;
+            _dictationController.clear();
+            _dictationCorrect = null;
+            _loading = false;
+            _shownAt = DateTime.now().toUtc();
+            _resumedDone = 0;
+            _resumedTotal = 0;
+            _typeFilter = null;
+          });
+        }
+        return false;
+      }
       setState(() {
         _session = session;
         _cards = cards;
@@ -249,24 +296,69 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
         _dictationCorrect = null;
         _loading = false;
         _shownAt = DateTime.now().toUtc();
+        _resumedDone = 0;
+        _resumedTotal = 0;
+        _typeFilter = null;
       });
-      if (session != null) {
-        _leaseTimer?.cancel();
-        _leaseTimer = Timer.periodic(
-          const Duration(seconds: 30),
-          (_) => repo.renewLease(
-            sessionId: session.sessionId,
-            now: DateTime.now().toUtc(),
-          ),
-        );
-      }
+      _leaseTimer?.cancel();
+      _leaseTimer = Timer.periodic(
+        const Duration(seconds: 30),
+        (_) => repo.renewLease(
+          sessionId: session.sessionId,
+          now: DateTime.now().toUtc(),
+        ),
+      );
+      return true;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _error = '$e';
         _loading = false;
       });
+      return false;
     }
+  }
+
+  /// 结束当前这一批；能取到下一批就直接在当前页续上，取不到才进结算页。
+  Future<void> _finishBatchAndContinue(String sessionId) async {
+    _leaseTimer?.cancel();
+    _undoTimer?.cancel();
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _undo = null;
+        _continuedHint = false;
+      });
+    }
+    try {
+      await ref
+          .read(reviewRepositoryProvider)
+          .finishSession(
+            sessionId: sessionId,
+            now: DateTime.now().toUtc(),
+          );
+      if (!mounted) return;
+      final continued = await _loadBatch(keepLoadingWhenEmpty: true);
+      if (!mounted) return;
+      if (!continued) {
+        context.go('/session');
+        return;
+      }
+      _showContinuedHint();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  void _showContinuedHint() {
+    if (!mounted) return;
+    _continueHintTimer?.cancel();
+    setState(() => _continuedHint = true);
+    _continueHintTimer = Timer(const Duration(milliseconds: 1800), () {
+      if (mounted) setState(() => _continuedHint = false);
+    });
   }
 
   Future<void> _grade(Grade grade) async {
@@ -314,15 +406,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
         _shownAt = DateTime.now().toUtc();
       });
       if (_index >= queue.length) {
-        _leaseTimer?.cancel();
-        await ref
-            .read(reviewRepositoryProvider)
-            .finishSession(
-              sessionId: session.sessionId,
-              now: DateTime.now().toUtc(),
-            );
-        if (!mounted) return;
-        context.go('/session');
+        await _finishBatchAndContinue(session.sessionId);
       }
     } catch (e) {
       if (!mounted) return;
@@ -414,15 +498,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
       _shownAt = DateTime.now().toUtc();
     });
     if (_index >= queue.length) {
-      _leaseTimer?.cancel();
-      await ref
-          .read(reviewRepositoryProvider)
-          .finishSession(
-            sessionId: session.sessionId,
-            now: DateTime.now().toUtc(),
-          );
-      if (!mounted) return;
-      context.go('/session');
+      await _finishBatchAndContinue(session.sessionId);
     }
   }
 
@@ -587,13 +663,29 @@ class _ReviewPageState extends ConsumerState<ReviewPage>
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                  child: SessionProgress(
-                    done: _index + _resumedDone,
-                    total: _queue.isEmpty
-                        ? 0
-                        : (_queue.length + _resumedDone > _resumedTotal
-                              ? _queue.length + _resumedDone
-                              : _resumedTotal),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SessionProgress(
+                        done: _index + _resumedDone,
+                        total: _queue.isEmpty
+                            ? 0
+                            : (_queue.length + _resumedDone > _resumedTotal
+                                  ? _queue.length + _resumedDone
+                                  : _resumedTotal),
+                      ),
+                      if (_continuedHint) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          '本轮完成，已继续下一批',
+                          key: const ValueKey('review-continued-hint'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: t.colors.hint,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
                 Expanded(

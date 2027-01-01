@@ -92,6 +92,10 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
   int _resumedDone = 0;
   int _resumedTotal = 0;
 
+  /// 自动接上下一批时的轻提示（不挡操作）。
+  bool _continuedHint = false;
+  Timer? _continueHintTimer;
+
   /// 撤销所需的上一次评分快照（v3.18）。
   ///
   /// 混合页同样走 submitReview，内部会执行 FSRS 计算并改写卡片状态；
@@ -119,6 +123,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
     _dictationController.dispose();
     _leaseTimer?.cancel();
     _undoTimer?.cancel();
+    _continueHintTimer?.cancel();
     // v3.16：**离开页面不结束会话**，故意留着供下次恢复。
     //
     // 第一版这里写成了 dispose 里调 finishSession 归还预留，那是错的：
@@ -134,22 +139,30 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
   }
 
   Future<void> _start() async {
+    await _loadBatch();
+  }
+
+  /// 取一批卡；拿到下一批（或恢复未完成会话）返回 true。
+  Future<bool> _loadBatch({bool keepLoadingWhenEmpty = false}) async {
     stopTts();
     resetTtsAutoRead();
     _dictationController.clear();
     _dictationCorrect = null;
+    _continueHintTimer?.cancel();
     if (ref.read(restoreGateProvider)) {
       setState(() {
         _loading = false;
         _error = '正在恢复数据，恢复完成后即可继续复习。';
+        _continuedHint = false;
       });
-      return;
+      return false;
     }
     _undoTimer?.cancel();
     setState(() {
       _loading = true;
       _error = null;
       _undo = null;
+      _continuedHint = false;
     });
     try {
       final now = DateTime.now().toUtc();
@@ -178,7 +191,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
           final card = await ref.read(cardRepositoryProvider).findCard(id);
           if (card != null) cards.add(card);
         }
-        if (!mounted) return;
+        if (!mounted) return false;
         if (cards.isNotEmpty) {
           setState(() {
             _session = MixSessionStart(
@@ -201,6 +214,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
             _resumedDone = resume.total - resume.remaining;
             _resumedTotal = resume.total;
             _finishedDecks.clear();
+            _typeFilter = null;
           });
           _leaseTimer?.cancel();
           _leaseTimer = Timer.periodic(
@@ -215,7 +229,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
               SnackBar(content: Text('接着上次继续，还剩 ${resume.remaining} 张')),
             );
           }
-          return;
+          return true;
         }
       }
 
@@ -231,7 +245,34 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
           if (card != null) cards.add(card);
         }
       }
-      if (!mounted) return;
+      if (!mounted) return false;
+      if (session == null || cards.isEmpty) {
+        if (session != null) {
+          await repo.finishSession(
+            sessionId: session.sessionId,
+            now: DateTime.now().toUtc(),
+          );
+          if (!mounted) return false;
+        }
+        if (!keepLoadingWhenEmpty) {
+          setState(() {
+            _session = null;
+            _cards = const [];
+            _index = 0;
+            _showAnswer = false;
+            _selectedOption = null;
+            _dictationController.clear();
+            _dictationCorrect = null;
+            _loading = false;
+            _shownAt = DateTime.now().toUtc();
+            _finishedDecks.clear();
+            _resumedDone = 0;
+            _resumedTotal = 0;
+            _typeFilter = null;
+          });
+        }
+        return false;
+      }
       setState(() {
         _session = session;
         _cards = cards;
@@ -246,24 +287,69 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
         // 新开一批：进度从 0 起算，且这个会话还没结算过。
         _resumedDone = 0;
         _resumedTotal = 0;
+        _typeFilter = null;
       });
-      if (session != null) {
-        _leaseTimer?.cancel();
-        _leaseTimer = Timer.periodic(
-          const Duration(seconds: 30),
-          (_) => repo.renewLease(
-            sessionId: session.sessionId,
-            now: DateTime.now().toUtc(),
-          ),
-        );
-      }
+      _leaseTimer?.cancel();
+      _leaseTimer = Timer.periodic(
+        const Duration(seconds: 30),
+        (_) => repo.renewLease(
+          sessionId: session.sessionId,
+          now: DateTime.now().toUtc(),
+        ),
+      );
+      return true;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _error = '$e';
         _loading = false;
       });
+      return false;
     }
+  }
+
+  /// 结束当前一批；有下一批就留在混合页直接续上，否则进结算页。
+  Future<void> _finishBatchAndContinue(String sessionId) async {
+    _leaseTimer?.cancel();
+    _undoTimer?.cancel();
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _undo = null;
+        _continuedHint = false;
+      });
+    }
+    try {
+      await ref
+          .read(reviewRepositoryProvider)
+          .finishSession(
+            sessionId: sessionId,
+            now: DateTime.now().toUtc(),
+          );
+      if (!mounted) return;
+      final continued = await _loadBatch(keepLoadingWhenEmpty: true);
+      if (!mounted) return;
+      if (!continued) {
+        context.go(
+          '/review/mix/result?s=${Uri.encodeComponent(sessionId)}',
+        );
+        return;
+      }
+      _showContinuedHint();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+    }
+  }
+
+  void _showContinuedHint() {
+    if (!mounted) return;
+    _continueHintTimer?.cancel();
+    setState(() => _continuedHint = true);
+    _continueHintTimer = Timer(const Duration(milliseconds: 1800), () {
+      if (mounted) setState(() => _continuedHint = false);
+    });
   }
 
   Future<void> _grade(Grade grade) async {
@@ -311,19 +397,7 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
         _markFinishedDecks();
       });
       if (_index >= queue.length) {
-        _leaseTimer?.cancel();
-        await ref
-            .read(reviewRepositoryProvider)
-            .finishSession(
-              sessionId: session.sessionId,
-              now: DateTime.now().toUtc(),
-            );
-        if (!mounted) return;
-        // 带上会话 id：结算页要按本次会话统计，不能数今天所有日志
-        // （真机上因此显示 12 张，而本次只评了 11 张）。
-        context.go(
-          '/review/mix/result?s=${Uri.encodeComponent(session.sessionId)}',
-        );
+        await _finishBatchAndContinue(session.sessionId);
       }
     } catch (e) {
       if (!mounted) return;
@@ -540,13 +614,29 @@ class _MixReviewPageState extends ConsumerState<MixReviewPage>
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                  child: SessionProgress(
-                    done: _index + _resumedDone,
-                    total: _queue.isEmpty
-                        ? 0
-                        : (_queue.length + _resumedDone > _resumedTotal
-                              ? _queue.length + _resumedDone
-                              : _resumedTotal),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SessionProgress(
+                        done: _index + _resumedDone,
+                        total: _queue.isEmpty
+                            ? 0
+                            : (_queue.length + _resumedDone > _resumedTotal
+                                  ? _queue.length + _resumedDone
+                                  : _resumedTotal),
+                      ),
+                      if (_continuedHint) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          '本轮完成，已继续下一批',
+                          key: const ValueKey('mix-continued-hint'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: t.colors.hint,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
                 if (_finishedDecks.isNotEmpty)

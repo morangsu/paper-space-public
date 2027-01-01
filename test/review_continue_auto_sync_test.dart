@@ -131,17 +131,22 @@ void main() {
 
     appRouter.go('/review');
     await _settle(tester, times: 12);
+    final initialLogs = (await db.select(db.reviewLogs).get()).length;
     await _gradeOne(tester);
     await _gradeOne(tester);
-    expect(find.text('继续复习'), findsOneWidget, reason: '第一轮结束应到结算页');
+    expect(find.text('继续复习'), findsNothing, reason: '有下一批时不应到结算页');
+    expect(find.text('显示答案'), findsWidgets, reason: '应直接继续下一批');
+    expect(appRouter.routerDelegate.currentConfiguration.uri.path, '/review');
+    expect(service.pullCalls, 1, reason: '同一 App 运行内不应重跑启动同步');
+    await _gradeOne(tester);
+    final afterContinue = (await db.select(db.reviewLogs).get()).length;
+    expect(afterContinue, initialLogs + 3, reason: '续批后的评分应落库');
+    // 最后一批评完、没有下一批时才进结算页。
+    await _gradeOne(tester);
+    expect(find.text('继续复习'), findsOneWidget, reason: '没有下一批才到结算页');
     await tester.tap(find.text('继续复习'));
     await _settle(tester, times: 12);
     expect(service.pullCalls, 1, reason: '结算页返回主壳不应重跑启动同步');
-    await _settle(tester, times: 12);
-    final before = (await db.select(db.reviewLogs).get()).length;
-    await _gradeOne(tester);
-    final after = (await db.select(db.reviewLogs).get()).length;
-    expect(after, before + 1, reason: '继续复习后评分应落库');
     await tester.pump(const Duration(seconds: 11));
   });
 }
